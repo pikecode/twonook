@@ -1,0 +1,105 @@
+# TwoNook 换机冷启动指南 & 与 AI 纯文档协作模板
+
+> 适用版本：`v1.10`｜最后更新：2026-12-15
+> 换一台全新电脑后，无需翻找任何历史聊天记录，按本指南 **5 分钟即可拉起完整开发与发布环境**，并直接用文档与新窗口 AI 无缝继续迭代。
+
+---
+
+## 1. 外部账号与非敏感资产清单
+
+> **安全原则**：本清单仅记录非敏感标识；**严禁**将任何密码、API Token 或 `FEEDBACK_ADMIN_KEY` 明文写入 Git 仓库（请统一存放在你的 1Password / 密码管理器中）。
+
+| 资产 | 值 / 入口 | 说明 |
+| :--- | :--- | :--- |
+| **GitHub 仓库** | `https://github.com/pikecode/twonook.git`（主分支 `main`） | 源码与全套文档唯一真源 |
+| **正式域名** | `https://twonook.com` / `https://www.twonook.com` | Cloudflare DNS + Workers Custom Domain |
+| **Cloudflare Account ID** | `70335435a41779c443ec5af4ac20c2da` | Workers + Durable Objects 宿主账号 |
+| **Worker 名称** | `twonook`（配置在 [wrangler.jsonc](../wrangler.jsonc)） | 单仓一体化静态资源 + 边缘后端 |
+| **管理后台入口** | `https://twonook.com/admin/feedback` | 使用 Cloudflare Secret `FEEDBACK_ADMIN_KEY` 登录查看意见 |
+| **本地 Secret 模板** | [.dev.vars.example](../.dev.vars.example) | 换机后复制为 `.dev.vars` 并填入本地测试密钥 |
+
+---
+
+## 2. 新电脑 5 分钟冷启动步骤
+
+```bash
+# 1. 确认已安装 Node.js >= 20 与 Git
+node -v && git --version
+
+# 2. 克隆代码仓库
+git clone https://github.com/pikecode/twonook.git
+cd twonook
+
+# 3. 安装依赖（国内网络推荐 npmmirror）
+npm install --registry=https://registry.npmmirror.com --no-audit --no-fund
+
+# 4. 创建本地开发环境变量（仅本地调试 /admin/feedback 用，不会被 Git 提交）
+cp .dev.vars.example .dev.vars
+# 按需编辑 .dev.vars 填入你自定义的本地测试口令
+
+# 5. 登录 Cloudflare（浏览器授权，用于部署线上）
+npx wrangler login
+npx wrangler whoami   # 核对 Account ID 为 70335435a41779c443ec5af4ac20c2da
+
+# 6. 验证构建与本地启动
+npm run build         # 必须零报错
+npm run dev           # 打开 http://localhost:5173 即可双窗口联调
+```
+
+> **若换机后忘记线上的 `FEEDBACK_ADMIN_KEY`**：随时执行 `npx wrangler secret put FEEDBACK_ADMIN_KEY` 重置一个新密钥即可，不影响线上任何房间和历史反馈数据。
+
+---
+
+## 3. 只用文档与新窗口 AI 沟通的黄金模板
+
+换新电脑后打开一个新的 AI 编程会话，**直接复制以下对应模板发给 AI**，AI 会自动按正确顺序读完项目文档并继承全部产品原则与防坑红线：
+
+### 模板 A：首次恢复上下文 / 新开功能开发
+```text
+请先按顺序阅读 AGENTS.md、docs/00-handoff-context.md、docs/03-system-architecture.md 和 docs/07-adrs-and-pitfalls.md。
+如涉及前端视觉或扩展功能，再阅读 docs/06-design-system.md 与 docs/05-extension-and-roadmap.md。
+
+确认上下文后，请帮我实现以下新需求：
+【在这里写你的需求描述】
+
+要求：
+1. 严格遵守 AGENTS.md 中的反 KPI、零下载、全关系友好、移动端优先和防踩坑红线；
+2. 改动完成后执行 npm run build 确保构建和双端类型检查零报错，并在 390×844 移动端下验证效果；
+3. 完成后同步更新 docs/00-handoff-context.md，提交本地 Git 并用 npx wrangler deploy 发布上线。
+```
+
+### 模板 B：新增节日特别版（如春节 / 七夕 / 中秋 / 跨年）
+```text
+请先阅读 AGENTS.md、docs/05-extension-and-roadmap.md（第 1.1、1.2、1.3 节）和 docs/06-design-system.md（第 3 节窗台 SVG 坐标系）。
+参考 v1.10 圣诞特别版的实现，为 TwoNook 新增一个【春节 / 中秋 / 七夕】特别版：
+- 窗台装扮：【描述想要的节日手绘小物】
+- 节日音乐：【描述想要的八音盒/氛围音轨，保持锁屏保活与叠音】
+- 节日题库：【10–12 道双语盲答题主题】
+完成后跑 npm run build、验证 PCM 声学无削波、手机 390×844 截图验收、更新 docs/00-handoff-context.md 并部署上线。
+```
+
+### 模板 C：排查线上 Bug
+```text
+请先阅读 AGENTS.md、docs/03-system-architecture.md、docs/04-deployment-and-ops.md 和 docs/07-adrs-and-pitfalls.md。
+我在线上 https://twonook.com 遇到如下问题：
+- 使用设备与浏览器：【例如 iOS 微信 / iOS Safari / PC Chrome】
+- 复现步骤与现象：【描述具体现象或贴截图】
+请先定位根因，确认不破坏双通道容灾、锁屏保活与多标签页座位同步后修复，跑通 npm run build 并部署验证。
+```
+
+### 模板 D：只做一次发布 / 回滚 / 文档同步
+```text
+请先阅读 docs/04-deployment-and-ops.md 第 3 节。
+请帮我检查当前改动，执行 npm run build 门禁、更新 docs/00-handoff-context.md、提交 Git 并部署到 https://twonook.com，最后探测 /api/health 确认线上正常。
+```
+
+---
+
+## 4. 换机前的唯一动作提醒（当前旧电脑）
+
+在离开当前电脑前，只需在本机终端运行一次：
+```bash
+git status
+git push origin main
+```
+确认终端显示 `Everything up-to-date`（把 `v1.9`、`v1.10` 和完整文档全部推上 GitHub），之后在任何新电脑上 `git clone` 都是 100% 完整的最新状态。

@@ -1,4 +1,6 @@
-# TwoNook (`twonook.com`) 产品与技术 MVP 蓝图（v1.0）
+# TwoNook (`twonook.com`) 产品与技术 MVP 蓝图（v1.0 早期立项归档）
+
+> **阅读提示**：本文档为 2026-12-15 立项初期的 v1.0 草案（保留作产品初心与竞品洞察参考）。系统目前已演进至 **v1.10**（中文品牌已统一为「角落」，窗台已扩充至 10 阶 + 3 窗景 + 圣诞装扮，音轨已升级为 7 条锁屏保活 WAV 引擎，题库已达 116 题）。开发与架构请以 **[03-system-architecture.md](03-system-architecture.md)**、**[06-design-system.md](06-design-system.md)** 及最新代码为准。
 
 ## 1. 产品定位与核心差异化
 

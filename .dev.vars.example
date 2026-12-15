@@ -1,0 +1,3 @@
+# Local development secrets for `wrangler dev` (DO NOT commit real `.dev.vars` to Git!)
+# Copy this file to `.dev.vars` and set your own admin passphrase for local `/admin/feedback` testing.
+FEEDBACK_ADMIN_KEY=replace-with-your-local-admin-key
