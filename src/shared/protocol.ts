@@ -48,6 +48,8 @@ export interface RoomMember {
   online: boolean;
   joinedAt: number;
   lastSeenAt: number;
+  /** Timestamp of last real interaction (mood tap, doodle stroke, nudge, prompt, whisper, etc.) */
+  lastActiveAt?: number;
 }
 
 export interface SoundscapeState {
