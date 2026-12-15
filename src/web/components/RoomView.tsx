@@ -17,6 +17,9 @@ import {
   loadGlobalProfile,
   loadRecentRooms,
   loadRoomProfile,
+  loadRoomSeenState,
+  markNudgeSeen,
+  markWhisperSeen,
   recordRecentRoom,
   removeRecentRoom,
   saveRoomProfile,
@@ -112,6 +115,7 @@ export function RoomView({
   const [unlockToast, setUnlockToast] = useState<string | null>(null);
   const [arrivalToast, setArrivalToast] = useState<string | null>(null);
   const [focusToast, setFocusToast] = useState<string | null>(null);
+  const [hasUnseenLiveWhisper, setHasUnseenLiveWhisper] = useState(false);
   const [connectTimedOut, setConnectTimedOut] = useState(false);
   const [customLabel, setCustomLabel] = useState<string>(
     () => loadRecentRooms().find((r) => r.roomId === roomId.toLowerCase())?.customLabel ?? ''
@@ -128,6 +132,10 @@ export function RoomView({
   const prevStageRef = useRef<number | null>(null);
   const prevPartnerPresentRef = useRef<boolean | null>(null);
   const prevPartnerOnlineRef = useRef<boolean | null>(null);
+  const replayedMissedNudgeRef = useRef(false);
+  const prevLatestWhisperIdRef = useRef<string | null | undefined>(undefined);
+  const seenWhisperBaselineRef = useRef<number>(loadRoomSeenState(roomId).lastWhisperAt ?? 0);
+  const activeTabRef = useRef<ActiveTab>('presence');
   const remoteCursorTimerRef = useRef<number | null>(null);
   const remoteStrokeAuthorRef = useRef<Map<string, { name: string; color: string }>>(new Map());
   const membersRef = useRef<{ id: string; nickname: string }[]>([]);
@@ -147,10 +155,15 @@ export function RoomView({
     };
   }, []);
 
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+  }, [activeTab]);
+
   const handleIncomingNudge = useCallback(
     (event: NudgeEvent) => {
       const meta = NUDGES.find((n) => n.id === event.nudgeId);
       if (!meta) return;
+      markNudgeSeen(roomId, event.id);
       triggerHaptic([16, 40, 16]);
       audioEngine.playGentleChime('nudge');
 
@@ -174,7 +187,7 @@ export function RoomView({
         setRipples((prev) => prev.filter((r) => r.id !== ripple.id));
       }, 3600);
     },
-    [lang]
+    [lang, roomId]
   );
 
   const handleCatPetted = useCallback(
@@ -335,6 +348,90 @@ export function RoomView({
     prevPartnerPresentRef.current = partnerExists;
     prevPartnerOnlineRef.current = partnerOnline;
   }, [snapshot?.members, selfId, lang]);
+
+  // Auto-replay one missed partner nudge animation (within 72h) when returning to the nook
+  useEffect(() => {
+    if (replayedMissedNudgeRef.current || !snapshot || !selfId) return;
+    replayedMissedNudgeRef.current = true;
+
+    const missed = snapshot.recentNudge;
+    if (!missed || missed.fromId === selfId) return;
+    if (Date.now() - missed.createdAt > 72 * 3600 * 1000) return;
+    const seen = loadRoomSeenState(roomId);
+    if (seen.lastNudgeId === missed.id) return;
+
+    const meta = NUDGES.find((n) => n.id === missed.nudgeId);
+    if (!meta) return;
+    markNudgeSeen(roomId, missed.id);
+
+    const timer = window.setTimeout(() => {
+      triggerHaptic([14, 35, 14]);
+      const msg =
+        lang === 'zh'
+          ? `你不在的时候，${missed.fromName} 给你留了个「${meta.zh}」`
+          : `While you were away, ${missed.fromName} left you a “${meta.en}”`;
+      const ripple: ActiveRipple = {
+        id: `missed-${missed.id}-${Date.now()}`,
+        nudgeId: missed.nudgeId,
+        color: meta.color,
+        message: msg,
+      };
+      setRipples((prev) => [...prev.slice(-1), ripple]);
+      window.setTimeout(() => {
+        setRipples((prev) => prev.filter((r) => r.id !== ripple.id));
+      }, 3800);
+    }, 450);
+
+    return () => window.clearTimeout(timer);
+  }, [snapshot, selfId, roomId, lang]);
+
+  // Notify on live incoming partner whispers & update local seen watermark when on Presence tab
+  useEffect(() => {
+    if (!snapshot || !selfId) return;
+    const latest = snapshot.whispers?.[0] ?? null;
+
+    if (prevLatestWhisperIdRef.current === undefined) {
+      prevLatestWhisperIdRef.current = latest?.id ?? null;
+      if (latest && activeTabRef.current === 'presence') {
+        markWhisperSeen(roomId, latest.createdAt);
+      }
+      return;
+    }
+
+    if (latest && latest.id !== prevLatestWhisperIdRef.current) {
+      prevLatestWhisperIdRef.current = latest.id;
+      if (latest.authorId !== selfId) {
+        audioEngine.playGentleChime('nudge');
+        triggerHaptic(14);
+        if (activeTabRef.current !== 'presence') {
+          setHasUnseenLiveWhisper(true);
+          const msg =
+            lang === 'zh'
+              ? `${latest.authorName} 在角落留了句话：${latest.text.slice(0, 24)}${latest.text.length > 24 ? '…' : ''}`
+              : `${latest.authorName} left a note: ${latest.text.slice(0, 28)}${latest.text.length > 28 ? '…' : ''}`;
+          setArrivalToast(msg);
+          window.setTimeout(() => setArrivalToast(null), 4200);
+        } else {
+          markWhisperSeen(roomId, latest.createdAt);
+        }
+        if (document.hidden) {
+          document.title = `💌 ${latest.authorName}: ${latest.text.slice(0, 16)} · TwoNook`;
+        }
+      } else {
+        markWhisperSeen(roomId, latest.createdAt);
+      }
+    }
+  }, [snapshot?.whispers, selfId, roomId, lang]);
+
+  useEffect(() => {
+    if (activeTab === 'presence') {
+      setHasUnseenLiveWhisper(false);
+      const latest = snapshot?.whispers?.[0];
+      if (latest) {
+        markWhisperSeen(roomId, latest.createdAt);
+      }
+    }
+  }, [activeTab, snapshot?.whispers, roomId]);
 
   useEffect(() => {
     if (!snapshot) return;
@@ -563,7 +660,7 @@ export function RoomView({
   );
 
   const navTabs = [
-    { id: 'presence' as const, icon: CloudRain, zh: '无声陪伴', en: 'Presence', dot: false },
+    { id: 'presence' as const, icon: CloudRain, zh: '无声陪伴', en: 'Presence', dot: hasUnseenLiveWhisper },
     { id: 'prompt' as const, icon: Sparkles, zh: '默契翻牌', en: 'Prompts', dot: promptNeedsMyAnswer },
     { id: 'doodle' as const, icon: Palette, zh: '同屏涂鸦', en: 'Doodle', dot: Boolean(remoteCursor) },
   ];
@@ -842,12 +939,16 @@ export function RoomView({
             soundscape={snapshot.soundscape}
             focus={snapshot.focus}
             recentNudge={snapshot.recentNudge}
+            whispers={snapshot.whispers ?? []}
+            seenWhisperBaseline={seenWhisperBaselineRef.current}
             serverNow={snapshot.serverNow}
             members={snapshot.members}
             selfId={selfId}
             localVolume={localVolume}
             localMuted={localMuted}
             onSendNudge={(nudgeId) => send({ type: 'send_nudge', nudgeId })}
+            onSendWhisper={(text) => send({ type: 'send_whisper', text })}
+            onDeleteWhisper={(whisperId) => send({ type: 'delete_whisper', whisperId })}
             onToggleSound={handleToggleSound}
             onChangeVolume={(vol) => {
               setLocalVolume(vol);

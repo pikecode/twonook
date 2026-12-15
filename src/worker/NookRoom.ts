@@ -17,6 +17,7 @@ import type {
   ServerMessage,
   SoundscapeState,
   WallNote,
+  WhisperNote,
 } from '../shared/protocol';
 import { WARMTH_REWARDS } from '../shared/windowsill';
 
@@ -30,6 +31,7 @@ interface RoomMetaStored {
   warmthPoints: number;
   lastNudgePointAt: number;
   lastSoundPointAt: number;
+  lastWhisperPointAt?: number;
 }
 
 interface WsAttachment {
@@ -91,6 +93,11 @@ export class NookRoom extends DurableObject {
           data TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS wall_notes (
+          id TEXT PRIMARY KEY,
+          data TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS whisper_notes (
           id TEXT PRIMARY KEY,
           data TEXT NOT NULL,
           created_at INTEGER NOT NULL
@@ -261,6 +268,23 @@ export class NookRoom extends DurableObject {
       .filter((x): x is WallNote => x !== null);
   }
 
+  private getWhispers(): WhisperNote[] {
+    const rows = [
+      ...this.sql.exec<{ data: string }>(
+        'SELECT data FROM whisper_notes ORDER BY created_at DESC LIMIT 12'
+      ),
+    ];
+    return rows
+      .map((r) => {
+        try {
+          return JSON.parse(r.data) as WhisperNote;
+        } catch {
+          return null;
+        }
+      })
+      .filter((x): x is WhisperNote => x !== null);
+  }
+
   private buildSnapshotFor(viewerId: string): RoomSnapshot | null {
     const meta = this.getMeta();
     if (!meta) return null;
@@ -298,6 +322,7 @@ export class NookRoom extends DurableObject {
       promptHistory: this.getPromptHistory(),
       doodleStrokes: this.getDoodleStrokes(),
       wallNotes: this.getWallNotes(),
+      whispers: this.getWhispers(),
       recentNudge: this.getRecentNudge(),
       recentCatPet: this.getRecentCatPet(),
     };
@@ -373,6 +398,7 @@ export class NookRoom extends DurableObject {
       this.sql.exec('DELETE FROM prompt_history');
       this.sql.exec('DELETE FROM doodle_strokes');
       this.sql.exec('DELETE FROM wall_notes');
+      this.sql.exec('DELETE FROM whisper_notes');
     } else {
       await this.ctx.storage.setAlarm(lastActive + NINETY_DAYS_MS);
     }
@@ -448,6 +474,7 @@ export class NookRoom extends DurableObject {
       const round = this.getPromptRound();
       const hasPendingPrompt = Boolean(round && !round.revealed && round.submittedIds.length > 0);
       const soundscape = this.getSoundscape();
+      const latestW = this.getWhispers()[0] ?? null;
       const res: RoomMetaResponse = {
         exists: true,
         roomId: meta.roomId,
@@ -462,6 +489,14 @@ export class NookRoom extends DurableObject {
         hasPendingPrompt,
         soundscapeActive: soundscape.active,
         soundscapeTrack: soundscape.track,
+        latestWhisper: latestW
+          ? {
+              id: latestW.id,
+              authorId: latestW.authorId,
+              authorName: latestW.authorName,
+              createdAt: latestW.createdAt,
+            }
+          : null,
       };
       return Response.json(res);
     }
@@ -987,6 +1022,60 @@ export class NookRoom extends DurableObject {
       case 'delete_note': {
         this.sql.exec('DELETE FROM wall_notes WHERE id = ?', msg.noteId);
         this.broadcastSnapshots();
+        break;
+      }
+
+      case 'send_whisper': {
+        const text = clampText(msg.text, 160);
+        if (!text) break;
+        const members = this.getMembers();
+        const sender = members.find((m) => m.id === memberId);
+        if (!sender) break;
+
+        const whisper: WhisperNote = {
+          id: crypto.randomUUID().slice(0, 10),
+          authorId: sender.id,
+          authorName: sender.nickname,
+          authorAvatar: sender.avatar,
+          text,
+          createdAt: now,
+        };
+        this.sql.exec(
+          'INSERT INTO whisper_notes (id, data, created_at) VALUES (?, ?, ?)',
+          whisper.id,
+          JSON.stringify(whisper),
+          now
+        );
+        this.sql.exec(
+          'DELETE FROM whisper_notes WHERE id NOT IN (SELECT id FROM whisper_notes ORDER BY created_at DESC LIMIT 12)'
+        );
+        if (now - (meta.lastWhisperPointAt ?? 0) > 10 * 60 * 1000) {
+          meta.lastWhisperPointAt = now;
+          this.setKV('meta', meta);
+          this.addWarmth(WARMTH_REWARDS.nudge);
+        }
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'delete_whisper': {
+        const rows = [
+          ...this.sql.exec<{ data: string }>(
+            'SELECT data FROM whisper_notes WHERE id = ?',
+            msg.whisperId
+          ),
+        ];
+        if (rows.length > 0) {
+          try {
+            const parsed = JSON.parse(rows[0].data) as WhisperNote;
+            if (parsed.authorId === memberId) {
+              this.sql.exec('DELETE FROM whisper_notes WHERE id = ?', msg.whisperId);
+              this.broadcastSnapshots();
+            }
+          } catch {
+            // ignore corrupted row
+          }
+        }
         break;
       }
 

@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react';
 import { t } from '@shared/i18n';
 import type { Lang, RoomMetaResponse } from '@shared/protocol';
-import { loadRecentRooms, loadRoomMemberIdMap, removeRecentRoom, type RecentRoom } from '@web/lib/storage';
+import {
+  loadRecentRooms,
+  loadRoomMemberIdMap,
+  loadRoomProfile,
+  loadRoomSeenState,
+  removeRecentRoom,
+  type RecentRoom,
+} from '@web/lib/storage';
 import { Check, ChevronDown, Plus, Sparkles, X } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
 
@@ -157,6 +164,15 @@ export function NookSwitcher({
               const isCurrent = room.roomId === currentRoomId;
               const meta = statuses[room.roomId];
               const expired = meta && !meta.exists;
+              const myMemberId = loadRoomProfile(room.roomId)?.memberId;
+              const seenState = loadRoomSeenState(room.roomId);
+              const hasNewWhisper = Boolean(
+                !isCurrent &&
+                  meta?.exists &&
+                  meta.latestWhisper &&
+                  meta.latestWhisper.authorId !== myMemberId &&
+                  meta.latestWhisper.createdAt > (seenState.lastWhisperAt ?? 0)
+              );
               const displayName =
                 room.customLabel ||
                 (room.partnerName
@@ -197,6 +213,14 @@ export function NookSwitcher({
                           >
                             <Sparkles className="w-2.5 h-2.5" />
                             {t(lang, '有待翻牌', 'Prompt waiting')}
+                          </span>
+                        )}
+                        {hasNewWhisper && (
+                          <span
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full"
+                            style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}
+                          >
+                            ● {t(lang, '有新留言', 'New note')}
                           </span>
                         )}
                       </div>

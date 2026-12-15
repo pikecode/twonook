@@ -16,9 +16,15 @@ export interface RecentRoom {
 
 const PROFILE_KEY = 'twonook:profile:v1';
 const ROOM_PROFILE_PREFIX = 'twonook:room-profile:v1:';
+const ROOM_SEEN_PREFIX = 'twonook:room-seen:v1:';
 const RECENT_ROOMS_KEY = 'twonook:recent-rooms:v1';
 const LANG_KEY = 'twonook:lang:v1';
 const THEME_KEY = 'twonook:theme:v1';
+
+export interface RoomSeenState {
+  lastNudgeId?: string;
+  lastWhisperAt?: number;
+}
 
 export type ThemePreference = 'auto' | 'light' | 'dark';
 
@@ -127,10 +133,43 @@ export function removeRecentRoom(roomId: string): void {
 
 export function clearRoomProfile(roomId: string): void {
   try {
-    localStorage.removeItem(`${ROOM_PROFILE_PREFIX}${roomId.toLowerCase()}`);
+    const clean = roomId.toLowerCase();
+    localStorage.removeItem(`${ROOM_PROFILE_PREFIX}${clean}`);
+    localStorage.removeItem(`${ROOM_SEEN_PREFIX}${clean}`);
   } catch {
     // ignore
   }
+}
+
+export function loadRoomSeenState(roomId: string): RoomSeenState {
+  try {
+    const raw = localStorage.getItem(`${ROOM_SEEN_PREFIX}${roomId.toLowerCase()}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as RoomSeenState;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveRoomSeenState(roomId: string, next: RoomSeenState): void {
+  try {
+    localStorage.setItem(`${ROOM_SEEN_PREFIX}${roomId.toLowerCase()}`, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+}
+
+export function markNudgeSeen(roomId: string, nudgeId: string): void {
+  const prev = loadRoomSeenState(roomId);
+  if (prev.lastNudgeId === nudgeId) return;
+  saveRoomSeenState(roomId, { ...prev, lastNudgeId: nudgeId });
+}
+
+export function markWhisperSeen(roomId: string, createdAt: number): void {
+  const prev = loadRoomSeenState(roomId);
+  if ((prev.lastWhisperAt ?? 0) >= createdAt) return;
+  saveRoomSeenState(roomId, { ...prev, lastWhisperAt: createdAt });
 }
 
 export function loadRoomMemberIdMap(roomIds: string[]): Record<string, string> {

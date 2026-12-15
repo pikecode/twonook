@@ -45,11 +45,15 @@
     - **协议与传输硬核加固**：修复 `ModalDialog` 轮询期间反复抢焦点（`F1`）并补齐 `Tab/Shift+Tab` 焦点陷阱；修复跨浏览器 `?reclaim=` 回归链接覆盖真实昵称/头像的问题（`F2`）；过期/不存在房间返回 `ROOM_NOT_FOUND` 并自动清理本地记录给出清晰引导（`F3`）；`/api/rooms/status` 传入 `memberIds` 排除自身心跳，彻底消除单人房「对方在线」误报（`F5`）；HTTP/2 轮询模式新增原子化 `stroke_commit`、笔迹乐观缓存防闪烁与 `recentCatPet` 同步（`F6`）。
     - **微信端与 Canvas 拍立得精修**：微信内置浏览器自动隐藏失效 `<a download>`，展示真实长按存图引导（`F4`）；拍立得/明信片导出改为精确 4:3 画布零拉伸、CJK+Latin 智能折行防溢出、6 套矢量手绘头像、本地打包字体及联合署名（`F7`）；涂鸦画板改为透明画布叠加 CSS 点阵纸，橡皮擦不再擦花点阵且撤销严格限定为本人上一笔（`F18`）。
     - **全关系中立与微交互精修**：首页默认选中中性「自由角落」、去掉重复昼夜开关、太阳右移避免与「试听细雨」重叠、头像角标提示可点（`F9/F10/F16/F23`）；受邀加入页新增实时窗台预览与「TA 此刻正在窗台等你」在线感知（`F8`）；房间 2/2 满员后顶栏「邀请 TA」自动变为一键昼夜切换图标，设置弹窗重构为「我的与外观 / 角落与隐私」双栏并支持本机移除记录与内联复制兜底（`F9/F17/F22`）；窗台状态精简为 4 项单行均分零换行，陪伴页新增 `serverNow` 时钟校准、双端幂等专注完成奖励与 `<24h` 离线微碰回显（`F12/F14/F15/F21`）；翻牌贴纸支持二次点击取消并在历史归档展示，题库切换与自定义出题防误覆盖（`F13/F19`）；全站中文态清除残留英文徽章，补齐 `public/og-card.svg` 与动态 `<meta name="theme-color">`（`F11/F20/F22`）。
-  - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 本地 `wrangler dev` 10 项端到端 API 断言测试 + `impeccable` 桌面/移动多屏截图审查全部通过。
+  - **MVP v1.5 指尖微碰专属手绘动画 + 离线异步留言条与重进补播（2026-12-15）**：
+    - **4 套手绘微碰动画**：新增 `NudgeAnimations.tsx` 与 GPU 合成关键帧，为「想你了 / 抱抱 / 喝口水 / 辛苦啦」提供手绘按钮图标与全屏非遮挡专属动画（暖心浮光、双人相拥、水滴涟漪热茶、云朵摸头星光），全面适配日夜主题与 `prefers-reduced-motion`。
+    - **离线重进自动补播**：本机记录已看过的微碰 ID（`storage.ts`），对方不在线时收到的微碰（72 小时内）在下次推门进入角落时自动温柔补播一次完整动画与提示。
+    - **角落留言条（Sill Notes）**：`NookRoom.ts` 新增 `whisper_notes` SQLite 表（保留最近 12 条，支持本人收回），在无声陪伴页展示最新纸条与「新留言」暖色高亮，并在首页卡片、1 对 1 角落切换器及底部 Tab 实时提示未读新留言。
+  - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 本地 `wrangler dev` 端到端 API 断言测试 + `impeccable` 多屏截图审查全部通过，代码已纳入 Git 并同步至 `https://github.com/pikecode/twonook.git`。
 
 ## 3. 当前状态与下一步计划
 
-目前处于 **MVP v1.4 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）：
+目前处于 **MVP v1.5 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）：
 
 1. **手机双端真实体验验证（`https://twonook.com`）**：
    - 微信内置浏览器与 iOS Safari 实测：3 秒进房、Web Audio 细雨/炉火播放、指尖微碰水波纹、盲答同时翻牌预览拍立得长按保存、同屏涂鸦笔尖光点、PWA 添加到主屏幕。
