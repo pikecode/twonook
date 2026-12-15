@@ -703,12 +703,7 @@ export function RoomView({
     secondaryTrack?: SoundTrackId | null
   ) => {
     triggerHaptic(12);
-    const nextSecondary =
-      secondaryTrack !== undefined
-        ? secondaryTrack
-        : active && snapshot?.soundscape.secondaryTrack && snapshot.soundscape.secondaryTrack !== track
-        ? snapshot.soundscape.secondaryTrack
-        : null;
+    const nextSecondary = secondaryTrack ?? null;
     if (active) {
       setLocalMuted(false);
       audioEngine.setMuted(false);

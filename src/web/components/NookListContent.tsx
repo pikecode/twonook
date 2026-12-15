@@ -526,6 +526,14 @@ export function NookListContent({
           })}
         </div>
       )}
+
+      <p className="text-[11px] px-1 pt-0.5 leading-relaxed" style={{ color: 'var(--ink-faint)' }}>
+        {t(
+          lang,
+          '列表按当前浏览器保存（最多 30 个）。如在微信或另一台设备建过角落，点开原邀请链接进一次就会自动收进这里。',
+          'Saved per browser (up to 30 nooks). Open any older invite link once on this browser to add it back here.'
+        )}
+      </p>
     </div>
   );
 }

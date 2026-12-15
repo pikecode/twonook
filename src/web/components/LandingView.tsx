@@ -273,7 +273,7 @@ export function LandingView({
                   {t(lang, '同听细雨与轻碰', 'Rain & soft ripples')}
                 </dt>
                 <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-                  {t(lang, '七条高辨识度环境音（含圣诞铃儿响叮当、泉水叮咚与治愈颂钵），支持锁屏播放与叠音。', 'Seven distinct soundscapes (Jingle Bells, spring brook, singing bowl & more) with lock-screen play.')}
+                  {t(lang, '七条高辨识度环境音（含圣诞铃儿响叮当、泉水叮咚与治愈颂钵），支持手机锁屏持续播放。', 'Seven distinct soundscapes (Jingle Bells, spring brook, singing bowl & more) with lock-screen play.')}
                 </dd>
               </div>
               <div>
