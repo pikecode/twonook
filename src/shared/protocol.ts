@@ -66,6 +66,8 @@ export interface RoomMember {
   lastSeenAt: number;
   /** Timestamp of last real interaction (mood tap, doodle stroke, nudge, prompt, whisper, etc.) */
   lastActiveAt?: number;
+  /** Private 4-digit personal seat recovery code (populated ONLY for viewer's own member record) */
+  seatCode?: string;
 }
 
 export interface SoundscapeState {
@@ -246,7 +248,13 @@ export interface RoomMetaResponse {
     lastActiveAt?: number;
   } | null;
   memberNames?: string[];
-  memberPreviews?: { nickname: string; avatar: AvatarId; online: boolean }[];
+  memberPreviews?: {
+    seatIndex: number;
+    nickname: string;
+    avatar: AvatarId;
+    online: boolean;
+    lastSeenAt?: number;
+  }[];
   warmthPoints?: number;
   hasPendingPrompt?: boolean;
   /** True when partner has locked in an answer and is waiting specifically for viewer to flip */
@@ -281,6 +289,7 @@ export type ClientMessage =
       avatar: AvatarId;
       passcode?: string;
       reclaim?: boolean;
+      allowDuplicateName?: boolean;
     }
   | {
       type: 'update_profile';
@@ -413,6 +422,9 @@ export type ClientMessage =
       unlistHallway?: boolean;
     }
   | {
+      type: 'release_partner_seat';
+    }
+  | {
       type: 'ping';
     };
 
@@ -431,6 +443,7 @@ export type ServerMessage =
         | 'ROOM_LOCKED'
         | 'ROOM_FULL'
         | 'ROOM_NOT_FOUND'
+        | 'DUPLICATE_NICKNAME'
         | 'BAD_REQUEST';
       message: string;
     }

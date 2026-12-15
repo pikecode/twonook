@@ -122,6 +122,7 @@ export function RoomView({
     avatar: AvatarId;
     passcode?: string;
     reclaim?: boolean;
+    allowDuplicateName?: boolean;
   } | null>(() => resolveInitialIdentity(roomId));
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('presence');
@@ -808,6 +809,12 @@ export function RoomView({
         ? t(lang, '这个角落已被锁定，暂不接受新成员', 'This nook is locked')
         : error?.code === 'ROOM_FULL'
         ? t(lang, '这个角落已经坐满 2 人啦', 'This nook already has two members')
+        : error?.code === 'DUPLICATE_NICKNAME'
+        ? t(
+            lang,
+            '这个昵称与房主相同——如果你是房主本人请点下方「找回原座位」，如果是新朋友请换一个昵称入座',
+            'That nickname matches the host — reclaim your host seat below or pick a different nickname'
+          )
         : error?.message ?? null;
 
     return (
@@ -823,11 +830,23 @@ export function RoomView({
         onConfirmJoin={(nextId) => {
           setAutoOpenReclaim(false);
           lastSavedProfileKeyRef.current = `${nextId.memberId}:${nextId.nickname}:${nextId.avatar}`;
-          saveRoomProfile(roomId, {
-            memberId: nextId.memberId,
-            nickname: nextId.nickname,
-            avatar: nextId.avatar,
-          });
+          saveRoomProfile(
+            roomId,
+            {
+              memberId: nextId.memberId,
+              nickname: nextId.nickname,
+              avatar: nextId.avatar,
+            },
+            { syncGlobal: !nextId.reclaim }
+          );
+          if (nextId.reclaim) {
+            setArrivalToast(
+              lang === 'zh'
+                ? `已以「${nextId.nickname}」的身份回到角落（若不是你，点右上角设置切回）`
+                : `Returned as ${nextId.nickname} (tap Settings to switch if needed)`
+            );
+            window.setTimeout(() => setArrivalToast(null), 5000);
+          }
           setIdentity(nextId);
         }}
       />
@@ -1420,14 +1439,25 @@ export function RoomView({
             onUpdateSettings={(settings) =>
               send({ type: 'update_room_settings', ...settings })
             }
+            onReleasePartnerSeat={() => send({ type: 'release_partner_seat' })}
             onDirectSwitchSeat={(nextId) => {
               lastSavedProfileKeyRef.current = `${nextId.memberId}:${nextId.nickname}:${nextId.avatar}`;
-              saveRoomProfile(snapshot.roomId, {
-                memberId: nextId.memberId,
-                nickname: nextId.nickname,
-                avatar: nextId.avatar,
-              });
+              saveRoomProfile(
+                snapshot.roomId,
+                {
+                  memberId: nextId.memberId,
+                  nickname: nextId.nickname,
+                  avatar: nextId.avatar,
+                },
+                { syncGlobal: false }
+              );
               setShowSettings(false);
+              setArrivalToast(
+                lang === 'zh'
+                  ? `已切换为「${nextId.nickname}」的身份`
+                  : `Switched to ${nextId.nickname}’s seat`
+              );
+              window.setTimeout(() => setArrivalToast(null), 4000);
               setIdentity(nextId);
             }}
             onSwitchSeat={() => {

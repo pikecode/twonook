@@ -67,11 +67,15 @@
     - **多角落邀请列表智能跟进升级 & 圣诞节日特别版（v1.10）**：
       - **多角落智能排序与状态跟进**：`NookRoom.ts` 升级成员鉴权版 `/internal/meta`（仅本房成员可见，严守隐私边界），新增对方头像/轻状态/相对最后活跃时间、未读留言摘要、最近未看微碰、翻牌待回应与慢递信待拆提示；全新 `NookListContent.tsx`（首页卡片与房内 `NookSwitcher` 共用）支持按紧急度自动置顶（待跟进 > 在线 > 最近活跃 > 待接受 > 已过期）、`全部 / 待跟进 / 在线 / 待接受` 快捷筛选、`去回应 →` 与待接受房间 1 键 `发邀请` 复制、手动刷新与两步防误删；房间顶部切换胶囊支持 25 秒后台轻轮询并在有其它角落待跟进时亮起未读数字徽章。
       - **圣诞节日特别版**：`WindowsillStage.tsx` 新增双端同步的圣诞窗台装扮（12 月默认开启，左下角 `圣诞` 胶囊一键切换）：窗外柔雪飘落、窗拱松枝彩灯花环、右侧手绘针织圣诞袜与可点击闪光叮咚响的迷你圣诞树（同步广播 `tree` 互动与 `jingle` 铃声）；`audioEngine.ts` 新增第 7 条 16 秒立体声八音盒 **「铃儿响叮当」**（支持锁屏播放及与暖炉/细雨叠音）；`prompts.ts` 新增 **「🎄 圣诞限定」** 12 道双语圣诞礼物/冬夜愿望/默契快选盲答题（全站扩充至 7 大题包共 116 题）。
-  - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 本地 `wrangler dev` 端到端 Playwright 验证 + 音频声学验证 + 移动端 `390×844` 视觉验收全部通过，代码已纳入 Git 并部署至 `https://twonook.com`。
+    - **双人防串身份与原地救活加固（v1.11）**：
+      - **1 人房防重名误占第 2 座**：`NookRoom.ts` 与 `JoinRoomView.tsx` 拦截第 2 人使用与房主相同的昵称，自动识别「房主换设备回来」并引导找回原座位（杜绝 `["Milktea", "Milktea"]` 自己占满两座）；房间级 `memberId` 彻底与全局默认资料解耦，杜绝跨房串号污染。
+      - **4 位个人专属座位码 + 禁止顶掉在线座位**：SQLite `members` 表零停机热迁移新增 `seat_code`（仅对本人快照可见，老房间自动懒补发），满员页「找回座位」升级为「4 位个人座位码（推荐，锁定/同名均可用）」+「点选离线座位（在线座位严格拦截 `409 SEAT_CURRENTLY_ONLINE`，离线座位按 `seatIndex` 区分同名并强制勾选本人身份确认）」。
+      - **原地释放误占空位**：`RoomModals.tsx` 新增 `release_partner_seat`（仅对方离线时可用，两步确认），支持原地释放误占的第 2 个重复座位并 100% 保留原有窗台成长、留言与翻牌历史。
+  - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 11 项身份安全后端断言测试 + 本地 Playwright 验证全部通过，代码已推送至 `git@github.com:pikecode/twonook.git` 并部署至 `https://twonook.com`。
 
 ## 3. 当前状态与下一步计划
 
-目前处于 **MVP v1.10 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
+目前处于 **MVP v1.11 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
 
 - 系统设计与全栈架构：[docs/03-system-architecture.md](03-system-architecture.md)
 - 本地开发、发布与运维：[docs/04-deployment-and-ops.md](04-deployment-and-ops.md)

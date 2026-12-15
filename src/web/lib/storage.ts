@@ -72,10 +72,22 @@ export function loadRoomProfile(roomId: string): LocalProfile | null {
   return null;
 }
 
-export function saveRoomProfile(roomId: string, profile: LocalProfile): void {
+export function saveRoomProfile(
+  roomId: string,
+  profile: LocalProfile,
+  options?: { syncGlobal?: boolean }
+): void {
   try {
     localStorage.setItem(`${ROOM_PROFILE_PREFIX}${roomId.toLowerCase()}`, JSON.stringify(profile));
-    saveGlobalProfile(profile);
+    if (options?.syncGlobal !== false) {
+      // Only sync preferred nickname & avatar globally; keep memberId isolated per room!
+      const existingGlobal = loadGlobalProfile();
+      saveGlobalProfile({
+        memberId: existingGlobal?.memberId || createMemberId(),
+        nickname: profile.nickname,
+        avatar: profile.avatar,
+      });
+    }
   } catch {
     // ignore
   }

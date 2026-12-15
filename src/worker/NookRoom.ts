@@ -158,7 +158,23 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           created_at INTEGER NOT NULL
         );
       `);
+      try {
+        this.sql.exec("ALTER TABLE members ADD COLUMN seat_code TEXT NOT NULL DEFAULT ''");
+      } catch {
+        // Column already exists
+      }
     });
+  }
+
+  private generateSeatCode(avoid: Set<string>): string {
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const bytes = new Uint16Array(1);
+      crypto.getRandomValues(bytes);
+      const num = 1000 + (bytes[0] % 9000);
+      const code = String(num);
+      if (!avoid.has(code)) return code;
+    }
+    return String(1000 + Math.floor(Math.random() * 9000));
   }
 
   private unlistFromHallway(roomId: string): void {
@@ -302,7 +318,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     this.setKV('member_active', map);
   }
 
-  private getMembers(): RoomMember[] {
+  private getMemberRowsWithCodes(): Array<{ member: RoomMember; seatCode: string }> {
     const onlineIds = this.getOnlineMemberIds();
     const activeMap = this.getMemberActiveMap();
     const now = Date.now();
@@ -314,22 +330,41 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         mood: string;
         joined_at: number;
         last_seen_at: number;
-      }>('SELECT id, nickname, avatar, mood, joined_at, last_seen_at FROM members ORDER BY joined_at ASC'),
+        seat_code: string;
+      }>(
+        'SELECT id, nickname, avatar, mood, joined_at, last_seen_at, seat_code FROM members ORDER BY joined_at ASC'
+      ),
     ];
+    const usedCodes = new Set<string>(
+      rows.map((r) => r.seat_code).filter((c) => /^\d{4}$/.test(c))
+    );
     return rows.map((r) => {
+      let seatCode = /^\d{4}$/.test(r.seat_code) ? r.seat_code : '';
+      if (!seatCode) {
+        seatCode = this.generateSeatCode(usedCodes);
+        usedCodes.add(seatCode);
+        this.sql.exec('UPDATE members SET seat_code = ? WHERE id = ?', seatCode, r.id);
+      }
       const httpSeen = this.httpHeartbeats.get(r.id) ?? 0;
       const isHttpOnline = now - httpSeen < 15_000;
       return {
-        id: r.id,
-        nickname: r.nickname,
-        avatar: (VALID_AVATARS.has(r.avatar as AvatarId) ? r.avatar : 'cat') as AvatarId,
-        mood: (VALID_MOODS.has(r.mood as MoodId) ? r.mood : 'none') as MoodId,
-        online: onlineIds.has(r.id) || isHttpOnline,
-        joinedAt: r.joined_at,
-        lastSeenAt: Math.max(r.last_seen_at, httpSeen),
-        lastActiveAt: activeMap[r.id],
+        seatCode,
+        member: {
+          id: r.id,
+          nickname: r.nickname,
+          avatar: (VALID_AVATARS.has(r.avatar as AvatarId) ? r.avatar : 'cat') as AvatarId,
+          mood: (VALID_MOODS.has(r.mood as MoodId) ? r.mood : 'none') as MoodId,
+          online: onlineIds.has(r.id) || isHttpOnline,
+          joinedAt: r.joined_at,
+          lastSeenAt: Math.max(r.last_seen_at, httpSeen),
+          lastActiveAt: activeMap[r.id],
+        },
       };
     });
+  }
+
+  private getMembers(): RoomMember[] {
+    return this.getMemberRowsWithCodes().map((x) => x.member);
   }
 
   private getPromptHistory(): PromptHistoryItem[] {
@@ -421,7 +456,10 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     if (!meta) return null;
 
     const now = Date.now();
-    const members = this.getMembers();
+    const memberRows = this.getMemberRowsWithCodes();
+    const members: RoomMember[] = memberRows.map(({ member, seatCode }) =>
+      member.id === viewerId ? { ...member, seatCode } : member
+    );
     const focus = this.getFocus();
     const timeCapsules = this.getTimeCapsulesFor(viewerId, now);
     const unlockedCount = timeCapsules.filter((c) => c.unlocked).length;
@@ -741,14 +779,16 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       const nickname = clampText(body.nickname, 24) || 'Guest';
       const avatar = VALID_AVATARS.has(body.avatar) ? body.avatar : 'cat';
 
+      const creatorSeatCode = this.generateSeatCode(new Set());
       this.sql.exec(
-        'INSERT OR REPLACE INTO members (id, nickname, avatar, mood, joined_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT OR REPLACE INTO members (id, nickname, avatar, mood, joined_at, last_seen_at, seat_code) VALUES (?, ?, ?, ?, ?, ?, ?)',
         body.memberId,
         nickname,
         avatar,
         'none',
         now,
-        now
+        now,
+        creatorSeatCode
       );
 
       if (body.initialSoundTrack && VALID_TRACKS.has(body.initialSoundTrack)) {
@@ -860,10 +900,12 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
             }
           : null,
         memberNames: members.map((m) => m.nickname),
-        memberPreviews: members.map((m) => ({
+        memberPreviews: members.map((m, idx) => ({
+          seatIndex: idx,
           nickname: m.nickname,
           avatar: m.avatar,
           online: m.online,
+          lastSeenAt: m.lastSeenAt,
         })),
         warmthPoints: meta.warmthPoints,
         hasPendingPrompt,
@@ -900,12 +942,25 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       if (!meta) {
         return Response.json({ ok: false, code: 'ROOM_NOT_FOUND', message: 'Room not found' }, { status: 404 });
       }
-      let body: { nickname?: string; passcode?: string };
+      let body: {
+        seatCode?: string;
+        seatIndex?: number;
+        nickname?: string;
+        passcode?: string;
+        confirmedSelf?: boolean;
+      };
       try {
-        body = (await request.json()) as { nickname?: string; passcode?: string };
+        body = (await request.json()) as {
+          seatCode?: string;
+          seatIndex?: number;
+          nickname?: string;
+          passcode?: string;
+          confirmedSelf?: boolean;
+        };
       } catch {
         return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Invalid JSON' }, { status: 400 });
       }
+
       if (meta.passcodeHash) {
         const provided = clampText(body.passcode, 4);
         if (!provided) {
@@ -915,26 +970,74 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         if (providedHash !== meta.passcodeHash) {
           return Response.json({ ok: false, code: 'PASSCODE_INVALID', message: 'Incorrect 4-digit passcode' }, { status: 403 });
         }
-      } else if (meta.locked) {
+      }
+
+      const memberRows = this.getMemberRowsWithCodes();
+
+      // Path 1: Exact personal 4-digit seat code (works even if locked or duplicate names!)
+      const providedSeatCode = clampText(body.seatCode, 4);
+      if (providedSeatCode) {
+        if (!/^\d{4}$/.test(providedSeatCode)) {
+          return Response.json({ ok: false, code: 'SEAT_CODE_INVALID', message: 'Seat code must be 4 digits' }, { status: 400 });
+        }
+        const byCode = memberRows.find((r) => r.seatCode === providedSeatCode);
+        if (!byCode) {
+          return Response.json({ ok: false, code: 'SEAT_CODE_INVALID', message: 'Personal seat code does not match' }, { status: 403 });
+        }
+        return Response.json({
+          ok: true,
+          memberId: byCode.member.id,
+          nickname: byCode.member.nickname,
+          avatar: byCode.member.avatar,
+        });
+      }
+
+      // Path 2: Offline seat selection (blocked when locked without passcode, and NEVER allowed to hijack an online seat)
+      if (!meta.passcodeHash && meta.locked) {
         return Response.json(
-          { ok: false, code: 'ROOM_LOCKED', message: 'This nook is locked; use your personal return link' },
+          { ok: false, code: 'ROOM_LOCKED', message: 'This nook is locked; use your 4-digit seat code or personal return link' },
           { status: 403 }
         );
       }
 
-      const targetName = clampText(body.nickname, 24).toLowerCase();
-      if (!targetName) {
-        return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Please pick your nickname' }, { status: 400 });
+      let matchedRow: { member: RoomMember; seatCode: string } | undefined;
+      if (typeof body.seatIndex === 'number' && Number.isInteger(body.seatIndex)) {
+        matchedRow = memberRows[body.seatIndex];
+      } else {
+        const targetName = clampText(body.nickname, 24).toLowerCase();
+        if (!targetName) {
+          return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Please pick your seat' }, { status: 400 });
+        }
+        matchedRow = memberRows.find((r) => r.member.nickname.trim().toLowerCase() === targetName);
       }
-      const matched = this.getMembers().find((m) => m.nickname.trim().toLowerCase() === targetName);
-      if (!matched) {
+
+      if (!matchedRow) {
         return Response.json({ ok: false, code: 'MEMBER_NOT_FOUND', message: 'No matching seat found' }, { status: 404 });
       }
+
+      if (matchedRow.member.online) {
+        return Response.json(
+          {
+            ok: false,
+            code: 'SEAT_CURRENTLY_ONLINE',
+            message: 'This seat is currently active online — use your 4-digit personal seat code or return link instead',
+          },
+          { status: 409 }
+        );
+      }
+
+      if (body.confirmedSelf !== true) {
+        return Response.json(
+          { ok: false, code: 'CONFIRMATION_REQUIRED', message: 'Please confirm this is your own seat' },
+          { status: 400 }
+        );
+      }
+
       return Response.json({
         ok: true,
-        memberId: matched.id,
-        nickname: matched.nickname,
-        avatar: matched.avatar,
+        memberId: matchedRow.member.id,
+        nickname: matchedRow.member.nickname,
+        avatar: matchedRow.member.avatar,
       });
     }
 
@@ -1744,6 +1847,22 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         this.broadcastSnapshots();
         break;
       }
+
+      case 'release_partner_seat': {
+        const members = this.getMembers();
+        if (members.length < 2) break;
+        const partner = members.find((m) => m.id !== memberId);
+        if (!partner || partner.online) break;
+        this.sql.exec('DELETE FROM members WHERE id = ?', partner.id);
+        this.httpHeartbeats.delete(partner.id);
+        if (meta.locked) {
+          meta.locked = false;
+          this.setKV('meta', meta);
+        }
+        this.stateSeq++;
+        this.broadcastSnapshots();
+        break;
+      }
     }
 
     return { nudgeEvent, catPetted, sillPoked };
@@ -1770,7 +1889,17 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     msg: Extract<ClientMessage, { type: 'join' }>
   ): Promise<
     | { ok: true; memberId: string }
-    | { ok: false; code: 'PASSCODE_REQUIRED' | 'PASSCODE_INVALID' | 'ROOM_LOCKED' | 'ROOM_FULL' | 'BAD_REQUEST'; message: string }
+    | {
+        ok: false;
+        code:
+          | 'PASSCODE_REQUIRED'
+          | 'PASSCODE_INVALID'
+          | 'ROOM_LOCKED'
+          | 'ROOM_FULL'
+          | 'DUPLICATE_NICKNAME'
+          | 'BAD_REQUEST';
+        message: string;
+      }
   > {
     const memberId = clampText(msg.memberId, 48);
     const nickname = clampText(msg.nickname, 24);
@@ -1780,7 +1909,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       return { ok: false, code: 'BAD_REQUEST', message: 'Missing nickname or memberId' };
     }
 
-    const existingMembers = this.getMembers();
+    const existingRows = this.getMemberRowsWithCodes();
+    const existingMembers = existingRows.map((x) => x.member);
     const isReturning = existingMembers.some((m) => m.id === memberId);
 
     if (!isReturning) {
@@ -1789,6 +1919,17 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       }
       if (existingMembers.length >= 2) {
         return { ok: false, code: 'ROOM_FULL', message: 'This nook already has two members' };
+      }
+      if (
+        existingMembers.length === 1 &&
+        !msg.allowDuplicateName &&
+        existingMembers[0].nickname.trim().toLowerCase() === nickname.trim().toLowerCase()
+      ) {
+        return {
+          ok: false,
+          code: 'DUPLICATE_NICKNAME',
+          message: 'This nickname is already sitting in this nook — are you the host returning on another browser?',
+        };
       }
       if (meta.passcodeHash) {
         const provided = clampText(msg.passcode, 4);
@@ -1816,14 +1957,17 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         );
       }
     } else {
+      const usedCodes = new Set(existingRows.map((r) => r.seatCode));
+      const newSeatCode = this.generateSeatCode(usedCodes);
       this.sql.exec(
-        'INSERT INTO members (id, nickname, avatar, mood, joined_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT INTO members (id, nickname, avatar, mood, joined_at, last_seen_at, seat_code) VALUES (?, ?, ?, ?, ?, ?, ?)',
         memberId,
         nickname,
         avatar,
         'none',
         now,
-        now
+        now,
+        newSeatCode
       );
       // As soon as the 2nd person steps in, atomically unlist from the public Hallway!
       if (meta.isPublicHallway) {
