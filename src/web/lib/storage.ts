@@ -56,9 +56,13 @@ export function saveGlobalProfile(profile: LocalProfile): void {
   }
 }
 
+export function getRoomProfileStorageKey(roomId: string): string {
+  return `${ROOM_PROFILE_PREFIX}${roomId.toLowerCase()}`;
+}
+
 export function loadRoomProfile(roomId: string): LocalProfile | null {
   try {
-    const raw = localStorage.getItem(`${ROOM_PROFILE_PREFIX}${roomId.toLowerCase()}`);
+    const raw = localStorage.getItem(getRoomProfileStorageKey(roomId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as LocalProfile;
     if (parsed && parsed.memberId && parsed.nickname) return parsed;
