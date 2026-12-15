@@ -32,6 +32,7 @@ import {
   Check,
   CloudRain,
   Home,
+  MessageSquareHeart,
   Moon,
   Palette,
   RefreshCw,
@@ -44,6 +45,7 @@ import {
 } from 'lucide-react';
 import { BlindPromptPanel } from './BlindPromptPanel';
 import { DoodleWallPanel, type RemoteCursorState } from './DoodleWallPanel';
+import { FeedbackModal } from './FeedbackModal';
 import { JoinRoomView } from './JoinRoomView';
 import { NookSwitcher } from './NookSwitcher';
 import { NudgeStageOverlay } from './NudgeAnimations';
@@ -109,6 +111,7 @@ export function RoomView({
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [showKeepsakes, setShowKeepsakes] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showFeedback, setShowFeedback] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'me' | 'nook'>('me');
   const [showInviteFallback, setShowInviteFallback] = useState(false);
   const [polaroidPreview, setPolaroidPreview] = useState<ExportedPolaroid | null>(null);
@@ -1071,6 +1074,41 @@ export function RoomView({
             onOpenPolaroid={(p) => setPolaroidPreview(p)}
           />
         </div>
+
+        {/* Gentle Room Footer Feedback Strip (Visible at bottom of all tabs without crowding top fold) */}
+        <div className="pt-1 pb-1">
+          <button
+            type="button"
+            onClick={() => setShowFeedback(true)}
+            className="w-full rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer transition-all active:scale-[0.99]"
+            style={{
+              backgroundColor: 'var(--bg-muted)',
+              border: '1px solid var(--border-warm)',
+            }}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <MessageSquareHeart className="w-4 h-4 shrink-0" style={{ color: 'var(--terracotta)' }} />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold truncate">
+                  {t(lang, '用着有什么想法或小问题？', 'Have an idea or spotted a snag?')}
+                </div>
+                <div className="text-[11px] truncate" style={{ color: 'var(--ink-soft)' }}>
+                  {t(lang, '递张小纸条给作者，每一条都会认真看', 'Leave a note for the maker — every one is read')}
+                </div>
+              </div>
+            </div>
+            <span
+              className="text-xs font-semibold px-3 py-1.5 rounded-full shrink-0"
+              style={{
+                backgroundColor: 'var(--bg-card)',
+                color: 'var(--sage)',
+                border: '1px solid var(--border-warm)',
+              }}
+            >
+              {t(lang, '提建议', 'Feedback')}
+            </span>
+          </button>
+        </div>
       </main>
 
       {/* Mobile Fixed One-Handed Bottom Thumb-Dock (with Safe Area Inset!) */}
@@ -1163,6 +1201,10 @@ export function RoomView({
           polaroid={polaroidPreview}
           onClose={() => setPolaroidPreview(null)}
         />
+      )}
+
+      {showFeedback && (
+        <FeedbackModal lang={lang} page="room" onClose={() => setShowFeedback(false)} />
       )}
     </div>
   );
