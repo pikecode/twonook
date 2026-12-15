@@ -97,9 +97,129 @@ export function t(lang: Lang, zh: string, en: string): string {
   return lang === 'zh' ? zh : en;
 }
 
-export function buildInviteMessage(lang: Lang, nickname: string, url: string, hasPasscode: boolean): string {
-  if (lang === 'zh') {
-    return `我在 TwoNook 留了一个安静角落，不用下载，点进来一起听会儿雨、翻两张默契卡吧 → ${url}${hasPasscode ? '（已设4位角落口令，记得问我要哦）' : ''}`;
+export type InviteToneId = 'context' | 'casual' | 'warm' | 'bestie' | 'focus';
+
+export interface InviteContext {
+  hasPendingPrompt?: boolean;
+  hasStrokes?: boolean;
+  soundscapeActive?: boolean;
+  hasWhisper?: boolean;
+}
+
+export const INVITE_TONES: {
+  id: Exclude<InviteToneId, 'context'>;
+  emoji: string;
+  zh: string;
+  en: string;
+  bodyZh: string;
+  bodyEn: string;
+}[] = [
+  {
+    id: 'casual',
+    emoji: '🌿',
+    zh: '自然随性',
+    en: 'Casual',
+    bodyZh: '发现一扇很安静的小窗台，不用下 App，点进来一起待一会儿吧',
+    bodyEn: 'Found a quiet little windowsill for two — no app needed, come hang out for a bit',
+  },
+  {
+    id: 'warm',
+    emoji: '💌',
+    zh: '温柔偏爱',
+    en: 'Warm',
+    bodyZh: '留了一扇只属于我们俩的窗台，想我了或累了就随时推门进来',
+    bodyEn: 'Kept a quiet window just for the two of us — step in whenever you want a breather',
+  },
+  {
+    id: 'bestie',
+    emoji: '🤭',
+    zh: '闺蜜摸鱼',
+    en: 'Besties',
+    bodyZh: '快进来一起隔空摸鱼！还能盲答翻牌和接力涂鸦，3 秒就能进',
+    bodyEn: 'Come slack off with me here! We can flip blind prompts and doodle together — 3 seconds in',
+  },
+  {
+    id: 'focus',
+    emoji: '📚',
+    zh: '一起专注',
+    en: 'Co-Focus',
+    bodyZh: '开了一间同屏听雨自习窗台，点进来一起安安静静做手头小事吧',
+    bodyEn: 'Opened a quiet rain-sounds study nook — hop in and focus together',
+  },
+];
+
+export function getContextInviteHook(
+  lang: Lang,
+  ctx: InviteContext
+): { label: string; body: string } | null {
+  if (ctx.hasPendingPrompt) {
+    return {
+      label: lang === 'zh' ? '✨ 刚锁好盲答题' : '✨ Prompt waiting',
+      body:
+        lang === 'zh'
+          ? '我刚偷偷写完一道盲盒题，你点进来写完就能同时翻开彼此的答案'
+          : 'I just locked in a blind prompt answer — step in to flip both cards together',
+    };
   }
-  return `${nickname} opened a quiet nook for two on TwoNook — no download needed. Come listen to rain or flip a blind prompt together → ${url}${hasPasscode ? ' (4-digit passcode protected)' : ''}`;
+  if (ctx.hasStrokes) {
+    return {
+      label: lang === 'zh' ? '🎨 刚画了涂鸦' : '🎨 Sketch waiting',
+      body:
+        lang === 'zh'
+          ? '我刚在画板上留了点东西，点进来接着画两笔吧'
+          : 'I left a little sketch on our canvas — come add a stroke',
+    };
+  }
+  if (ctx.soundscapeActive) {
+    return {
+      label: lang === 'zh' ? '🌧️ 正在听雨' : '🌧️ Rain is on',
+      body:
+        lang === 'zh'
+          ? '点开了窗外雨声，进来一起安安静静听会儿雨吧'
+          : 'I turned on the window rain — come sit and listen together',
+    };
+  }
+  if (ctx.hasWhisper) {
+    return {
+      label: lang === 'zh' ? '📝 留了小纸条' : '📝 Note waiting',
+      body:
+        lang === 'zh'
+          ? '在窗台给你留了张小纸条，推门进来就能看到'
+          : 'I left a tiny note on our windowsill for you',
+    };
+  }
+  return null;
+}
+
+export function formatInviteClipboardText(
+  lang: Lang,
+  body: string,
+  url: string,
+  hasPasscode: boolean
+): string {
+  const cleanBody = body.trim();
+  const passSuffix = hasPasscode
+    ? lang === 'zh'
+      ? '（设了 4 位小口令，进来前问我要）'
+      : ' (4-digit passcode — ask me for it)'
+    : '';
+  return `${cleanBody} → ${url}${passSuffix}`;
+}
+
+export function buildInviteMessage(
+  lang: Lang,
+  nickname: string,
+  url: string,
+  hasPasscode: boolean,
+  ctx?: InviteContext
+): string {
+  const hook = ctx ? getContextInviteHook(lang, ctx) : null;
+  if (hook) {
+    return formatInviteClipboardText(lang, hook.body, url, hasPasscode);
+  }
+  const fallback =
+    lang === 'zh'
+      ? INVITE_TONES[0].bodyZh
+      : `${nickname} saved a quiet nook for two — no download needed, step in anytime`;
+  return formatInviteClipboardText(lang, fallback, url, hasPasscode);
 }
