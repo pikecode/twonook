@@ -14,6 +14,7 @@ import { audioEngine } from '@web/lib/audioEngine';
 import type { ExportedPolaroid } from '@web/lib/polaroidExport';
 import {
   clearRoomProfile,
+  getRoomProfileStorageKey,
   loadGlobalProfile,
   loadRecentRooms,
   loadRoomProfile,
@@ -172,6 +173,46 @@ export function RoomView({
     if (params.has('reclaim')) {
       window.history.replaceState({}, '', window.location.pathname);
     }
+  }, [roomId]);
+
+  // Keep all tabs of the same room in the same browser locked to the same seat.
+  // If another tab switches seats (e.g. 77 -> peak), this tab immediately follows
+  // instead of staying a ghost connection for the old seat or reverting localStorage.
+  useEffect(() => {
+    const targetKey = getRoomProfileStorageKey(roomId);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== targetKey) return;
+      if (!e.newValue) {
+        lastSavedProfileKeyRef.current = null;
+        setIdentity(null);
+        return;
+      }
+      try {
+        const parsed = JSON.parse(e.newValue) as {
+          memberId?: string;
+          nickname?: string;
+          avatar?: AvatarId;
+        };
+        if (parsed?.memberId && parsed?.nickname) {
+          const nextAvatar = parsed.avatar ?? 'cat';
+          lastSavedProfileKeyRef.current = `${parsed.memberId}:${parsed.nickname}:${nextAvatar}`;
+          setIdentity((prev) =>
+            prev?.memberId === parsed.memberId
+              ? prev
+              : {
+                  memberId: parsed.memberId!,
+                  nickname: parsed.nickname!,
+                  avatar: nextAvatar,
+                  reclaim: true,
+                }
+          );
+        }
+      } catch {
+        // ignore malformed storage value
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, [roomId]);
 
   useEffect(() => {
