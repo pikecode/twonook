@@ -52,6 +52,7 @@
     - **实测 6 项核心交互打磨**：修复离线补播定时器在 WS 升级瞬间被清理的竞态；翻牌/涂鸦页顶部窗台自动折叠为迷你双人状态条（一点展开回窗台），切换 Tab 平滑回顶并自动收起未播完的中心遮罩动画；解锁新风景提示条支持点击「去看看 →」直达窗台；翻牌 4 枚贴纸改为单行均分；涂鸦页工具栏收紧为 2 行实现手机一屏直达画板/工具/钉墙，并新增「纸条墙未读小红点」；无留言时角落留言条自动收成单行入口。
     - **自建用户意见反馈与私密收件箱**：复用独立 Durable Object 单例（`__feedback_inbox__` SQLite）实现零外部依赖意见收集（`POST /api/feedback`、`GET/DELETE /api/feedback`）；首页底部、房间页底部卡片条与房间设置均提供 `FeedbackModal` 入口（分类/文字/可选联系方式，自动附带设备环境如 `iOS · 微信`）；作者可通过 `https://twonook.com/admin/feedback` 凭 `FEEDBACK_ADMIN_KEY` 私密查看、筛选与归档所有用户反馈。
     - **高转化分享套件（v1.6）**：新增 `InviteShareModal.tsx`（智能感知当前房间盲答/涂鸦/雨声/纸条状态推荐悬念开场白 + 4 套去广告化口语模板 + 一键复制文案/纯链接/系统原生转发）与 `generateInviteCard`（动态按需加载 `qrcode` 生成 `1080×1440` 手绘二维码纸质邀请函 PNG）；新增 `1200×630` 真 PNG 分享封面 `public/og-card.png` 并在 `index.ts` 通过 Cloudflare `HTMLRewriter` 为 `/r/:roomId` 动态注入房主昵称与当前悬念 OG 标题；同步上线 HTTP/2 轮询复合版本号 `rev` 免重传优化（无变更响应仅 ~91 字节）。
+    - **iOS Safari 音频唤醒修复 & 窗台扩充至 10 阶**：彻底修复 iOS Safari `interrupted` 状态下点击「加入同听」无响应的 Bug（同步手势唤醒 + `resume()` 500ms 防挂起 + `onstatechange` 实时消隐横幅）；保留原有 6 阶门槛只增不减，新增 4 件手绘治愈窗台小物——**琥珀小香薰**（可点击飘香语）、**迷你黑胶唱机**、**软绒毛线球**、**双人拍立得相框与流星夜空**。
   - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 本地 `wrangler dev` 端到端 API 断言测试 + `impeccable` 多屏截图审查全部通过，代码已纳入 Git 并同步至 `https://github.com/pikecode/twonook.git`。
 
 ## 3. 当前状态与下一步计划

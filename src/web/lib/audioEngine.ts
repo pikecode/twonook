@@ -166,7 +166,18 @@ class TwoNookAudioEngine {
   private volume = 0.72;
   private muted = false;
   private playSeq = 0;
-  private unlockedOnce = false;
+  private stateListeners = new Set<(running: boolean) => void>();
+
+  public onStateChange(listener: (running: boolean) => void): () => void {
+    this.stateListeners.add(listener);
+    return () => {
+      this.stateListeners.delete(listener);
+    };
+  }
+
+  public isRunning(): boolean {
+    return this.ctx?.state === 'running';
+  }
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -187,6 +198,18 @@ class TwoNookAudioEngine {
       }
 
       this.ctx = new AudioCtx();
+      this.ctx.onstatechange = () => {
+        const running = this.ctx?.state === 'running';
+        if (running && this.isPlaying && this.trackGain && this.ctx) {
+          // Ensure track gain ramps cleanly once iOS Safari wakes AudioContext
+          const now = this.ctx.currentTime;
+          this.trackGain.gain.cancelScheduledValues(now);
+          this.trackGain.gain.setTargetAtTime(1.0, now, 0.25);
+        }
+        for (const fn of this.stateListeners) {
+          fn(running);
+        }
+      };
       this.compressor = this.ctx.createDynamicsCompressor();
       this.compressor.threshold.value = -6;
       this.compressor.knee.value = 14;
@@ -208,19 +231,24 @@ class TwoNookAudioEngine {
     return this.ctx;
   }
 
-  /** Must be called inside any user gesture to unlock iOS Safari & WeChat WebView audio */
+  /** Must be called synchronously inside any user gesture to unlock iOS Safari & WeChat WebView audio */
   public unlock(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
-    if (ctx.state === 'suspended') {
-      void ctx.resume().catch(() => {});
+    // Re-assert iOS playback session inside the gesture so mute switch doesn't silence audio
+    try {
+      const nav = navigator as Navigator & { audioSession?: { type: string } };
+      if (nav.audioSession) {
+        nav.audioSession.type = 'playback';
+      }
+    } catch {
+      // Ignore if unsupported
     }
 
-    if (!this.unlockedOnce) {
-      this.unlockedOnce = true;
+    // Handle BOTH 'suspended' and iOS Safari's 'interrupted' state!
+    if (ctx.state !== 'running') {
       try {
-        // Play a 1-sample silent buffer to kick iOS WebKit audio hardware awake
         const silent = ctx.createBuffer(1, 1, ctx.sampleRate);
         const src = ctx.createBufferSource();
         src.buffer = silent;
@@ -229,6 +257,7 @@ class TwoNookAudioEngine {
       } catch {
         // ignore
       }
+      void ctx.resume().catch(() => {});
     }
   }
 
@@ -253,16 +282,22 @@ class TwoNookAudioEngine {
     }
   }
 
-  public async playTrack(track: SoundTrackId): Promise<boolean> {
+  public async playTrack(track: SoundTrackId, fromUserGesture = false): Promise<boolean> {
     const ctx = this.ensureContext();
     if (!ctx || !this.trackGain) return false;
 
-    this.unlock();
+    if (fromUserGesture) {
+      this.unlock();
+    }
     const mySeq = ++this.playSeq;
 
-    if (ctx.state === 'suspended') {
+    if (ctx.state !== 'running') {
       try {
-        await ctx.resume();
+        // Race resume() with a 500ms timeout because iOS Safari hangs resume() outside a user gesture!
+        await Promise.race([
+          ctx.resume(),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 500)),
+        ]);
       } catch {
         // Autoplay policy blocked resume outside gesture
       }
@@ -274,6 +309,12 @@ class TwoNookAudioEngine {
     }
 
     if (this.isPlaying && this.currentTrack === track) {
+      if (ctx.state === 'running') {
+        const now = ctx.currentTime;
+        this.trackGain.gain.cancelScheduledValues(now);
+        this.trackGain.gain.setTargetAtTime(1.0, now, 0.25);
+        this.setMuted(this.muted);
+      }
       return ctx.state === 'running';
     }
 

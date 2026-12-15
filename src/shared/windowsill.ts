@@ -42,6 +42,30 @@ export const WINDOWSILL_MILESTONES: WindowsillMilestone[] = [
     title: { zh: '风铃与萤火虫', en: 'Glass Chime & Fireflies' },
     desc: { zh: '微风拂过玻璃风铃，夜空亮起永不熄灭的萤火微光', en: 'A delicate glass chime and gentle fireflies in the dusk' },
   },
+  {
+    id: 'aroma',
+    points: 55,
+    title: { zh: '琥珀小香薰', en: 'Amber Aroma Candle' },
+    desc: { zh: '琥珀杯里摇曳着温柔小火苗，轻点会散开雪松与白茶的香气', en: 'A warm amber scent candle — tap to let cedar & white tea drift' },
+  },
+  {
+    id: 'vinyl',
+    points: 75,
+    title: { zh: '迷你黑胶唱机', en: 'Mini Vinyl Player' },
+    desc: { zh: '窗台左角的复古木唱机，黑胶缓缓旋转，陪你们慢慢听时间', en: 'A vintage wooden turntable spinning softly by the window' },
+  },
+  {
+    id: 'yarn',
+    points: 100,
+    title: { zh: '软绒毛线球', en: 'Cozy Yarn Ball' },
+    desc: { zh: '滚落在打盹小橘猫身旁的暖陶土毛线团，满满松弛居家感', en: 'A soft terracotta yarn ball resting beside the napping cat' },
+  },
+  {
+    id: 'frame',
+    points: 130,
+    title: { zh: '双人相框与流星', en: 'Twin Frame & Shooting Star' },
+    desc: { zh: '窗边立起一只双人木相框，远方天际偶尔划过温柔的淡金流星', en: 'A tiny wooden frame on the sill with rare golden shooting stars' },
+  },
 ];
 
 export function getUnlockedStageIndex(warmthPoints: number): number {

@@ -501,6 +501,46 @@ a:focus-visible,
   }
 }
 
+@keyframes candle-flame {
+  0%,
+  100% {
+    transform: scale(1, 1) rotate(-2deg);
+    opacity: 0.92;
+  }
+  50% {
+    transform: scale(0.94, 1.08) rotate(3deg);
+    opacity: 1;
+  }
+}
+
+@keyframes vinyl-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes shooting-star {
+  0%,
+  78% {
+    transform: translate(0, 0);
+    opacity: 0;
+  }
+  82% {
+    opacity: 0.9;
+  }
+  92% {
+    transform: translate(-92px, 42px);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(-92px, 42px);
+    opacity: 0;
+  }
+}
+
 .animate-rain {
   animation: rain-fall 1.35s linear infinite;
 }
@@ -620,6 +660,22 @@ a:focus-visible,
   animation: leaf-drift 6.5s ease-in-out infinite;
 }
 
+.animate-candle-flame {
+  animation: candle-flame 2.4s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: bottom center;
+}
+
+.animate-vinyl-spin {
+  animation: vinyl-spin 10s linear infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.animate-shooting-star {
+  animation: shooting-star 8.5s ease-out infinite;
+}
+
 /* 3D card flip for Blind Prompt Reveal */
 .flip-perspective {
   perspective: 1200px;
@@ -655,6 +711,9 @@ a:focus-visible,
   .animate-cat-breathe,
   .animate-cat-wag,
   .animate-leaf-drift,
+  .animate-candle-flame,
+  .animate-vinyl-spin,
+  .animate-shooting-star,
   .animate-nudge-ripple,
   .animate-nudge-stage,
   .animate-nudge-heart,

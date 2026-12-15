@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { MOODS, t } from '@shared/i18n';
 import type { Lang, MoodId, RoomMember, SoundscapeState } from '@shared/protocol';
 import { getUnlockedStageIndex, WINDOWSILL_MILESTONES } from '@shared/windowsill';
+import { audioEngine } from '@web/lib/audioEngine';
+import { triggerHaptic } from '@web/lib/storage';
 import { Check, ChevronDown, Share2, Sparkles, SunMoon, Volume2, VolumeX } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
 
@@ -54,6 +56,12 @@ const SKY_LABELS: Record<SkyOverride, { zh: string; en: string }> = {
   night: { zh: '星空', en: 'Night' },
 };
 
+const AROMA_WHISPERS = [
+  { zh: '雪松与白茶的淡淡香气散开了~', en: 'Soft notes of cedar & white tea drift through the nook~' },
+  { zh: '暖橘与无花果的温柔气味漫过窗台~', en: 'Warm fig & tangerine fill the windowsill~' },
+  { zh: '烛光轻轻摇曳，今晚的角落格外安心~', en: 'Candlelight flickers softly — extra cozy tonight~' },
+];
+
 export function WindowsillStage({
   lang,
   warmthPoints,
@@ -74,6 +82,21 @@ export function WindowsillStage({
   onExpandSill,
 }: WindowsillStageProps) {
   const [skyOverride, setSkyOverride] = useState<SkyOverride>('auto');
+  const [aromaIndex, setAromaIndex] = useState(0);
+  const [aromaBubble, setAromaBubble] = useState<string | null>(null);
+  const [aromaGlow, setAromaGlow] = useState(false);
+
+  const handleTapAroma = () => {
+    const nextIdx = (aromaIndex + 1) % AROMA_WHISPERS.length;
+    setAromaIndex(nextIdx);
+    const line = AROMA_WHISPERS[nextIdx];
+    setAromaBubble(lang === 'zh' ? line.zh : line.en);
+    setAromaGlow(true);
+    audioEngine.playGentleChime('nudge');
+    triggerHaptic(10);
+    window.setTimeout(() => setAromaGlow(false), 1600);
+    window.setTimeout(() => setAromaBubble(null), 3200);
+  };
 
   const skyPeriod = useMemo(
     () => (skyOverride === 'auto' ? detectSkyPeriod(isDark) : skyOverride),
@@ -377,6 +400,23 @@ export function WindowsillStage({
                 ))}
               </g>
             )}
+
+            {/* Stage 10: Delicate golden shooting star drifting across upper sky */}
+            {unlockedStage >= 9 && (
+              <g className="animate-shooting-star">
+                <line
+                  x1="468"
+                  y1="44"
+                  x2="504"
+                  y2="28"
+                  stroke="#FFF2C6"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  opacity="0.85"
+                />
+                <circle cx="468" cy="44" r="2.6" fill="#FFF9E2" />
+              </g>
+            )}
           </g>
 
           {/* Window Arch Frame & Mullions */}
@@ -435,6 +475,43 @@ export function WindowsillStage({
             </g>
           )}
 
+          {/* Stage 8: Vintage Mini Vinyl Player (left edge of sill) */}
+          {unlockedStage >= 7 && (
+            <g>
+              {/* Warm wooden plinth */}
+              <rect x="64" y="199" width="52" height="19" rx="4" fill="#9E6E4E" stroke="#5E402B" strokeWidth="1.5" />
+              <rect x="68" y="203" width="44" height="5" rx="2" fill="#B98763" opacity="0.65" />
+              {/* Flat vinyl disc in perspective (subtle rotating shine dot when playing) */}
+              <ellipse cx="87" cy="196" rx="18" ry="6.5" fill="#2E3230" stroke="#1C1E1D" strokeWidth="1.2" />
+              <ellipse cx="87" cy="196" rx="12" ry="4" fill="none" stroke="#4D5450" strokeWidth="0.9" />
+              <ellipse cx="87" cy="196" rx="5.5" ry="2.2" fill="#C07A58" />
+              <circle cx="87" cy="196" r="1.1" fill="#FCF9F4" />
+              {soundscape.active && (
+                <ellipse
+                  cx="87"
+                  cy="196"
+                  rx="14"
+                  ry="4.5"
+                  fill="none"
+                  stroke="#E5B57D"
+                  strokeWidth="1"
+                  strokeDasharray="6 24"
+                  opacity="0.7"
+                  className="animate-pulse"
+                />
+              )}
+              {/* Delicate tonearm */}
+              <line x1="108" y1="192" x2="97" y2="197" stroke="#E8DEC8" strokeWidth="1.6" strokeLinecap="round" />
+              <circle cx="109" cy="192" r="2.2" fill="#D5C4A9" />
+              {/* Subtle floating music note when soundscape plays */}
+              {soundscape.active && (
+                <text x="98" y="182" fontSize="11" fill={isDark ? '#E5B57D' : '#6A8678'} className="animate-steam">
+                  ♪
+                </text>
+              )}
+            </g>
+          )}
+
           {/* Stage 1 & 2: Terracotta Pot & Tender Green Sprout */}
           <g>
             <path d="M138 190 H182 L176 218 H144 Z" fill="#C07A58" stroke="#7E4B32" strokeWidth="1.6" strokeLinejoin="round" />
@@ -470,6 +547,23 @@ export function WindowsillStage({
               <path d="M249 197 H254 C257 197 257 210 254 210 H249" fill="none" stroke="#3F574B" strokeWidth="1.6" />
               <rect x="264" y="194" width="25" height="24" rx="5" fill="#FCF9F4" stroke="#8C7B6A" strokeWidth="1.6" />
               <path d="M289 199 H294 C297 199 297 210 294 210 H289" fill="none" stroke="#8C7B6A" strokeWidth="1.6" />
+            </g>
+          )}
+
+          {/* Stage 9: Soft Terracotta Yarn Ball beside the napping cat */}
+          {unlockedStage >= 8 && (
+            <g>
+              <path
+                d="M312 216 Q320 221 334 217"
+                fill="none"
+                stroke="#B87354"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+              <circle cx="310" cy="209" r="10.5" fill="#D28E6E" stroke="#7E4B32" strokeWidth="1.5" />
+              <path d="M302 206 Q310 201 319 207" fill="none" stroke="#8C5338" strokeWidth="1.15" opacity="0.7" />
+              <path d="M303 213 Q311 207 318 214" fill="none" stroke="#8C5338" strokeWidth="1.15" opacity="0.7" />
+              <path d="M307 199 Q313 209 308 219" fill="none" stroke="#F4D7C5" strokeWidth="1.1" opacity="0.6" />
             </g>
           )}
 
@@ -516,6 +610,66 @@ export function WindowsillStage({
             </g>
           )}
 
+          {/* Stage 7: Amber Aroma Candle (Clickable — releases soft cedar & tea scent bubble!) */}
+          {unlockedStage >= 6 && (
+            <g
+              onClick={handleTapAroma}
+              className="cursor-pointer"
+              role="button"
+              tabIndex={0}
+              aria-label={t(lang, '轻点琥珀小香薰', 'Tap the amber aroma candle')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleTapAroma();
+                }
+              }}
+            >
+              {/* Soft warm candle halo */}
+              <circle
+                cx="446"
+                cy="184"
+                r={aromaGlow ? 34 : 22}
+                fill="url(#lampHalo)"
+                opacity={aromaGlow ? 0.95 : 0.6}
+              />
+              {/* Delicate rising aroma wisps */}
+              <path
+                d="M443 175 Q440 165 445 157"
+                fill="none"
+                stroke={isDark ? '#E8DEC8' : '#8A7B6A'}
+                strokeWidth="1.3"
+                strokeLinecap="round"
+                opacity="0.6"
+                className="animate-steam"
+              />
+              <path
+                d="M450 174 Q453 164 448 155"
+                fill="none"
+                stroke={isDark ? '#E8DEC8' : '#8A7B6A'}
+                strokeWidth="1.2"
+                strokeLinecap="round"
+                opacity="0.5"
+                className="animate-steam"
+                style={{ animationDelay: '1.5s' }}
+              />
+              {/* Flickering teardrop flame */}
+              <g className="animate-candle-flame">
+                <path
+                  d="M446 177 C443 181 443 186 446 187 C449 186 449 181 446 177 Z"
+                  fill="#F4B860"
+                />
+                <ellipse cx="446" cy="184" rx="1.6" ry="2.6" fill="#FFF4D2" />
+              </g>
+              {/* Frosted amber glass vessel + tiny cream paper label */}
+              <rect x="434" y="191" width="24" height="27" rx="5" fill="#B87449" stroke="#6E4125" strokeWidth="1.5" />
+              <ellipse cx="446" cy="191" rx="11.5" ry="2.8" fill="#E8C69B" stroke="#6E4125" strokeWidth="1.2" />
+              <rect x="439" y="200" width="14" height="10" rx="1.8" fill="#FAF5EC" opacity="0.92" />
+              <line x1="441.5" y1="204" x2="450.5" y2="204" stroke="#8C6A4E" strokeWidth="1.1" />
+              <line x1="442.5" y1="207.2" x2="449.5" y2="207.2" stroke="#8C6A4E" strokeWidth="0.9" opacity="0.7" />
+            </g>
+          )}
+
           {/* Stage 3: Warm Amber Table Lamp */}
           {unlockedStage >= 2 && (
             <g>
@@ -531,9 +685,21 @@ export function WindowsillStage({
               <ellipse cx="496" cy="183" rx="22" ry="3.5" fill="#FCE5B8" opacity="0.85" />
             </g>
           )}
+
+          {/* Stage 10: Tiny Wooden Twin Polaroid Frame (right edge of sill) */}
+          {unlockedStage >= 9 && (
+            <g transform="rotate(4 552 204)">
+              <rect x="536" y="182" width="32" height="36" rx="3.5" fill="#FCF9F4" stroke="#8C6E54" strokeWidth="2.2" />
+              <rect x="541" y="187" width="22" height="20" rx="1.5" fill="#DCE7E1" />
+              {/* Tiny twin hearts / silhouettes inside the photo */}
+              <circle cx="548" cy="196" r="3.4" fill="#D59A73" />
+              <circle cx="556" cy="197" r="3.2" fill="#FAF6EF" stroke="#7A6554" strokeWidth="0.9" />
+              <path d="M551 190.5 L552 192 L553 190.5" fill="none" stroke="#C07A58" strokeWidth="1.2" strokeLinecap="round" />
+            </g>
+          )}
         </svg>
 
-        {catBubbleText && (
+        {(catBubbleText || aromaBubble) && (
           <div
             role="status"
             aria-live="polite"
@@ -544,7 +710,7 @@ export function WindowsillStage({
               border: '1px solid var(--border-warm)',
             }}
           >
-            {catBubbleText}
+            {catBubbleText ?? aromaBubble}
           </div>
         )}
 
