@@ -3,6 +3,7 @@ import { AVATARS, buildInviteMessage, t } from '@shared/i18n';
 import type { AvatarId, Lang, RoomSnapshot } from '@shared/protocol';
 import { WINDOWSILL_MILESTONES } from '@shared/windowsill';
 import {
+  ArrowLeftRight,
   Check,
   Copy,
   Flag,
@@ -102,6 +103,7 @@ interface SettingsModalProps {
   onUpdateCustomLabel: (label: string) => void;
   onUpdateProfile: (nickname: string, avatar: AvatarId) => void;
   onUpdateSettings: (settings: { locked?: boolean; passcode?: string }) => void;
+  onSwitchSeat?: () => void;
   onForgetRoom: () => void;
   onOpenInviteModal?: () => void;
   onClose: () => void;
@@ -120,6 +122,7 @@ export function SettingsModal({
   onUpdateCustomLabel,
   onUpdateProfile,
   onUpdateSettings,
+  onSwitchSeat,
   onForgetRoom,
   onOpenInviteModal,
   onClose,
@@ -428,6 +431,26 @@ export function SettingsModal({
               <MessageSquareHeart className="w-3.5 h-3.5" style={{ color: 'var(--terracotta)' }} />
               {t(lang, '给 TwoNook 提点建议 / 反馈问题', 'Send feedback or report an issue')}
             </button>
+
+            {onSwitchSeat && snapshot.members.length >= 2 && (
+              <button
+                type="button"
+                onClick={onSwitchSeat}
+                className="w-full min-h-[42px] rounded-xl text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--bg-muted)',
+                  color: 'var(--ink-soft)',
+                  border: '1px solid var(--border-warm)',
+                }}
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5" />
+                {t(
+                  lang,
+                  `坐错位置了？切换 / 重选座位（当前：${self?.nickname ?? ''}）`,
+                  `Wrong seat? Switch / reclaim seat (${self?.nickname ?? ''})`
+                )}
+              </button>
+            )}
 
             {!confirmForget ? (
               <button

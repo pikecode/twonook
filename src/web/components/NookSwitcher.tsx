@@ -17,6 +17,8 @@ interface NookSwitcherProps {
   currentRoomId: string;
   currentTitle: string;
   isConnected: boolean;
+  /** When a 2nd member exists in the room, reflects whether that partner is currently online */
+  partnerOnline?: boolean | null;
   onSelectRoom: (roomId: string) => void;
   onCreateNew: () => void;
 }
@@ -26,6 +28,7 @@ export function NookSwitcher({
   currentRoomId,
   currentTitle,
   isConnected,
+  partnerOnline = null,
   onSelectRoom,
   onCreateNew,
 }: NookSwitcherProps) {
@@ -142,7 +145,13 @@ export function NookSwitcher({
       >
         <span
           className="w-2 h-2 rounded-full shrink-0"
-          style={{ backgroundColor: isConnected ? '#4D8B66' : 'var(--amber)' }}
+          style={{
+            backgroundColor: !isConnected
+              ? 'var(--amber)'
+              : partnerOnline === false
+              ? '#8E8A82'
+              : '#4D8B66',
+          }}
         />
         <span className="text-sm font-semibold truncate">{currentTitle}</span>
         <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-65 ml-auto" />

@@ -91,8 +91,6 @@ function resolveInitialIdentity(roomId: string) {
   const params = new URLSearchParams(window.location.search);
   const reclaimId = params.get('reclaim')?.trim();
   if (reclaimId && /^[a-z0-9]{8,48}$/i.test(reclaimId)) {
-    const cleanUrl = `${window.location.pathname}`;
-    window.history.replaceState({}, '', cleanUrl);
     const existing = loadRoomProfile(roomId) ?? loadGlobalProfile();
     return {
       memberId: reclaimId,
@@ -163,6 +161,13 @@ export function RoomView({
   const remoteStrokeAuthorRef = useRef<Map<string, { name: string; color: string }>>(new Map());
   const membersRef = useRef<{ id: string; nickname: string }[]>([]);
   const selfIdRef = useRef<string | null>(identity?.memberId ?? null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('reclaim')) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, [roomId]);
 
   useEffect(() => {
     const unlock = () => {
@@ -850,6 +855,10 @@ export function RoomView({
                 })()
               }
               isConnected={status === 'connected'}
+              partnerOnline={(() => {
+                const p = snapshot.members.find((m) => m.id !== selfId);
+                return p ? p.online : null;
+              })()}
               onSelectRoom={onSwitchRoom}
               onCreateNew={onBackHome}
             />
@@ -1230,6 +1239,11 @@ export function RoomView({
             onUpdateSettings={(settings) =>
               send({ type: 'update_room_settings', ...settings })
             }
+            onSwitchSeat={() => {
+              clearRoomProfile(snapshot.roomId);
+              setShowSettings(false);
+              setIdentity(null);
+            }}
             onForgetRoom={() => {
               removeRecentRoom(snapshot.roomId);
               clearRoomProfile(snapshot.roomId);
