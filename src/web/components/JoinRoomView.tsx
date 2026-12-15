@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { AVATARS, t, VIBES } from '@shared/i18n';
 import type { AvatarId, Lang, RoomMetaResponse } from '@shared/protocol';
 import { createMemberId, loadGlobalProfile } from '@web/lib/storage';
-import { ArrowLeft, ArrowRight, Globe, KeyRound, Lock, Moon, Pencil, Sun } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Globe, KeyRound, Lock, Moon, Pencil, Sun, UserCheck } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
 import { LandingWindowsillHero } from './LandingWindowsillHero';
 
@@ -19,6 +19,7 @@ interface JoinRoomViewProps {
     nickname: string;
     avatar: AvatarId;
     passcode?: string;
+    reclaim?: boolean;
   }) => void;
 }
 
@@ -40,9 +41,15 @@ export function JoinRoomView({
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
   const [passcode, setPasscode] = useState('');
   const [formError, setFormError] = useState<string | null>(initialError ?? null);
+  const [showReclaim, setShowReclaim] = useState(false);
+  const [reclaimName, setReclaimName] = useState('');
+  const [reclaimPasscode, setReclaimPasscode] = useState('');
+  const [reclaiming, setReclaiming] = useState(false);
+  const [reclaimError, setReclaimError] = useState<string | null>(null);
 
   const nicknameId = useId();
   const passcodeId = useId();
+  const reclaimPassId = useId();
 
   useEffect(() => {
     setFormError(initialError ?? null);
@@ -88,6 +95,59 @@ export function JoinRoomView({
       avatar,
       passcode: passcode.trim() || undefined,
     });
+  };
+
+  const handleReclaimSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const chosen = reclaimName.trim();
+    if (!chosen) {
+      setReclaimError(t(lang, '请先点选你在这个角落里的名字', 'Please select your nickname first'));
+      return;
+    }
+    if (meta?.hasPasscode && !/^\d{4}$/.test(reclaimPasscode.trim())) {
+      setReclaimError(t(lang, '请输入 4 位角落口令进行验证', 'Enter the 4-digit passcode to verify'));
+      return;
+    }
+    setReclaiming(true);
+    setReclaimError(null);
+    try {
+      const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/reclaim`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nickname: chosen,
+          passcode: reclaimPasscode.trim() || undefined,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        memberId?: string;
+        nickname?: string;
+        avatar?: AvatarId;
+        code?: string;
+      };
+      if (!res.ok || !data.ok || !data.memberId || !data.nickname) {
+        setReclaimError(
+          data.code === 'PASSCODE_INVALID'
+            ? t(lang, '4 位口令不正确，请再确认一下', 'Incorrect 4-digit passcode')
+            : data.code === 'ROOM_LOCKED'
+            ? t(lang, '这个角落已手动锁定且未设口令，需使用原浏览器里的专属回归链接', 'Locked without passcode — use your personal return link')
+            : t(lang, '没有匹配到该座位，请重试', 'Could not verify seat, please try again')
+        );
+        return;
+      }
+      onConfirmJoin({
+        memberId: data.memberId,
+        nickname: data.nickname,
+        avatar: data.avatar ?? 'cat',
+        passcode: reclaimPasscode.trim() || undefined,
+        reclaim: true,
+      });
+    } catch {
+      setReclaimError(t(lang, '网络有点慢，请稍后再试', 'Network error — please try again'));
+    } finally {
+      setReclaiming(false);
+    }
   };
 
   const vibeMeta = meta?.vibe ? VIBES.find((v) => v.id === meta.vibe) : null;
@@ -165,7 +225,7 @@ export function JoinRoomView({
               </button>
             </div>
           ) : meta.locked || (meta.memberCount ?? 0) >= 2 ? (
-            <div className="py-6 text-center space-y-4">
+            <div className="py-4 text-center space-y-4">
               <div
                 className="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center"
                 style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}
@@ -178,16 +238,144 @@ export function JoinRoomView({
                   : t(lang, '这个角落已经坐满 2 人啦', 'This nook already has two members')}
               </h2>
               <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-                {t(
-                  lang,
-                  'TwoNook 每个角落只属于两个人。如果你换了浏览器（例如从微信切到 Safari），请先在原浏览器的「角落设置」里复制你的专属回归链接打开。',
-                  'Each TwoNook belongs to two people. If you switched browsers (e.g. WeChat to Safari), copy your personal return link from Settings in your original browser.'
-                )}
+                {meta.locked && !meta.hasPasscode
+                  ? t(
+                      lang,
+                      '这个角落已开启锁定且未设口令。如果你换了浏览器（如微信切到 Safari），请从原浏览器的「角落设置」复制专属回归链接打开。',
+                      'This nook is locked without a passcode. Copy your personal return link from Settings in your original browser.'
+                    )
+                  : t(
+                      lang,
+                      'TwoNook 每个角落只属于两个人。如果你本来就在里面（换了手机或清了缓存），可以在下方直接认领回你的座位。',
+                      'Each TwoNook belongs to two people. If you switched devices or cleared cache, you can reclaim your seat below.'
+                    )}
               </p>
+
+              {/* Lightweight Member Seat Reclaim Flow (when unlocked or passcode-protected) */}
+              {!(meta.locked && !meta.hasPasscode) && meta.memberNames && meta.memberNames.length > 0 && (
+                <div className="pt-1 text-left">
+                  {!showReclaim ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowReclaim(true)}
+                      className="w-full min-h-[44px] px-4 rounded-2xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      style={{
+                        backgroundColor: 'var(--bg-muted)',
+                        color: 'var(--ink)',
+                        border: '1px solid var(--border-warm)',
+                      }}
+                    >
+                      <UserCheck className="w-4 h-4" style={{ color: 'var(--sage)' }} />
+                      {t(lang, '我是房间里的成员，找回我的座位', 'I’m already in this nook — reclaim seat')}
+                    </button>
+                  ) : (
+                    <form
+                      onSubmit={handleReclaimSubmit}
+                      className="rounded-2xl p-4 space-y-3"
+                      style={{
+                        backgroundColor: 'var(--bg-muted)',
+                        border: '1px solid var(--border-warm)',
+                      }}
+                    >
+                      <div className="space-y-1.5">
+                        <span className="text-xs font-semibold block" style={{ color: 'var(--ink-soft)' }}>
+                          {t(lang, '选一下你在角落里的名字', 'Choose your nickname in this nook')}
+                        </span>
+                        <div className="grid grid-cols-2 gap-2">
+                          {meta.memberNames.map((name) => {
+                            const selected = reclaimName === name;
+                            return (
+                              <button
+                                key={name}
+                                type="button"
+                                aria-pressed={selected}
+                                onClick={() => {
+                                  setReclaimName(name);
+                                  if (reclaimError) setReclaimError(null);
+                                }}
+                                className="min-h-[42px] px-3 rounded-xl text-xs font-semibold truncate cursor-pointer transition-all"
+                                style={{
+                                  backgroundColor: selected ? 'var(--sage-soft)' : 'var(--bg-card)',
+                                  color: selected ? 'var(--sage)' : 'var(--ink)',
+                                  border: `1.5px solid ${selected ? 'var(--sage)' : 'var(--border-warm)'}`,
+                                }}
+                              >
+                                {name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {meta.hasPasscode && (
+                        <div className="space-y-1.5">
+                          <label
+                            htmlFor={reclaimPassId}
+                            className="text-xs font-semibold flex items-center gap-1.5"
+                            style={{ color: 'var(--ink-soft)' }}
+                          >
+                            <KeyRound className="w-3.5 h-3.5" />
+                            {t(lang, '输入 4 位角落口令验证', 'Enter 4-digit passcode to verify')}
+                          </label>
+                          <input
+                            id={reclaimPassId}
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={4}
+                            value={reclaimPasscode}
+                            onChange={(e) => {
+                              setReclaimPasscode(e.target.value.replace(/\D/g, '').slice(0, 4));
+                              if (reclaimError) setReclaimError(null);
+                            }}
+                            placeholder={t(lang, '输入 4 位数字口令', '4-digit passcode')}
+                            className="w-full min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm tracking-widest"
+                            style={{
+                              backgroundColor: 'var(--bg-card)',
+                              color: 'var(--ink)',
+                              border: '1px solid var(--border-warm)',
+                            }}
+                          />
+                        </div>
+                      )}
+
+                      {reclaimError && (
+                        <p role="alert" className="text-xs" style={{ color: 'var(--terracotta)' }}>
+                          {reclaimError}
+                        </p>
+                      )}
+
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowReclaim(false);
+                            setReclaimError(null);
+                          }}
+                          className="min-h-[42px] px-3.5 rounded-xl text-xs font-medium cursor-pointer"
+                          style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-soft)' }}
+                        >
+                          {t(lang, '取消', 'Cancel')}
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={reclaiming || !reclaimName}
+                          className="flex-1 min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-50"
+                          style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+                        >
+                          {reclaiming
+                            ? t(lang, '正在找回座位…', 'Reclaiming...')
+                            : t(lang, '确认回到我的座位', 'Reclaim my seat')}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={onBackHome}
-                className="min-h-[44px] px-6 rounded-full text-sm font-semibold cursor-pointer"
+                className="w-full min-h-[46px] px-6 rounded-2xl text-sm font-semibold cursor-pointer"
                 style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
               >
                 {t(lang, '留一个属于我们的新角落', 'Create your own nook')}

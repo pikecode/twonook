@@ -212,6 +212,23 @@ export default {
       );
     }
 
+    // Reclaim an existing seat (by choosing nickname + optional 4-digit passcode)
+    const reclaimMatch = url.pathname.match(/^\/api\/rooms\/([a-z0-9]{6,12})\/reclaim$/i);
+    if (reclaimMatch && request.method === 'POST') {
+      const roomId = reclaimMatch[1].toLowerCase();
+      const id = env.NOOK_ROOMS.idFromName(roomId);
+      const stub = env.NOOK_ROOMS.get(id);
+      const res = await stub.fetch('https://nook.internal/internal/reclaim', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: await request.text(),
+      });
+      return new Response(res.body, {
+        status: res.status,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      });
+    }
+
     // HTTPS Fallback: Join room over HTTP/2 (works cleanly in WeChat even if wss:// stalls!)
     const joinMatch = url.pathname.match(/^\/api\/rooms\/([a-z0-9]{6,12})\/join$/i);
     if (joinMatch && request.method === 'POST') {
