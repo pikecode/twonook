@@ -26,6 +26,7 @@ interface StereoPcm {
 const TRACK_LABELS_ZH: Record<SoundTrackId, string> = {
   rain: '窗外细雨',
   fireplace: '暖炉柴火',
+  christmas: '铃儿响叮当 · 圣诞八音盒',
   stream: '泉水叮咚',
   bowl: '治愈颂钵',
   wind: '夜晚林风',
@@ -429,12 +430,134 @@ function synthPinkPcm(seconds = 12): StereoPcm {
   return normalizeStereo({ left, right, sampleRate: SAMPLE_RATE }, 0.20);
 }
 
+/**
+ * 7. Christmas Music Box (铃儿响叮当): Cozy celesta / wooden music-box rendition of
+ *    "Jingle Bells" (32 beats = 16s seamless loop at 120 BPM) with warm chord bed & soft sleigh shimmer.
+ */
+function synthChristmasPcm(): StereoPcm {
+  const seconds = 16;
+  const n = SAMPLE_RATE * seconds;
+  const left = new Float32Array(n);
+  const right = new Float32Array(n);
+  const rand = mulberry32(1225);
+
+  const beatSec = 0.5; // 120 BPM cozy music-box tempo
+  const NOTE: Record<string, number> = {
+    F3: 174.61,
+    G3: 196.0,
+    C4: 261.63,
+    D4: 293.66,
+    E4: 329.63,
+    F4: 349.23,
+    G4: 392.0,
+    A4: 440.0,
+    B4: 493.88,
+    C5: 523.25,
+    D5: 587.33,
+    E5: 659.25,
+    F5: 698.46,
+    G5: 783.99,
+  };
+
+  // Classic 8-bar "Jingle Bells" chorus melody: [startBeat, noteName, durationBeats]
+  const melody: [number, string, number][] = [
+    [0, 'E5', 1], [1, 'E5', 1], [2, 'E5', 2],
+    [4, 'E5', 1], [5, 'E5', 1], [6, 'E5', 2],
+    [8, 'E5', 1], [9, 'G5', 1], [10, 'C5', 1.5], [11.5, 'D5', 0.5],
+    [12, 'E5', 3.6],
+    [16, 'F5', 1], [17, 'F5', 1], [18, 'F5', 1.5], [19.5, 'F5', 0.5],
+    [20, 'F5', 1], [21, 'E5', 1], [22, 'E5', 1], [23, 'E5', 0.5], [23.5, 'E5', 0.5],
+    [24, 'G5', 1], [25, 'G5', 1], [26, 'F5', 1], [27, 'D5', 1],
+    [28, 'C5', 3.6],
+  ];
+
+  // Warm soft harp/music-box accompaniment chords
+  const chords: [number, string[]][] = [
+    [0, ['C4', 'G4']],
+    [2, ['E4', 'G4']],
+    [4, ['C4', 'G4']],
+    [6, ['E4', 'G4']],
+    [8, ['C4', 'E4', 'G4']],
+    [12, ['C4', 'E4', 'G4']],
+    [14, ['G4']],
+    [16, ['F3', 'C4', 'A4']],
+    [18, ['F4', 'A4']],
+    [20, ['C4', 'E4', 'G4']],
+    [24, ['G3', 'D4', 'B4']],
+    [26, ['G3', 'D4', 'F4']],
+    [28, ['C4', 'E4', 'G4']],
+  ];
+
+  const addBellTone = (startBeat: number, freq: number, amp: number, tauSec: number, pan: number) => {
+    const startIdx = Math.floor(startBeat * beatSec * SAMPLE_RATE);
+    const len = Math.floor(Math.min(tauSec * 4.5, 3.2) * SAMPLE_RATE);
+    for (let j = 0; j < len; j++) {
+      const tSec = j / SAMPLE_RATE;
+      const atk = Math.min(1, tSec / 0.008);
+      const env = atk * Math.exp(-tSec / tauSec);
+      const env2 = atk * Math.exp(-tSec / (tauSec * 0.45));
+      const env3 = atk * Math.exp(-tSec / (tauSec * 0.2));
+      const val =
+        (Math.sin(2 * Math.PI * freq * tSec) * 0.72 +
+          Math.sin(2 * Math.PI * freq * 2.0 * tSec) * 0.2 +
+          Math.sin(2 * Math.PI * freq * 3.01 * tSec) * 0.08 * env3 / (env + 1e-6)) *
+        env *
+        amp +
+        Math.sin(2 * Math.PI * freq * 4.0 * tSec) * 0.04 * env2 * amp;
+      const idx = (startIdx + j) % n;
+      left[idx] += val * (0.4 + (1 - pan) * 0.6);
+      right[idx] += val * (0.4 + pan * 0.6);
+    }
+  };
+
+  for (const [beat, name, dur] of melody) {
+    const freq = NOTE[name];
+    if (freq) {
+      addBellTone(beat, freq, 0.34, Math.min(1.1, dur * 0.42 + 0.25), 0.56);
+    }
+  }
+
+  for (const [beat, notes] of chords) {
+    notes.forEach((name, idx) => {
+      const freq = NOTE[name];
+      if (freq) {
+        addBellTone(beat + idx * 0.04, freq, 0.14, 0.95, 0.38);
+      }
+    });
+  }
+
+  // Ultra-gentle sleigh bell shimmer on every 2nd beat
+  for (let b = 0; b < 32; b += 2) {
+    const startIdx = Math.floor(b * beatSec * SAMPLE_RATE);
+    const shimmerLen = Math.floor(0.11 * SAMPLE_RATE);
+    const f1 = 4200 + rand() * 900;
+    const f2 = 6100 + rand() * 1100;
+    for (let j = 0; j < shimmerLen; j++) {
+      const tSec = j / SAMPLE_RATE;
+      const env = Math.min(1, tSec / 0.008) * Math.exp(-tSec / 0.032);
+      const val =
+        (Math.sin(2 * Math.PI * f1 * tSec) * 0.45 +
+          Math.sin(2 * Math.PI * f2 * tSec) * 0.35 +
+          (rand() * 2 - 1) * 0.2) *
+        env *
+        0.048;
+      const idx = (startIdx + j) % n;
+      left[idx] += val * 0.65;
+      right[idx] += val * 0.85;
+    }
+  }
+
+  return normalizeStereo({ left, right, sampleRate: SAMPLE_RATE }, 0.20, 0.90);
+}
+
 function generateTrackPcm(track: SoundTrackId): StereoPcm {
   switch (track) {
     case 'rain':
       return synthRainPcm(12);
     case 'fireplace':
       return synthFireplacePcm(12);
+    case 'christmas':
+      return synthChristmasPcm();
     case 'stream':
       return synthStreamPcm(12);
     case 'bowl':
@@ -781,10 +904,30 @@ class TwoNookAudioEngine {
 
   private renderChimeNow(
     ctx: AudioContext,
-    variant: 'nudge' | 'reveal' | 'purr' | 'windchime' | 'lamp' | 'vinyl'
+    variant: 'nudge' | 'reveal' | 'purr' | 'windchime' | 'lamp' | 'vinyl' | 'jingle'
   ): void {
     if (!this.sfxComp || this.muted) return;
     const now = ctx.currentTime;
+
+    if (variant === 'jingle') {
+      // Quick sparkling 3-note Jingle Bells music-box twinkle (E5-E5-G5)
+      const notes = [659.25, 659.25, 783.99, 1046.5];
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        const start = now + i * 0.11;
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(0.2, start + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.65);
+        osc.connect(gain);
+        gain.connect(this.sfxComp!);
+        osc.start(start);
+        osc.stop(start + 0.7);
+      });
+      return;
+    }
 
     if (variant === 'purr') {
       const osc = ctx.createOscillator();
@@ -890,7 +1033,7 @@ class TwoNookAudioEngine {
   }
 
   public playGentleChime(
-    variant: 'nudge' | 'reveal' | 'purr' | 'windchime' | 'lamp' | 'vinyl' = 'nudge'
+    variant: 'nudge' | 'reveal' | 'purr' | 'windchime' | 'lamp' | 'vinyl' | 'jingle' = 'nudge'
   ): void {
     if (this.muted) return;
     const ctx = this.ensureSfxContext();

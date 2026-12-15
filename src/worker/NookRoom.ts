@@ -7,6 +7,7 @@ import type {
   DoodleTemplateId,
   FeedbackCategory,
   FeedbackItem,
+  FestiveThemeId,
   FocusState,
   HallwayIntent,
   HallwayWindow,
@@ -45,6 +46,7 @@ interface RoomMetaStored {
   lastWhisperPointAt?: number;
   lampOn?: boolean;
   windowScene?: WindowSceneId;
+  festiveTheme?: FestiveThemeId;
 }
 
 interface WsAttachment {
@@ -54,8 +56,17 @@ interface WsAttachment {
 const VALID_AVATARS = new Set<AvatarId>(['cat', 'rabbit', 'bear', 'cloud', 'star', 'teacup']);
 const VALID_VIBES = new Set<RelationshipVibe>(['couple', 'besties', 'study', 'justus']);
 const VALID_MOODS = new Set<MoodId>(['busy', 'slacking', 'rain', 'sleepy', 'none']);
-const VALID_TRACKS = new Set<SoundTrackId>(['rain', 'fireplace', 'stream', 'bowl', 'wind', 'pink']);
+const VALID_TRACKS = new Set<SoundTrackId>([
+  'rain',
+  'fireplace',
+  'stream',
+  'bowl',
+  'wind',
+  'pink',
+  'christmas',
+]);
 const VALID_PACKS = new Set<PromptPackId>([
+  'christmas',
   'quickpick',
   'couple',
   'besties',
@@ -66,7 +77,8 @@ const VALID_PACKS = new Set<PromptPackId>([
 ]);
 const VALID_DOODLE_TEMPLATES = new Set<DoodleTemplateId>(['blank', 'tictactoe', 'comic4', 'split']);
 const VALID_SCENES = new Set<WindowSceneId>(['hills', 'city', 'coast']);
-const VALID_SILL_TARGETS = new Set<SillPokeTarget>(['lamp', 'tea', 'chime', 'aroma', 'vinyl']);
+const VALID_FESTIVE = new Set<FestiveThemeId>(['none', 'christmas']);
+const VALID_SILL_TARGETS = new Set<SillPokeTarget>(['lamp', 'tea', 'chime', 'aroma', 'vinyl', 'tree']);
 const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 const HALLWAY_DO_NAME = '__hallway_registry__';
@@ -455,6 +467,12 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       timeCapsules,
       lampOn: meta.lampOn ?? true,
       windowScene: meta.windowScene && VALID_SCENES.has(meta.windowScene) ? meta.windowScene : 'hills',
+      festiveTheme:
+        meta.festiveTheme && VALID_FESTIVE.has(meta.festiveTheme)
+          ? meta.festiveTheme
+          : new Date(now).getUTCMonth() === 11
+          ? 'christmas'
+          : 'none',
       recentNudge: this.getRecentNudge(),
       recentCatPet: this.getRecentCatPet(),
       recentSillPoke: this.getRecentSillPoke(),
@@ -795,13 +813,33 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       const members = this.getMembers();
       const onlineCount = members.filter((m) => m.online).length;
       const viewerId = clampText(url.searchParams.get('viewerId'), 48);
+      const isMemberViewer = Boolean(viewerId && members.some((m) => m.id === viewerId));
+      const partnerMember = isMemberViewer ? members.find((m) => m.id !== viewerId) ?? null : null;
       const partnerOnline =
         members.length >= 2 &&
         members.some((m) => m.online && (!viewerId || m.id !== viewerId));
       const round = this.getPromptRound();
       const hasPendingPrompt = Boolean(round && !round.revealed && round.submittedIds.length > 0);
+      const promptWaitingOnMe = Boolean(
+        isMemberViewer &&
+          round &&
+          !round.revealed &&
+          round.submittedIds.length > 0 &&
+          !round.submittedIds.includes(viewerId)
+      );
+      const now = Date.now();
+      const capsules = isMemberViewer ? this.getTimeCapsulesFor(viewerId, now) : [];
+      const capsuleNeedsAttention = Boolean(
+        isMemberViewer &&
+          capsules.some(
+            (c) =>
+              c.unlocked ||
+              (!c.sealedIds.includes(viewerId) && c.sealedIds.length > 0)
+          )
+      );
       const soundscape = this.getSoundscape();
       const latestW = this.getWhispers()[0] ?? null;
+      const recentNudge = isMemberViewer ? this.getRecentNudge() : null;
       const res: RoomMetaResponse = {
         exists: true,
         roomId: meta.roomId,
@@ -811,6 +849,16 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         memberCount: members.length,
         onlineCount,
         partnerOnline,
+        partnerSummary: partnerMember
+          ? {
+              nickname: partnerMember.nickname,
+              avatar: partnerMember.avatar,
+              mood: partnerMember.mood,
+              online: partnerMember.online,
+              lastSeenAt: partnerMember.lastSeenAt,
+              lastActiveAt: partnerMember.lastActiveAt,
+            }
+          : null,
         memberNames: members.map((m) => m.nickname),
         memberPreviews: members.map((m) => ({
           nickname: m.nickname,
@@ -819,13 +867,26 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         })),
         warmthPoints: meta.warmthPoints,
         hasPendingPrompt,
+        promptWaitingOnMe,
+        capsuleNeedsAttention,
+        lastActivityAt: meta.lastActivityAt ?? meta.createdAt,
         soundscapeActive: soundscape.active,
         soundscapeTrack: soundscape.track,
+        latestNudge: recentNudge
+          ? {
+              id: recentNudge.id,
+              nudgeId: recentNudge.nudgeId,
+              fromId: recentNudge.fromId,
+              fromName: recentNudge.fromName,
+              createdAt: recentNudge.createdAt,
+            }
+          : null,
         latestWhisper: latestW
           ? {
               id: latestW.id,
               authorId: latestW.authorId,
               authorName: latestW.authorName,
+              text: isMemberViewer ? latestW.text.slice(0, 60) : undefined,
               createdAt: latestW.createdAt,
             }
           : null,
@@ -1144,6 +1205,14 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       case 'set_window_scene': {
         if (!VALID_SCENES.has(msg.scene)) break;
         meta.windowScene = msg.scene;
+        this.setKV('meta', meta);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'set_festive_theme': {
+        if (!VALID_FESTIVE.has(msg.festiveTheme)) break;
+        meta.festiveTheme = msg.festiveTheme;
         this.setKV('meta', meta);
         this.broadcastSnapshots();
         break;

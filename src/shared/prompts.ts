@@ -26,6 +26,12 @@ export interface PromptPackMeta {
 
 export const PROMPT_PACKS: PromptPackMeta[] = [
   {
+    id: 'christmas',
+    label: { zh: '🎄 圣诞限定', en: '🎄 Christmas' },
+    tagline: { zh: '圣诞礼物、冬夜愿望与岁末温暖告白', en: 'Holiday gifts, snow-night wishes & winter warmth' },
+    badgeColor: '#B55342',
+  },
+  {
     id: 'quickpick',
     label: { zh: '默契二选一', en: 'Quick Pick' },
     tagline: { zh: '免打字 3 秒轻点，看看咱俩选的是不是同一个', en: 'Zero typing — tap in 3s and see if you match' },
@@ -64,6 +70,122 @@ export const PROMPT_PACKS: PromptPackMeta[] = [
 ];
 
 export const PROMPTS: PromptCard[] = [
+  // === CHRISTMAS SPECIAL (12) ===
+  {
+    id: 'x01',
+    packId: 'christmas',
+    zh: '今年圣诞节，如果可以悄悄塞一份礼物到对方的圣诞袜里，你会选什么？',
+    en: 'If you could secretly slip one gift into their Christmas stocking this year, what would it be?',
+    hintZh: '哪怕是一件很小的心意或一句话',
+    hintEn: 'Could be something tiny, silly, or deeply thoughtful',
+  },
+  {
+    id: 'x02',
+    packId: 'christmas',
+    zh: '圣诞夜窗外下起温柔的大雪，你最想怎么度过今晚？',
+    en: 'Soft snow starts falling on Christmas Eve — how would you love to spend the night?',
+    hintZh: '轻点一个你最心动的画面',
+    hintEn: 'Tap the scene that warms you most',
+    options: [
+      { id: 'a', zh: '窝在暖灯下喝热可可看老电影', en: 'Hot cocoa & a cozy holiday movie under warm lamps' },
+      { id: 'b', zh: '裹着围巾出门踩雪拍照吃顿热乎的', en: 'Bundle up for a snowy walk & warm dinner' },
+      { id: 'c', zh: '放着铃儿响叮当一起拆小礼物', en: 'Play Jingle Bells & unwrap tiny surprise gifts' },
+      { id: 'd', zh: '各自安静待着，零点互道一句圣诞快乐', en: 'Quiet company & a midnight Merry Christmas' },
+    ],
+  },
+  {
+    id: 'x03',
+    packId: 'christmas',
+    zh: '选一份你今年冬天最想收到（或最想送给对方）的圣诞小礼物：',
+    en: 'Pick a winter gift you’d secretly love to give or receive this Christmas:',
+    hintZh: '看看咱俩眼光是不是刚好撞一起',
+    hintEn: 'See if your gift instincts match',
+    options: [
+      { id: 'a', zh: '软乎乎的围巾 / 手套 / 保暖小物', en: 'A soft scarf, mittens, or cozy knit' },
+      { id: 'b', zh: '香薰蜡烛 / 暖光小台灯 / 治愈摆件', en: 'Scented candle, warm lamp, or windowsill keepsake' },
+      { id: 'c', zh: '手写圣诞卡片 + 一起拍的拍立得', en: 'Handwritten holiday card & Polaroid memory' },
+      { id: 'd', zh: '一顿不用纠结的圣诞大餐 / 热红酒甜品', en: 'A festive dinner, mulled cider & sweet treats' },
+    ],
+  },
+  {
+    id: 'x04',
+    packId: 'christmas',
+    zh: '如果今年圣诞老人真的只帮你实现一个关于「我们」或「自己」的小愿望，你许什么？',
+    en: 'If Santa really granted you one small wish for the coming winter, what would you ask for?',
+    hintZh: '写进今晚的圣诞树许愿签里',
+    hintEn: 'Hang this wish on the windowsill tree',
+  },
+  {
+    id: 'x05',
+    packId: 'christmas',
+    zh: '平安夜 23:59，你最想对屏幕另一头的 TA 说哪一句圣诞祝福？',
+    en: 'At 11:59 PM on Christmas Eve, what one warm note do you want to send across the screen?',
+    hintZh: '短短一句就足以暖一整晚',
+    hintEn: 'One sincere line goes a long way',
+  },
+  {
+    id: 'x06',
+    packId: 'christmas',
+    zh: '如果我们要一起装扮窗台这棵小圣诞树，你会往树梢挂一件什么特别的小物件？',
+    en: 'If we decorated this windowsill Christmas tree together, what quirky ornament would you hang on top?',
+    hintZh: '一颗星星、小猫挂件、还是你们的小暗号？',
+    hintEn: 'A tiny star, miniature cat, or inside-joke charm?',
+  },
+  {
+    id: 'x07',
+    packId: 'christmas',
+    zh: '你心里最有“圣诞冬日仪式感”的一样热饮或美食是什么？',
+    en: 'What drink or comfort food instantly tastes like Christmas winter to you?',
+    hintZh: '烤红薯、热红酒、姜饼人还是肉桂拿铁？',
+    hintEn: 'Hot cocoa, gingerbread, roasted chestnuts, or cinnamon latte?',
+  },
+  {
+    id: 'x08',
+    packId: 'christmas',
+    zh: '圣诞平安果盲盒：挑一份今年份的好运祝福送给对方吧！',
+    en: 'Christmas Eve lucky charm — pick one blessing to hand to the other person:',
+    hintZh: '轻点送出你的冬日好运签',
+    hintEn: 'Tap to send a holiday blessing',
+    options: [
+      { id: 'a', zh: '🍎 红苹果 · 新的一年岁岁平安', en: '🍎 Red Apple · Peace & safety all year' },
+      { id: 'b', zh: '🔔 圣诞铃 · 接下来好事叮当响', en: '🔔 Jingle Bell · Good news ringing in soon' },
+      { id: 'c', zh: '☕ 热可可 · 整个冬天都被温柔暖着', en: '☕ Hot Cocoa · Cozy warmth all winter long' },
+      { id: 'd', zh: '⭐ 许愿星 · 藏在心底的小愿望都实现', en: '⭐ Tree Star · Quiet wishes coming true' },
+    ],
+  },
+  {
+    id: 'x09',
+    packId: 'christmas',
+    zh: '今年即将画上句号，你想感谢对方（或今年陪着你的时光）哪一个小瞬间？',
+    en: 'As the year wraps up, what small shared moment are you quietly grateful for?',
+    hintZh: '岁末最适合说一声谢谢',
+    hintEn: 'End of the year is made for gentle thank-yous',
+  },
+  {
+    id: 'x10',
+    packId: 'christmas',
+    zh: '如果要互相交换一首很适合圣诞夜或下雪天听的歌，你会推哪一首？',
+    en: 'Trade one favorite song for a snowy December night — which track are you sharing?',
+    hintZh: '也可以是一首温暖的老歌',
+    hintEn: 'Holiday classic or any cozy winter song',
+  },
+  {
+    id: 'x11',
+    packId: 'christmas',
+    zh: '你记忆里最难忘、或者心里最向往的一个圣诞节画面是什么样的？',
+    en: 'What is your favorite Christmas memory — or the holiday scene you dream of having one day?',
+    hintZh: '灯光、雪花、或者和谁一起待着',
+    hintEn: 'Fairy lights, falling snow, or quiet company',
+  },
+  {
+    id: 'x12',
+    packId: 'christmas',
+    zh: '明年圣诞节到来之前，你最期待我们一起完成的一件小事是什么？',
+    en: 'Before next Christmas arrives, what is one simple thing you hope we do together?',
+    hintZh: '定一个零压力的小小约定',
+    hintEn: 'A gentle, zero-pressure little promise',
+  },
+
   // === QUICK PICK (24 zero-typing tap choices) ===
   {
     id: 'q01',

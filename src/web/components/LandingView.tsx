@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useState } from 'react';
 import { AVATARS, t, VIBES } from '@shared/i18n';
 import type {
   AvatarId,
@@ -12,17 +12,16 @@ import {
   loadGlobalProfile,
   loadRecentRooms,
   loadRoomMemberIdMap,
-  loadRoomProfile,
-  loadRoomSeenState,
   recordRecentRoom,
   removeRecentRoom,
   saveRoomProfile,
   type RecentRoom,
 } from '@web/lib/storage';
-import { ArrowRight, Globe, KeyRound, MessageSquareHeart, Moon, Pencil, Share2, Sun, X } from 'lucide-react';
+import { ArrowRight, Globe, KeyRound, MessageSquareHeart, Moon, Pencil, Share2, Sun } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
 import { HallwaySection } from './HallwaySection';
 import { LandingWindowsillHero } from './LandingWindowsillHero';
+import { NookListContent } from './NookListContent';
 
 const FeedbackModal = lazy(() =>
   import('./FeedbackModal').then((m) => ({ default: m.FeedbackModal }))
@@ -49,6 +48,7 @@ export function LandingView({
   const savedProfile = loadGlobalProfile();
   const [recentRooms, setRecentRooms] = useState<RecentRoom[]>(() => loadRecentRooms());
   const [roomStatuses, setRoomStatuses] = useState<Record<string, RoomMetaResponse>>({});
+  const [refreshingStatuses, setRefreshingStatuses] = useState(false);
 
   const [nickname, setNickname] = useState(savedProfile?.nickname ?? '');
   const [avatar, setAvatar] = useState<AvatarId>(savedProfile?.avatar ?? 'cat');
@@ -73,30 +73,45 @@ export function LandingView({
     };
   }, []);
 
-  useEffect(() => {
-    if (recentRooms.length === 0) return;
-    let active = true;
-    const roomIds = recentRooms.map((r) => r.roomId);
-    fetch('/api/rooms/status', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        roomIds,
-        memberIds: loadRoomMemberIdMap(roomIds),
-      }),
-    })
-      .then((r) => r.json() as Promise<{ rooms?: RoomMetaResponse[] }>)
-      .then((data) => {
-        if (!active || !Array.isArray(data.rooms)) return;
+  const refreshRoomStatuses = useCallback(async (roomsToQuery: RecentRoom[]) => {
+    if (roomsToQuery.length === 0) return;
+    setRefreshingStatuses(true);
+    try {
+      const roomIds = roomsToQuery.map((r) => r.roomId);
+      const res = await fetch('/api/rooms/status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roomIds,
+          memberIds: loadRoomMemberIdMap(roomIds),
+        }),
+      });
+      const data = (await res.json()) as { rooms?: RoomMetaResponse[] };
+      if (Array.isArray(data.rooms)) {
         const map: Record<string, RoomMetaResponse> = {};
         for (const item of data.rooms) map[item.roomId] = item;
         setRoomStatuses(map);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
+      }
+    } catch {
+      // ignore transient network errors
+    } finally {
+      setRefreshingStatuses(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (recentRooms.length === 0) return;
+    void refreshRoomStatuses(recentRooms);
+    const onVisible = () => {
+      if (!document.hidden) {
+        const latest = loadRecentRooms();
+        setRecentRooms(latest);
+        void refreshRoomStatuses(latest);
+      }
     };
-  }, [recentRooms.length]);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [recentRooms.length, refreshRoomStatuses]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -166,8 +181,7 @@ export function LandingView({
     onEnterRoom(match[1].toLowerCase());
   };
 
-  const handleForgetRoom = (roomId: string, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleForgetRoom = (roomId: string) => {
     removeRecentRoom(roomId);
     setRecentRooms((prev) => prev.filter((r) => r.roomId !== roomId));
   };
@@ -259,7 +273,7 @@ export function LandingView({
                   {t(lang, '同听细雨与轻碰', 'Rain & soft ripples')}
                 </dt>
                 <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-                  {t(lang, '六条高辨识度环境音（含泉水叮咚与治愈颂钵），支持锁屏播放与叠音。', 'Six rich soundscapes (including spring brook & singing bowl) with lock-screen play.')}
+                  {t(lang, '七条高辨识度环境音（含圣诞铃儿响叮当、泉水叮咚与治愈颂钵），支持锁屏播放与叠音。', 'Seven distinct soundscapes (Jingle Bells, spring brook, singing bowl & more) with lock-screen play.')}
                 </dd>
               </div>
               <div>
@@ -267,7 +281,7 @@ export function LandingView({
                   {t(lang, '双人盲答翻牌', 'Blind prompt flips')}
                 </dt>
                 <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-                  {t(lang, '100+ 道双语题（含免打字默契二选一）与自由出题，翻牌即可存拍立得。', '100+ curated & zero-typing quick-pick prompts, saved as Polaroids.')}
+                  {t(lang, '115+ 道双语题（含圣诞限定与免打字二选一）与自由出题，翻牌即可存拍立得。', '115+ curated, holiday & zero-typing quick-pick prompts, saved as Polaroids.')}
                 </dd>
               </div>
               <div>
@@ -512,106 +526,21 @@ export function LandingView({
               )}
             </form>
 
-            {/* Recent 1-on-1 Nooks with Live Status & Remove Button */}
+            {/* Recent 1-on-1 Nooks with Smart Priority Sorting, Filters & Actionable Previews */}
             {recentRooms.length > 0 && (
-              <div className="nook-card rounded-[20px] p-4 space-y-2.5">
-                <div className="flex items-center justify-between px-0.5">
-                  <span className="text-xs font-semibold" style={{ color: 'var(--ink-soft)' }}>
-                    {t(lang, '我的 1 对 1 角落', 'My 1-on-1 Nooks')}
-                  </span>
-                  <span className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>
-                    {t(lang, '实时状态', 'Live status')}
-                  </span>
-                </div>
-                <div className="space-y-1.5">
-                  {recentRooms.map((r) => {
-                    const meta = roomStatuses[r.roomId];
-                    const expired = meta && !meta.exists;
-                    const partnerJoined = Boolean(meta?.exists && (meta.memberCount ?? 0) >= 2);
-                    const partnerOnline = Boolean(meta?.exists && meta.partnerOnline);
-                    const myMemberId = loadRoomProfile(r.roomId)?.memberId;
-                    const seenState = loadRoomSeenState(r.roomId);
-                    const hasNewWhisper = Boolean(
-                      meta?.exists &&
-                        meta.latestWhisper &&
-                        meta.latestWhisper.authorId !== myMemberId &&
-                        meta.latestWhisper.createdAt > (seenState.lastWhisperAt ?? 0)
-                    );
-                    const title =
-                      r.customLabel ||
-                      (r.partnerName
-                        ? t(lang, `与 ${r.partnerName}`, `With ${r.partnerName}`)
-                        : meta?.memberNames && meta.memberNames.length >= 2
-                        ? meta.memberNames.join(' & ')
-                        : `#${r.roomId}`);
-
-                    return (
-                      <div
-                        key={r.roomId}
-                        className="flex items-center gap-1.5 rounded-xl px-3 py-2"
-                        style={{
-                          backgroundColor: 'var(--bg-muted)',
-                          border: '1px solid var(--border-warm)',
-                        }}
-                      >
-                        <button
-                          type="button"
-                          disabled={Boolean(expired)}
-                          onClick={() => onEnterRoom(r.roomId)}
-                          className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed min-h-[36px]"
-                        >
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold truncate">{title}</div>
-                            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                              {!meta ? (
-                                <span className="text-[11px] font-mono" style={{ color: 'var(--ink-faint)' }}>
-                                  #{r.roomId}
-                                </span>
-                              ) : expired ? (
-                                <span className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>
-                                  {t(lang, '已过期清理', 'Expired')}
-                                </span>
-                              ) : partnerOnline ? (
-                                <span className="text-[11px] font-semibold" style={{ color: 'var(--sage)' }}>
-                                  ● {t(lang, '对方在线', 'Partner online')}
-                                </span>
-                              ) : partnerJoined ? (
-                                <span className="text-[11px]" style={{ color: 'var(--sage)' }}>
-                                  ✓ {t(lang, '已接受邀请', 'Joined')}
-                                </span>
-                              ) : (
-                                <span className="text-[11px]" style={{ color: 'var(--terracotta)' }}>
-                                  {t(lang, '等待对方接受邀请', 'Waiting for invite')}
-                                </span>
-                              )}
-                              {meta?.exists && meta.hasPendingPrompt && (
-                                <span className="text-[11px]" style={{ color: 'var(--terracotta)' }}>
-                                  · {t(lang, '有待翻牌', 'Prompt waiting')}
-                                </span>
-                              )}
-                              {hasNewWhisper && (
-                                <span className="text-[11px] font-semibold" style={{ color: 'var(--terracotta)' }}>
-                                  · {t(lang, '有新留言', 'New note')}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          {!expired && <ArrowRight className="w-3.5 h-3.5 shrink-0 opacity-60" />}
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={(e) => handleForgetRoom(r.roomId, e)}
-                          aria-label={t(lang, `从列表移除 ${title}`, `Remove ${title} from list`)}
-                          className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                          style={{ color: 'var(--ink-faint)' }}
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
+              <div className="nook-card rounded-[20px] p-4">
+                <NookListContent
+                  lang={lang}
+                  rooms={recentRooms}
+                  statuses={roomStatuses}
+                  loading={refreshingStatuses}
+                  onSelectRoom={(id) => {
+                    audioEngine.stop();
+                    onEnterRoom(id);
+                  }}
+                  onRemoveRoom={handleForgetRoom}
+                  onRefresh={() => void refreshRoomStatuses(recentRooms)}
+                />
               </div>
             )}
           </section>

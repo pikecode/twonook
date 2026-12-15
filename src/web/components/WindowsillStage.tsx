@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { MOODS, t } from '@shared/i18n';
 import type {
+  FestiveThemeId,
   Lang,
   MoodId,
   RoomMember,
@@ -10,7 +11,17 @@ import type {
 } from '@shared/protocol';
 import { getUnlockedStageIndex, WINDOWSILL_MILESTONES } from '@shared/windowsill';
 import { triggerHaptic } from '@web/lib/storage';
-import { Check, ChevronDown, Mountain, Share2, Sparkles, SunMoon, Volume2, VolumeX } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  Mountain,
+  Share2,
+  Sparkles,
+  SunMoon,
+  TreePine,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
 
 export type SkyPeriod = 'dawn' | 'day' | 'dusk' | 'night';
@@ -27,6 +38,7 @@ interface WindowsillStageProps {
   compact?: boolean;
   lampOn?: boolean;
   windowScene?: WindowSceneId;
+  festiveTheme?: FestiveThemeId;
   serverClockOffset?: number;
   partnerLocalActiveAt?: number | null;
   partnerDrawing?: boolean;
@@ -36,6 +48,7 @@ interface WindowsillStageProps {
   onPetCat: () => void;
   onPokeSill: (target: SillPokeTarget) => void;
   onChangeWindowScene: (scene: WindowSceneId) => void;
+  onToggleFestive: (next: FestiveThemeId) => void;
   onOpenKeepsakes: () => void;
   onSelectMood: (mood: MoodId) => void;
   onInvitePartner: () => void;
@@ -117,6 +130,7 @@ export function WindowsillStage({
   compact = false,
   lampOn = true,
   windowScene = 'hills',
+  festiveTheme = 'none',
   serverClockOffset = 0,
   partnerLocalActiveAt = null,
   partnerDrawing = false,
@@ -126,6 +140,7 @@ export function WindowsillStage({
   onPetCat,
   onPokeSill,
   onChangeWindowScene,
+  onToggleFestive,
   onOpenKeepsakes,
   onSelectMood,
   onInvitePartner,
@@ -134,7 +149,9 @@ export function WindowsillStage({
 }: WindowsillStageProps) {
   const [skyOverride, setSkyOverride] = useState<SkyOverride>('auto');
   const [aromaGlow, setAromaGlow] = useState(false);
+  const [treeSparkle, setTreeSparkle] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const isChristmas = festiveTheme === 'christmas';
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowTick(Date.now()), 20_000);
@@ -146,6 +163,13 @@ export function WindowsillStage({
     triggerHaptic(10);
     onPokeSill('aroma');
     window.setTimeout(() => setAromaGlow(false), 1600);
+  };
+
+  const handleTapTree = () => {
+    setTreeSparkle(true);
+    triggerHaptic(12);
+    onPokeSill('tree');
+    window.setTimeout(() => setTreeSparkle(false), 1800);
   };
 
   const cycleScene = () => {
@@ -578,6 +602,33 @@ export function WindowsillStage({
                 <circle cx="468" cy="44" r="2.6" fill="#FFF9E2" />
               </g>
             )}
+            {/* Soft winter snowflakes outside the glass when Christmas festive mode is ON */}
+            {isChristmas && (
+              <g fill="#FCF9F4" opacity="0.82">
+                {[
+                  [154, 48, 2.3, '0s'],
+                  [198, 86, 1.8, '0.6s'],
+                  [246, 36, 2.6, '1.1s'],
+                  [294, 72, 2.0, '0.3s'],
+                  [346, 44, 2.4, '0.9s'],
+                  [392, 92, 1.9, '1.4s'],
+                  [442, 54, 2.5, '0.5s'],
+                  [486, 82, 2.0, '1.2s'],
+                  [222, 134, 1.7, '0.8s'],
+                  [366, 138, 2.1, '0.2s'],
+                  [462, 132, 1.8, '1.0s'],
+                ].map(([cx, cy, r, delay], idx) => (
+                  <circle
+                    key={`snow-${idx}`}
+                    cx={Number(cx)}
+                    cy={Number(cy)}
+                    r={Number(r)}
+                    className="animate-rain"
+                    style={{ animationDuration: '3.8s', animationDelay: String(delay) }}
+                  />
+                ))}
+              </g>
+            )}
           </g>
 
           {/* Window Arch Frame & Mullions */}
@@ -595,6 +646,55 @@ export function WindowsillStage({
           />
           <line x1="320" y1="18" x2="320" y2="218" stroke={isDark ? '#4B524D' : '#CBBFAD'} strokeWidth="6" />
           <line x1="122" y1="124" x2="518" y2="124" stroke={isDark ? '#4B524D' : '#CBBFAD'} strokeWidth="6" />
+
+          {/* Christmas Arch Pine Garland & Warm Twinkling Fairy Lights */}
+          {isChristmas && (
+            <g>
+              <path
+                d="M126 98 C142 44 218 20 320 20 C422 20 498 44 514 98"
+                fill="none"
+                stroke="#436353"
+                strokeWidth="7"
+                strokeLinecap="round"
+                opacity="0.88"
+              />
+              <path
+                d="M132 94 C150 48 222 24 320 24 C418 24 490 48 508 94"
+                fill="none"
+                stroke="#5A7D6A"
+                strokeWidth="3"
+                strokeDasharray="6 6"
+                strokeLinecap="round"
+              />
+              {/* Warm fairy light bulbs along the arch */}
+              {[
+                [148, 72, '#F7D27D'],
+                [182, 46, '#D97B66'],
+                [226, 30, '#F7D27D'],
+                [274, 22, '#FAF2D8'],
+                [320, 20, '#D97B66'],
+                [366, 22, '#F7D27D'],
+                [414, 30, '#FAF2D8'],
+                [458, 46, '#D97B66'],
+                [492, 72, '#F7D27D'],
+              ].map(([lx, ly, color], i) => (
+                <g key={`bulb-${i}`}>
+                  <circle cx={Number(lx)} cy={Number(ly)} r="6" fill={String(color)} opacity="0.24" />
+                  <circle
+                    cx={Number(lx)}
+                    cy={Number(ly)}
+                    r="2.8"
+                    fill={String(color)}
+                    className={i % 2 === 0 ? 'animate-pulse' : ''}
+                  />
+                </g>
+              ))}
+              {/* Tiny terracotta bow at arch crown */}
+              <path d="M312 22 L320 26 L312 30 Z" fill="#B85645" />
+              <path d="M328 22 L320 26 L328 30 Z" fill="#B85645" />
+              <circle cx="320" cy="26" r="2.6" fill="#E9C27B" />
+            </g>
+          )}
 
           {/* Soft Linen Curtains */}
           <path d="M0 0 H104 C98 72 86 144 66 224 H0 Z" fill="url(#curtainLeft)" opacity="0.72" />
@@ -643,6 +743,21 @@ export function WindowsillStage({
           <rect x="44" y="216" width="552" height="24" rx="10" fill="url(#nookSillGrad)" />
           <rect x="64" y="240" width="512" height="10" rx="4" fill={isDark ? '#1A1D1B' : '#C9BCA9'} opacity="0.45" />
 
+          {/* Christmas Knitted Stocking hanging gently under the right wooden sill */}
+          {isChristmas && (
+            <g>
+              <line x1="532" y1="224" x2="532" y2="233" stroke="#8C6E54" strokeWidth="1.6" />
+              <path
+                d="M524 233 H540 V251 C540 256 535 261 528 261 H522 C518 261 516 257 518 253 L524 247 Z"
+                fill="#B85645"
+                stroke="#6E3026"
+                strokeWidth="1.4"
+                strokeLinejoin="round"
+              />
+              <rect x="522" y="231" width="20" height="6" rx="2.5" fill="#FAF5EC" stroke="#8C7B6A" strokeWidth="1.1" />
+            </g>
+          )}
+
           {/* Stage 0 Warm Detail: Tiny Folded Paper Note beside the pot before mugs arrive */}
           {unlockedStage < 3 && (
             <g opacity="0.9">
@@ -667,7 +782,7 @@ export function WindowsillStage({
                   onPokeSill('vinyl');
                 }
               }}
-              className="cursor-pointer"
+              className="cursor-pointer focus:outline-none"
             >
               {/* Warm wooden plinth */}
               <rect x="64" y="199" width="52" height="19" rx="4" fill="#9E6E4E" stroke="#5E402B" strokeWidth="1.5" />
@@ -745,7 +860,7 @@ export function WindowsillStage({
                   onPokeSill('tea');
                 }
               }}
-              className="cursor-pointer"
+              className="cursor-pointer focus:outline-none"
             >
               <path d="M236 182 Q233 173 238 166" stroke={isDark ? '#E8DEC8' : '#FFFFFF'} strokeWidth="1.8" strokeLinecap="round" fill="none" className="animate-steam" />
               <path d="M276 184 Q279 175 274 168" stroke={isDark ? '#E8DEC8' : '#FFFFFF'} strokeWidth="1.8" strokeLinecap="round" fill="none" className="animate-steam" style={{ animationDelay: '1.3s' }} />
@@ -777,7 +892,7 @@ export function WindowsillStage({
           {unlockedStage >= 4 && (
             <g
               onClick={onPetCat}
-              className="cursor-pointer"
+              className="cursor-pointer focus:outline-none"
               role="button"
               tabIndex={0}
               aria-label={t(lang, '摸摸打盹的小猫', 'Pet the napping sill cat')}
@@ -820,7 +935,7 @@ export function WindowsillStage({
           {unlockedStage >= 6 && (
             <g
               onClick={handleTapAroma}
-              className="cursor-pointer"
+              className="cursor-pointer focus:outline-none"
               role="button"
               tabIndex={0}
               aria-label={t(lang, '轻点琥珀小香薰', 'Tap the amber aroma candle')}
@@ -896,7 +1011,7 @@ export function WindowsillStage({
                   onPokeSill('lamp');
                 }
               }}
-              className="cursor-pointer"
+              className="cursor-pointer focus:outline-none"
             >
               <rect x="480" y="210" width="32" height="8" rx="4" fill="#635A52" />
               <line x1="496" y1="182" x2="496" y2="210" stroke="#635A52" strokeWidth="4" strokeLinecap="round" />
@@ -927,6 +1042,72 @@ export function WindowsillStage({
               <circle cx="548" cy="196" r="3.4" fill="#D59A73" />
               <circle cx="556" cy="197" r="3.2" fill="#FAF6EF" stroke="#7A6554" strokeWidth="0.9" />
               <path d="M551 190.5 L552 192 L553 190.5" fill="none" stroke="#C07A58" strokeWidth="1.2" strokeLinecap="round" />
+            </g>
+          )}
+          {/* Christmas Special: Hand-Drawn Mini Tabletop Christmas Tree (Clickable!) */}
+          {isChristmas && (
+            <g
+              onClick={handleTapTree}
+              role="button"
+              tabIndex={0}
+              aria-label={t(lang, '轻点窗台小圣诞树', 'Tap the mini Christmas tree')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleTapTree();
+                }
+              }}
+              className="cursor-pointer focus:outline-none"
+            >
+              {/* Soft warm star halo */}
+              <circle
+                cx="562"
+                cy="142"
+                r={treeSparkle ? 26 : 16}
+                fill="url(#lampHalo)"
+                opacity={treeSparkle ? 0.95 : 0.65}
+              />
+              {/* Tiny terracotta base pot */}
+              <path d="M551 204 H573 L570 218 H554 Z" fill="#B56A4E" stroke="#6E3D2B" strokeWidth="1.3" />
+              {/* Three layered hand-drawn pine tiers */}
+              <path
+                d="M562 172 L536 205 H588 Z"
+                fill="#3F6050"
+                stroke="#294035"
+                strokeWidth="1.4"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M562 158 L541 188 H583 Z"
+                fill="#4D7360"
+                stroke="#294035"
+                strokeWidth="1.4"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M562 145 L547 170 H577 Z"
+                fill="#5E8772"
+                stroke="#294035"
+                strokeWidth="1.4"
+                strokeLinejoin="round"
+              />
+              {/* Warm golden star topper */}
+              <path
+                d="M562 135 L564.4 140.2 L570 140.8 L565.8 144.4 L567 150 L562 147 L557 150 L558.2 144.4 L554 140.8 L559.6 140.2 Z"
+                fill="#F6D07A"
+                stroke="#A87A30"
+                strokeWidth="1"
+                className={treeSparkle ? 'animate-pulse' : ''}
+              />
+              {/* Tiny cranberry & gold ornaments */}
+              <circle cx="556" cy="164" r="2.6" fill="#C96452" />
+              <circle cx="569" cy="166" r="2.3" fill="#F4CF81" />
+              <circle cx="552" cy="181" r="2.5" fill="#F4CF81" />
+              <circle cx="564" cy="179" r="2.8" fill="#C96452" />
+              <circle cx="574" cy="183" r="2.3" fill="#FAF5EC" />
+              <circle cx="548" cy="197" r="2.6" fill="#C96452" />
+              <circle cx="561" cy="195" r="2.5" fill="#FAF5EC" />
+              <circle cx="575" cy="198" r="2.7" fill="#F4CF81" />
             </g>
           )}
         </svg>
@@ -979,6 +1160,7 @@ export function WindowsillStage({
               <span>
                 {soundscape.track === 'rain' && t(lang, '细雨', 'Rain')}
                 {soundscape.track === 'fireplace' && t(lang, '暖炉', 'Hearth')}
+                {soundscape.track === 'christmas' && t(lang, '圣诞歌', 'Jingle')}
                 {soundscape.track === 'stream' && t(lang, '泉水', 'Brook')}
                 {soundscape.track === 'bowl' && t(lang, '颂钵', 'Bowl')}
                 {soundscape.track === 'wind' && t(lang, '晚风', 'Breeze')}
@@ -1008,26 +1190,53 @@ export function WindowsillStage({
           </button>
         </div>
 
-        {/* Bottom-left Window View Switcher (keeps top arch airy on 390px mobile!) */}
-        <button
-          type="button"
-          onClick={cycleScene}
-          title={t(lang, '轻点切换窗外风景（同步给对方）', 'Switch shared window view')}
-          aria-label={t(
-            lang,
-            `切换窗外风景（当前：${SCENE_LABELS[windowScene].zh}）`,
-            `Switch window scene (current: ${SCENE_LABELS[windowScene].en})`
-          )}
-          className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-full text-[11px] font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95"
-          style={{
-            backgroundColor: isDark ? 'rgba(28,31,29,0.72)' : 'rgba(253,251,247,0.82)',
-            color: 'var(--ink-soft)',
-            border: '1px solid var(--border-warm)',
-          }}
-        >
-          <Mountain className="w-3 h-3 shrink-0" />
-          <span>{t(lang, SCENE_LABELS[windowScene].zh, SCENE_LABELS[windowScene].en)}</span>
-        </button>
+        {/* Bottom-left Window View & Festive Switchers (keeps top arch airy on 390px mobile!) */}
+        <div className="absolute bottom-2.5 left-2.5 flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={cycleScene}
+            title={t(lang, '轻点切换窗外风景（同步给对方）', 'Switch shared window view')}
+            aria-label={t(
+              lang,
+              `切换窗外风景（当前：${SCENE_LABELS[windowScene].zh}）`,
+              `Switch window scene (current: ${SCENE_LABELS[windowScene].en})`
+            )}
+            className="inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-full text-[11px] font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95"
+            style={{
+              backgroundColor: isDark ? 'rgba(28,31,29,0.72)' : 'rgba(253,251,247,0.82)',
+              color: 'var(--ink-soft)',
+              border: '1px solid var(--border-warm)',
+            }}
+          >
+            <Mountain className="w-3 h-3 shrink-0" />
+            <span>{t(lang, SCENE_LABELS[windowScene].zh, SCENE_LABELS[windowScene].en)}</span>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={isChristmas}
+            onClick={() => {
+              triggerHaptic(10);
+              onToggleFestive(isChristmas ? 'none' : 'christmas');
+            }}
+            title={t(lang, '开启或收起窗台圣诞装扮（双端同步）', 'Toggle shared Christmas windowsill decor')}
+            className="inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-full text-[11px] font-semibold backdrop-blur-md cursor-pointer transition-transform active:scale-95"
+            style={{
+              backgroundColor: isChristmas
+                ? isDark
+                  ? 'rgba(184,86,69,0.35)'
+                  : 'rgba(250,237,232,0.92)'
+                : isDark
+                ? 'rgba(28,31,29,0.72)'
+                : 'rgba(253,251,247,0.82)',
+              color: isChristmas ? 'var(--terracotta)' : 'var(--ink-soft)',
+              border: `1px solid ${isChristmas ? 'var(--terracotta)' : 'var(--border-warm)'}`,
+            }}
+          >
+            <TreePine className="w-3 h-3 shrink-0" />
+            <span>{t(lang, '圣诞', 'Xmas')}</span>
+          </button>
+        </div>
       </div>
 
       {/* Presence Strip: Both Members + Quick Mood Selector */}

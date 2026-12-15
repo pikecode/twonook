@@ -323,36 +323,48 @@ export function BlindPromptPanel({
           </p>
         </div>
 
-        {/* 6 Curated Packs (104 Bilingual Prompts incl. Zero-Typing Quick Pick) */}
+        {/* 7 Curated Packs (116 Bilingual Prompts incl. Holiday Special & Zero-Typing Quick Pick) */}
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           {PROMPT_PACKS.map((pack) => {
             const active = selectedPack === pack.id && !showCustomInput;
             const isQuick = pack.id === 'quickpick';
+            const isHoliday = pack.id === 'christmas';
             return (
               <button
                 key={pack.id}
                 type="button"
                 aria-pressed={active}
                 onClick={() => handleSelectPack(pack.id as Exclude<PromptPackId, 'custom'>)}
-                className="min-h-[54px] p-2.5 rounded-xl text-left transition-all cursor-pointer active:scale-[0.97]"
+                className={`min-h-[54px] p-2.5 rounded-xl text-left transition-all cursor-pointer active:scale-[0.97] ${
+                  isHoliday ? 'col-span-2 sm:col-span-3' : ''
+                }`}
                 style={{
-                  backgroundColor: active ? 'var(--sage-soft)' : 'var(--bg-muted)',
-                  border: `1.5px solid ${active ? 'var(--sage)' : 'transparent'}`,
+                  backgroundColor: active
+                    ? 'var(--sage-soft)'
+                    : isHoliday
+                      ? 'var(--terracotta-soft)'
+                      : 'var(--bg-muted)',
+                  border: `1.5px solid ${
+                    active ? 'var(--sage)' : isHoliday ? 'var(--terracotta)' : 'transparent'
+                  }`,
                 }}
               >
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs font-semibold truncate" style={{ color: active ? 'var(--sage)' : 'var(--ink)' }}>
+                  <span
+                    className="text-xs font-semibold truncate"
+                    style={{ color: active ? 'var(--sage)' : isHoliday ? 'var(--terracotta)' : 'var(--ink)' }}
+                  >
                     {t(lang, pack.label.zh, pack.label.en)}
                   </span>
-                  {isQuick && (
+                  {(isQuick || isHoliday) && (
                     <span
                       className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0"
                       style={{
-                        backgroundColor: 'var(--terracotta-soft)',
+                        backgroundColor: isHoliday ? 'var(--bg-card)' : 'var(--terracotta-soft)',
                         color: 'var(--terracotta)',
                       }}
                     >
-                      {t(lang, '免打字', 'Tap')}
+                      {isHoliday ? t(lang, '节日限定', 'Holiday') : t(lang, '免打字', 'Tap')}
                     </span>
                   )}
                 </div>

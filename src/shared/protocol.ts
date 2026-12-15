@@ -8,9 +8,10 @@ export type MoodId = 'rain' | 'slacking' | 'busy' | 'sleepy' | 'none';
 
 export type NudgeId = 'missing' | 'hug' | 'water' | 'breath';
 
-export type SoundTrackId = 'rain' | 'fireplace' | 'stream' | 'bowl' | 'wind' | 'pink';
+export type SoundTrackId = 'rain' | 'fireplace' | 'stream' | 'bowl' | 'wind' | 'pink' | 'christmas';
 
 export type PromptPackId =
+  | 'christmas'
   | 'quickpick'
   | 'couple'
   | 'besties'
@@ -23,7 +24,9 @@ export type DoodleTemplateId = 'blank' | 'tictactoe' | 'comic4' | 'split';
 
 export type WindowSceneId = 'hills' | 'city' | 'coast';
 
-export type SillPokeTarget = 'lamp' | 'tea' | 'chime' | 'aroma' | 'vinyl';
+export type FestiveThemeId = 'none' | 'christmas';
+
+export type SillPokeTarget = 'lamp' | 'tea' | 'chime' | 'aroma' | 'vinyl' | 'tree';
 
 export type ReactionId = 'heart' | 'leaf' | 'sparkle' | 'laugh';
 
@@ -206,6 +209,7 @@ export interface RoomSnapshot {
   timeCapsules?: TimeCapsule[];
   lampOn?: boolean;
   windowScene?: WindowSceneId;
+  festiveTheme?: FestiveThemeId;
   recentNudge: NudgeEvent | null;
   recentCatPet?: CatPetEvent | null;
   recentSillPoke?: SillPokeEvent | null;
@@ -232,16 +236,38 @@ export interface RoomMetaResponse {
   memberCount?: number;
   onlineCount?: number;
   partnerOnline?: boolean;
+  /** Rich partner status (populated when viewerId is a verified member of this nook) */
+  partnerSummary?: {
+    nickname: string;
+    avatar: AvatarId;
+    mood: MoodId;
+    online: boolean;
+    lastSeenAt: number;
+    lastActiveAt?: number;
+  } | null;
   memberNames?: string[];
   memberPreviews?: { nickname: string; avatar: AvatarId; online: boolean }[];
   warmthPoints?: number;
   hasPendingPrompt?: boolean;
+  /** True when partner has locked in an answer and is waiting specifically for viewer to flip */
+  promptWaitingOnMe?: boolean;
+  /** True when a time capsule has unlocked or partner sealed one waiting for viewer */
+  capsuleNeedsAttention?: boolean;
+  lastActivityAt?: number;
   soundscapeActive?: boolean;
   soundscapeTrack?: SoundTrackId;
+  latestNudge?: {
+    id: string;
+    nudgeId: NudgeId;
+    fromId: string;
+    fromName: string;
+    createdAt: number;
+  } | null;
   latestWhisper?: {
     id: string;
     authorId: string;
     authorName: string;
+    text?: string;
     createdAt: number;
   } | null;
 }
@@ -279,6 +305,10 @@ export type ClientMessage =
   | {
       type: 'set_window_scene';
       scene: WindowSceneId;
+    }
+  | {
+      type: 'set_festive_theme';
+      festiveTheme: FestiveThemeId;
     }
   | {
       type: 'set_soundscape';

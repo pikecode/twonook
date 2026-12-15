@@ -19,6 +19,7 @@ import {
   CloudRain,
   Droplets,
   Flame,
+  Gift,
   Heart,
   Play,
   Radio,
@@ -67,6 +68,7 @@ interface QuietPresencePanelProps {
 const TRACK_ICONS: Record<SoundTrackId, typeof CloudRain> = {
   rain: CloudRain,
   fireplace: Flame,
+  christmas: Gift,
   stream: Droplets,
   bowl: Bell,
   wind: Wind,
@@ -490,37 +492,59 @@ export function QuietPresencePanel({
           {SOUND_TRACKS.map((track) => {
             const Icon = TRACK_ICONS[track.id];
             const isCurrent = soundscape.active && soundscape.track === track.id;
+            const isHoliday = track.id === 'christmas';
             return (
               <button
                 key={track.id}
                 type="button"
                 aria-pressed={isCurrent}
                 onClick={() => onToggleSound(track.id, !isCurrent)}
-                className="flex items-start gap-3 p-3 min-h-[68px] rounded-2xl text-left transition-all cursor-pointer active:scale-[0.98]"
+                className={`flex items-start gap-3 p-3 min-h-[68px] rounded-2xl text-left transition-all cursor-pointer active:scale-[0.98] ${
+                  isHoliday ? 'col-span-2' : ''
+                }`}
                 style={{
-                  backgroundColor: isCurrent ? 'var(--sage-soft)' : 'var(--bg-muted)',
-                  border: `1.5px solid ${isCurrent ? 'var(--sage)' : 'transparent'}`,
+                  backgroundColor: isCurrent
+                    ? 'var(--sage-soft)'
+                    : isHoliday
+                      ? 'var(--terracotta-soft)'
+                      : 'var(--bg-muted)',
+                  border: `1.5px solid ${
+                    isCurrent ? 'var(--sage)' : isHoliday ? 'var(--terracotta)' : 'transparent'
+                  }`,
                 }}
               >
                 <div
                   className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
                   style={{
                     backgroundColor: isCurrent ? 'var(--sage-fill)' : 'var(--bg-card)',
-                    color: isCurrent ? 'var(--on-sage)' : 'var(--sage)',
+                    color: isCurrent ? 'var(--on-sage)' : isHoliday ? 'var(--terracotta)' : 'var(--sage)',
                   }}
                 >
                   <Icon className="w-4 h-4" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-1">
+                  <div className="flex items-center justify-between gap-1.5">
                     <span className="text-sm font-semibold truncate">{t(lang, track.zh, track.en)}</span>
-                    {isCurrent && (
-                      <span
-                        className="w-2 h-2 rounded-full shrink-0 animate-pulse"
-                        style={{ backgroundColor: 'var(--sage)' }}
-                        aria-label={t(lang, '播放中', 'Playing')}
-                      />
-                    )}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {isHoliday && (
+                        <span
+                          className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
+                          style={{
+                            backgroundColor: 'var(--bg-card)',
+                            color: 'var(--terracotta)',
+                          }}
+                        >
+                          {t(lang, '圣诞限定', 'Holiday')}
+                        </span>
+                      )}
+                      {isCurrent && (
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0 animate-pulse"
+                          style={{ backgroundColor: 'var(--sage)' }}
+                          aria-label={t(lang, '播放中', 'Playing')}
+                        />
+                      )}
+                    </div>
                   </div>
                   <p className="text-xs mt-0.5 line-clamp-1" style={{ color: 'var(--ink-soft)' }}>
                     {t(lang, track.descZh, track.descEn)}
