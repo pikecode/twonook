@@ -74,11 +74,15 @@
     - **免注册云端角落簿 & 体验精简（v1.12）**：
       - **云端角落簿（防微信清缓存 & 跨设备一键找回）**：新增 `POST /api/vault/{create,sync,bind-alias,restore-alias}`（路由至 `SHA-256` 哈希命名的独立 Durable Object `__vault_<hash>` 与 `__vault_alias_<hash>`，180 天滚动续期、加盐哈希存密码、连错 5 次锁定 15 分钟防爆破、原子级按 `roomId` 合并多端列表不覆盖）；懒加载弹窗 `NookVaultModal.tsx` 支持**自定好记的「专属名 + 4~6 位数字密码」**、**8 位备用恢复码**、**一键恢复链接（`?sync=XXXX-XXXX`）**以及 **1080×1440 相册二维码备份卡 PNG**（不印明文密码，微信长按存相册随时扫码找回）。
       - **界面减负与域名统一**：移除「叠一层声音」冗余按钮回归单选清爽体验；将 `www.twonook.com` 301 自动跳转至 `twonook.com` 防止缓存分家；本机与云端角落上限扩容至 `30` 个。
-  - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 11 项身份安全断言 + 5 项云端角落簿合并同步断言全部通过，代码已推送至 `git@github.com:pikecode/twonook.git` 并部署至 `https://twonook.com`。
+    - **零免密顶号安全封口（v1.13）**：
+      - **彻底关闭无凭证离线点选座位后门**：`NookRoom.ts` `/internal/reclaim` 永久移除免密 `seatIndex/nickname` 认领路径，强制校验本人 **4 位个人座位码**（连错 5 次自动锁定 15 分钟防爆破 `429 RATE_LIMITED`）；`RoomModals.tsx` 移除房内一键切入对方身份按钮，仅保留退出重新验证。
+      - **满员/锁定房间对外完全脱敏**：`/internal/meta` 对非本房成员自动隐藏满员/锁定房间的成员昵称、头像、在线人数与留言预览（同时阻止 OG 卡片泄露），防止外人社工猜身份。
+      - **进房 1 次性座位码与云端备份轻提醒**：`JoinRoomView.tsx` 找回座位直连 `NookVaultModal` 一键拉回身份；`RoomView.tsx` 在未开启云端备份时展示可关闭的 1 行个人座位码与云端备份快捷条。
+  - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 11 项身份安全断言 + 5 项云端角落簿断言 + 6 项零免密顶号防爆破断言全部通过，代码已推送至 `git@github.com:pikecode/twonook.git` 并部署至 `https://twonook.com`。
 
 ## 3. 当前状态与下一步计划
 
-目前处于 **MVP v1.12 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
+目前处于 **MVP v1.13 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
 
 - 系统设计与全栈架构：[docs/03-system-architecture.md](03-system-architecture.md)
 - 本地开发、发布与运维：[docs/04-deployment-and-ops.md](04-deployment-and-ops.md)

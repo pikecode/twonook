@@ -20,6 +20,7 @@ import {
   loadRecentRooms,
   loadRoomProfile,
   loadRoomSeenState,
+  loadVaultCode,
   markNudgeSeen,
   markWallNoteSeen,
   markWhisperSeen,
@@ -32,8 +33,10 @@ import {
 import { useNookSocket } from '@web/lib/useNookSocket';
 import {
   Check,
+  Cloud,
   CloudRain,
   Home,
+  KeyRound,
   Lamp,
   MessageSquareHeart,
   Moon,
@@ -45,6 +48,7 @@ import {
   Sun,
   Volume2,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { BlindPromptPanel } from './BlindPromptPanel';
 import { DoodleWallPanel, type RemoteCursorState } from './DoodleWallPanel';
@@ -71,6 +75,9 @@ const KeepsakesModal = lazy(() =>
 );
 const SettingsModal = lazy(() =>
   import('./RoomModals').then((m) => ({ default: m.SettingsModal }))
+);
+const NookVaultModal = lazy(() =>
+  import('./NookVaultModal').then((m) => ({ default: m.NookVaultModal }))
 );
 
 type ActiveTab = 'presence' | 'prompt' | 'doodle';
@@ -132,6 +139,17 @@ export function RoomView({
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [showShareSite, setShowShareSite] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
+  const [showVaultModal, setShowVaultModal] = useState(false);
+  const [dismissedSeatTip, setDismissedSeatTip] = useState<boolean>(() => {
+    try {
+      return (
+        Boolean(loadVaultCode()) ||
+        localStorage.getItem(`twonook:seat-tip-seen:v1:${roomId.toLowerCase()}`) === '1'
+      );
+    } catch {
+      return false;
+    }
+  });
   const [autoOpenReclaim, setAutoOpenReclaim] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'me' | 'nook'>('me');
   const [showInviteFallback, setShowInviteFallback] = useState(false);
@@ -1138,6 +1156,63 @@ export function RoomView({
           onExpandSill={() => handleSwitchTab('presence')}
         />
 
+        {/* Gentle 1-time Backup & Seat Code Tip (so users never lock themselves out on cache clear!) */}
+        {(() => {
+          const selfSeatCode = snapshot.members.find((m) => m.id === selfId)?.seatCode;
+          if (dismissedSeatTip || !selfSeatCode || loadVaultCode()) return null;
+          return (
+            <div
+              className="rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
+              style={{
+                backgroundColor: 'var(--sage-soft)',
+                border: '1px solid var(--border-warm)',
+              }}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <KeyRound className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--sage)' }} />
+                <span className="leading-snug truncate" style={{ color: 'var(--ink)' }}>
+                  {lang === 'zh' ? (
+                    <>
+                      你的个人座位码 <strong className="font-mono">{selfSeatCode}</strong> · 防微信清缓存
+                    </>
+                  ) : (
+                    <>
+                      Your seat code <strong className="font-mono">{selfSeatCode}</strong> · keep safe
+                    </>
+                  )}
+                </span>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowVaultModal(true)}
+                  className="inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-full text-[11px] font-semibold cursor-pointer"
+                  style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                >
+                  <Cloud className="w-3 h-3" />
+                  {t(lang, '云端备份', 'Backup')}
+                </button>
+                <button
+                  type="button"
+                  aria-label={t(lang, '知道了，不再提示', 'Dismiss tip')}
+                  onClick={() => {
+                    setDismissedSeatTip(true);
+                    try {
+                      localStorage.setItem(`twonook:seat-tip-seen:v1:${roomId.toLowerCase()}`, '1');
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  className="w-7 h-7 rounded-full flex items-center justify-center cursor-pointer"
+                  style={{ color: 'var(--ink-soft)' }}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Public Hallway Waiting Banner (host can unlist anytime; auto-unlists as soon as +1 steps in) */}
         {snapshot.isPublicHallway && snapshot.members.length < 2 && (
           <div
@@ -1435,26 +1510,6 @@ export function RoomView({
               send({ type: 'update_room_settings', ...settings })
             }
             onReleasePartnerSeat={() => send({ type: 'release_partner_seat' })}
-            onDirectSwitchSeat={(nextId) => {
-              lastSavedProfileKeyRef.current = `${nextId.memberId}:${nextId.nickname}:${nextId.avatar}`;
-              saveRoomProfile(
-                snapshot.roomId,
-                {
-                  memberId: nextId.memberId,
-                  nickname: nextId.nickname,
-                  avatar: nextId.avatar,
-                },
-                { syncGlobal: false }
-              );
-              setShowSettings(false);
-              setArrivalToast(
-                lang === 'zh'
-                  ? `已切换为「${nextId.nickname}」的身份`
-                  : `Switched to ${nextId.nickname}’s seat`
-              );
-              window.setTimeout(() => setArrivalToast(null), 4000);
-              setIdentity(nextId);
-            }}
             onSwitchSeat={() => {
               lastSavedProfileKeyRef.current = null;
               clearRoomProfile(snapshot.roomId);
@@ -1507,6 +1562,17 @@ export function RoomView({
 
         {showFeedback && (
           <FeedbackModal lang={lang} page="room" onClose={() => setShowFeedback(false)} />
+        )}
+
+        {showVaultModal && (
+          <NookVaultModal
+            lang={lang}
+            onSynced={() => setDismissedSeatTip(true)}
+            onClose={() => {
+              if (loadVaultCode()) setDismissedSeatTip(true);
+              setShowVaultModal(false);
+            }}
+          />
         )}
       </Suspense>
     </div>

@@ -105,7 +105,6 @@ interface SettingsModalProps {
   onUpdateSettings: (settings: { locked?: boolean; passcode?: string }) => void;
   onReleasePartnerSeat?: () => void;
   onSwitchSeat?: () => void;
-  onDirectSwitchSeat?: (identity: { memberId: string; nickname: string; avatar: AvatarId; reclaim: true }) => void;
   onForgetRoom: () => void;
   onOpenInviteModal?: () => void;
   onClose: () => void;
@@ -126,20 +125,15 @@ export function SettingsModal({
   onUpdateSettings,
   onReleasePartnerSeat,
   onSwitchSeat,
-  onDirectSwitchSeat,
   onForgetRoom,
   onOpenInviteModal,
   onClose,
 }: SettingsModalProps) {
   const self = snapshot.members.find((m) => m.id === selfId);
   const partner = snapshot.members.find((m) => m.id !== selfId);
-  const partnerSeatIndex = partner ? snapshot.members.findIndex((m) => m.id === partner.id) : -1;
   const hasDuplicatePartnerName = Boolean(
     self && partner && self.nickname.trim().toLowerCase() === partner.nickname.trim().toLowerCase()
   );
-  const [switchingSeat, setSwitchingSeat] = useState(false);
-  const [confirmSwitchSeat, setConfirmSwitchSeat] = useState(false);
-  const [switchSeatError, setSwitchSeatError] = useState<string | null>(null);
   const [copiedSeatCode, setCopiedSeatCode] = useState(false);
   const [confirmReleaseSeat, setConfirmReleaseSeat] = useState(false);
   const [releasedNotice, setReleasedNotice] = useState(false);
@@ -479,135 +473,24 @@ export function SettingsModal({
               {t(lang, '给 TwoNook 提点建议 / 反馈问题', 'Send feedback or report an issue')}
             </button>
 
-            {(onDirectSwitchSeat || onSwitchSeat) && snapshot.members.length >= 2 && (
-              <div className="space-y-1.5">
-                {!confirmSwitchSeat ? (
-                  <button
-                    type="button"
-                    disabled={switchingSeat}
-                    onClick={() => {
-                      setSwitchSeatError(null);
-                      if (
-                        partner &&
-                        !partner.online &&
-                        onDirectSwitchSeat &&
-                        !snapshot.hasPasscode &&
-                        !snapshot.locked
-                      ) {
-                        setConfirmSwitchSeat(true);
-                        return;
-                      }
-                      onSwitchSeat?.();
-                    }}
-                    className="w-full min-h-[42px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    style={{
-                      backgroundColor: 'var(--bg-muted)',
-                      color: 'var(--ink)',
-                      border: '1px solid var(--border-warm)',
-                    }}
-                  >
-                    <ArrowLeftRight className="w-3.5 h-3.5" style={{ color: 'var(--sage)' }} />
-                    {partner?.online
-                      ? t(
-                          lang,
-                          `坐错位置了？退出当前身份重新验证（当前：${self?.nickname ?? ''}）`,
-                          `Wrong seat? Sign out & verify seat (now: ${self?.nickname ?? ''})`
-                        )
-                      : t(
-                          lang,
-                          `坐错位置了？切换 / 重选座位（当前：${self?.nickname ?? ''}）`,
-                          `Wrong seat? Switch / reclaim seat (${self?.nickname ?? ''})`
-                        )}
-                  </button>
-                ) : (
-                  <div
-                    className="rounded-2xl p-3 space-y-2.5"
-                    style={{
-                      backgroundColor: 'var(--terracotta-soft)',
-                      border: '1px solid var(--terracotta)',
-                    }}
-                  >
-                    <p className="text-xs leading-relaxed" style={{ color: 'var(--ink)' }}>
-                      {t(
-                        lang,
-                        `请确认你本人真的是「${partner?.nickname ?? ''}」（当前身份：${self?.nickname ?? ''}）。切过去后你会看到「${partner?.nickname ?? ''}」的私密盲答与视角。`,
-                        `Confirm you are actually ${partner?.nickname ?? ''} (currently ${self?.nickname ?? ''}). You will see ${partner?.nickname ?? ''}’s private view.`
-                      )}
-                    </p>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setConfirmSwitchSeat(false)}
-                        className="flex-1 min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer"
-                        style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-soft)' }}
-                      >
-                        {t(lang, '取消', 'Cancel')}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={switchingSeat}
-                        onClick={async () => {
-                          if (!partner || !onDirectSwitchSeat) return;
-                          setSwitchingSeat(true);
-                          setSwitchSeatError(null);
-                          try {
-                            const res = await fetch(
-                              `/api/rooms/${encodeURIComponent(snapshot.roomId)}/reclaim`,
-                              {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({
-                                  seatIndex: partnerSeatIndex >= 0 ? partnerSeatIndex : undefined,
-                                  nickname: partner.nickname,
-                                  confirmedSelf: true,
-                                }),
-                              }
-                            );
-                            const data = (await res.json().catch(() => ({}))) as {
-                              ok?: boolean;
-                              memberId?: string;
-                              nickname?: string;
-                              avatar?: AvatarId;
-                              code?: string;
-                            };
-                            if (res.ok && data.ok && data.memberId && data.nickname) {
-                              onDirectSwitchSeat({
-                                memberId: data.memberId,
-                                nickname: data.nickname,
-                                avatar: data.avatar ?? partner.avatar,
-                                reclaim: true,
-                              });
-                              return;
-                            }
-                            setSwitchSeatError(
-                              data.code === 'SEAT_CURRENTLY_ONLINE'
-                                ? t(lang, '对方此刻刚好上线了，已拦截切换。如需切回请用你的 4 位座位码。', 'Partner just came online — switch blocked. Use your 4-digit seat code instead.')
-                                : t(lang, '切换座位失败，请稍后重试', 'Could not switch seat — please retry')
-                            );
-                          } catch {
-                            setSwitchSeatError(
-                              t(lang, '网络有点慢，请稍后再试', 'Network error — please retry')
-                            );
-                          } finally {
-                            setSwitchingSeat(false);
-                          }
-                        }}
-                        className="flex-1 min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-50"
-                        style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
-                      >
-                        {switchingSeat
-                          ? t(lang, '正在切换…', 'Switching...')
-                          : t(lang, `确认切到「${partner?.nickname ?? ''}」`, `Switch to ${partner?.nickname ?? ''}`)}
-                      </button>
-                    </div>
-                  </div>
+            {onSwitchSeat && (
+              <button
+                type="button"
+                onClick={onSwitchSeat}
+                className="w-full min-h-[42px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--bg-muted)',
+                  color: 'var(--ink)',
+                  border: '1px solid var(--border-warm)',
+                }}
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5" style={{ color: 'var(--sage)' }} />
+                {t(
+                  lang,
+                  `退出当前身份（重新用座位码 / 云端角落簿验证 · 当前：${self?.nickname ?? ''}）`,
+                  `Sign out this seat & re-verify (now: ${self?.nickname ?? ''})`
                 )}
-                {switchSeatError && (
-                  <p role="alert" className="text-[11px] text-center" style={{ color: 'var(--terracotta)' }}>
-                    {switchSeatError}
-                  </p>
-                )}
-              </div>
+              </button>
             )}
 
             {!confirmForget ? (

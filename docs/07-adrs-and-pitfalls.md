@@ -109,5 +109,5 @@
 - **当前方案**（`NookRoom.ts`、`JoinRoomView.tsx`、`RoomModals.tsx`、`storage.ts`）：
   - 新建/入房一律生成房间级全新 `memberId`；`saveRoomProfile(..., { syncGlobal: false })` 确保找回/切换座位不污染全局默认昵称；
   - 1 人房检测到与房主同名时拦截 `DUPLICATE_NICKNAME`，引导房主回到原座位而非占掉第 2 座；
-  - 每人分配私有 4 位 `seat_code`（仅本人可见），找回座位优先走座位码；离线点选座位强制按 `seatIndex` 区分同名、拦截在线座位（`409 SEAT_CURRENTLY_ONLINE`）并要求勾选本人确认（`confirmedSelf: true`）；
-  - 角落设置提供 `release_partner_seat`（对方离线时两步确认），原地救活误占双座位的老房间且不丢历史。
+  - 每人分配私有 4 位 `seat_code`（仅本人可见），`/internal/reclaim` **永久禁止无凭证点选离线座位**，仅允许凭 4 位个人座位码（连错 5 次锁定 15 分钟防爆破）、专属回归链接 `?reclaim=` 或云端角落簿（专属名 + 密码 / 8 位码）验证回座；满 2 人或锁定后对外完全隐藏成员昵称与预览；
+  - 角落设置移除直接切入对方座位入口，仅保留 `release_partner_seat`（对方离线时两步确认）用于原地救活误占双座位的老房间。
