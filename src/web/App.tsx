@@ -7,12 +7,17 @@ import {
   saveThemePref,
   type ThemePreference,
 } from '@web/lib/storage';
+import { AdminFeedbackView } from './components/AdminFeedbackView';
 import { LandingView } from './components/LandingView';
 import { RoomView } from './components/RoomView';
 
 function parseRoomIdFromPath(pathname: string): string | null {
   const match = pathname.match(/^\/r\/([a-z0-9]{6,12})\/?$/i);
   return match ? match[1].toLowerCase() : null;
+}
+
+function isAdminFeedbackPath(pathname: string): boolean {
+  return /^\/admin\/feedback\/?$/i.test(pathname);
 }
 
 function resolveIsDark(pref: ThemePreference): boolean {
@@ -25,6 +30,9 @@ function resolveIsDark(pref: ThemePreference): boolean {
 export function App() {
   const [roomId, setRoomId] = useState<string | null>(() =>
     parseRoomIdFromPath(window.location.pathname)
+  );
+  const [isAdminFeedback, setIsAdminFeedback] = useState<boolean>(() =>
+    isAdminFeedbackPath(window.location.pathname)
   );
   const [lang, setLang] = useState<Lang>(() => loadLang());
   const [themePref, setThemePref] = useState<ThemePreference>(() => loadThemePref());
@@ -59,6 +67,7 @@ export function App() {
   useEffect(() => {
     const onPopState = () => {
       setRoomId(parseRoomIdFromPath(window.location.pathname));
+      setIsAdminFeedback(isAdminFeedbackPath(window.location.pathname));
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -67,11 +76,13 @@ export function App() {
   const navigateToRoom = (id: string) => {
     const clean = id.toLowerCase();
     window.history.pushState({}, '', `/r/${clean}`);
+    setIsAdminFeedback(false);
     setRoomId(clean);
   };
 
   const navigateHome = () => {
     window.history.pushState({}, '', '/');
+    setIsAdminFeedback(false);
     setRoomId(null);
   };
 
@@ -86,6 +97,10 @@ export function App() {
     setThemePref(next);
     saveThemePref(next);
   };
+
+  if (isAdminFeedback) {
+    return <AdminFeedbackView onBackHome={navigateHome} />;
+  }
 
   if (roomId) {
     return (

@@ -6,6 +6,47 @@ export { NookRoom };
 export interface Env {
   NOOK_ROOMS: DurableObjectNamespace<NookRoom>;
   ASSETS: Fetcher;
+  FEEDBACK_ADMIN_KEY?: string;
+}
+
+const FEEDBACK_DO_NAME = '__feedback_inbox__';
+
+function detectDeviceHint(ua: string): string {
+  const s = ua || '';
+  const isWeChat = /MicroMessenger/i.test(s);
+  const isIOS = /iPhone|iPad|iPod/i.test(s);
+  const isAndroid = /Android/i.test(s);
+  const isMac = /Macintosh/i.test(s);
+  const isWin = /Windows/i.test(s);
+  const os = isIOS ? 'iOS' : isAndroid ? 'Android' : isMac ? 'macOS' : isWin ? 'Windows' : 'Other';
+  const browser = isWeChat
+    ? '微信'
+    : /Edg\//i.test(s)
+    ? 'Edge'
+    : /Chrome\//i.test(s)
+    ? 'Chrome'
+    : /Safari\//i.test(s)
+    ? 'Safari'
+    : /Firefox\//i.test(s)
+    ? 'Firefox'
+    : 'Web';
+  return `${os} · ${browser}`;
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function isAuthorizedAdmin(request: Request, env: Env): Promise<boolean> {
+  const auth = request.headers.get('Authorization') ?? '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  const expected = env.FEEDBACK_ADMIN_KEY?.trim() ?? '';
+  if (!token || !expected) return false;
+  const [a, b] = await Promise.all([sha256Hex(token), sha256Hex(expected)]);
+  return a === b;
 }
 
 const ROOM_ID_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -31,6 +72,63 @@ export default {
     // Health check
     if (url.pathname === '/api/health') {
       return Response.json({ ok: true, service: 'twonook' });
+    }
+
+    // Submit user feedback (public, zero external dependencies)
+    if (url.pathname === '/api/feedback' && request.method === 'POST') {
+      let body: Record<string, unknown>;
+      try {
+        body = (await request.json()) as Record<string, unknown>;
+      } catch {
+        return Response.json({ ok: false, error: 'Invalid JSON body' }, { status: 400 });
+      }
+      const stub = env.NOOK_ROOMS.get(env.NOOK_ROOMS.idFromName(FEEDBACK_DO_NAME));
+      const res = await stub.fetch('https://nook.internal/internal/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          category: body.category,
+          content: body.content,
+          contact: body.contact,
+          page: body.page,
+          lang: body.lang,
+          device: detectDeviceHint(request.headers.get('User-Agent') ?? ''),
+        }),
+      });
+      return new Response(res.body, {
+        status: res.status,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      });
+    }
+
+    // Admin: list all feedback items
+    if (url.pathname === '/api/feedback' && request.method === 'GET') {
+      if (!(await isAuthorizedAdmin(request, env))) {
+        return Response.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+      }
+      const stub = env.NOOK_ROOMS.get(env.NOOK_ROOMS.idFromName(FEEDBACK_DO_NAME));
+      const res = await stub.fetch('https://nook.internal/internal/feedback');
+      return new Response(res.body, {
+        status: res.status,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      });
+    }
+
+    // Admin: delete a feedback item
+    const fbDelMatch = url.pathname.match(/^\/api\/feedback\/([a-z0-9-]+)$/i);
+    if (fbDelMatch && request.method === 'DELETE') {
+      if (!(await isAuthorizedAdmin(request, env))) {
+        return Response.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+      }
+      const stub = env.NOOK_ROOMS.get(env.NOOK_ROOMS.idFromName(FEEDBACK_DO_NAME));
+      const res = await stub.fetch(
+        `https://nook.internal/internal/feedback?id=${encodeURIComponent(fbDelMatch[1])}`,
+        { method: 'DELETE' }
+      );
+      return new Response(res.body, {
+        status: res.status,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      });
     }
 
     // Create a new TwoNook room
