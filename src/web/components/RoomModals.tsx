@@ -104,6 +104,7 @@ interface SettingsModalProps {
   onUpdateProfile: (nickname: string, avatar: AvatarId) => void;
   onUpdateSettings: (settings: { locked?: boolean; passcode?: string }) => void;
   onSwitchSeat?: () => void;
+  onDirectSwitchSeat?: (identity: { memberId: string; nickname: string; avatar: AvatarId; reclaim: true }) => void;
   onForgetRoom: () => void;
   onOpenInviteModal?: () => void;
   onClose: () => void;
@@ -123,11 +124,15 @@ export function SettingsModal({
   onUpdateProfile,
   onUpdateSettings,
   onSwitchSeat,
+  onDirectSwitchSeat,
   onForgetRoom,
   onOpenInviteModal,
   onClose,
 }: SettingsModalProps) {
   const self = snapshot.members.find((m) => m.id === selfId);
+  const partner = snapshot.members.find((m) => m.id !== selfId);
+  const [switchingSeat, setSwitchingSeat] = useState(false);
+  const [switchSeatError, setSwitchSeatError] = useState<string | null>(null);
   const [tab, setTab] = useState<'me' | 'nook'>(initialTab);
   const [nickname, setNickname] = useState(self?.nickname ?? '');
   const [avatar, setAvatar] = useState<AvatarId>(self?.avatar ?? 'cat');
@@ -432,24 +437,86 @@ export function SettingsModal({
               {t(lang, '给 TwoNook 提点建议 / 反馈问题', 'Send feedback or report an issue')}
             </button>
 
-            {onSwitchSeat && snapshot.members.length >= 2 && (
-              <button
-                type="button"
-                onClick={onSwitchSeat}
-                className="w-full min-h-[42px] rounded-xl text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--bg-muted)',
-                  color: 'var(--ink-soft)',
-                  border: '1px solid var(--border-warm)',
-                }}
-              >
-                <ArrowLeftRight className="w-3.5 h-3.5" />
-                {t(
-                  lang,
-                  `坐错位置了？切换 / 重选座位（当前：${self?.nickname ?? ''}）`,
-                  `Wrong seat? Switch / reclaim seat (${self?.nickname ?? ''})`
+            {(onDirectSwitchSeat || onSwitchSeat) && snapshot.members.length >= 2 && (
+              <div className="space-y-1">
+                <button
+                  type="button"
+                  disabled={switchingSeat}
+                  onClick={async () => {
+                    if (
+                      partner &&
+                      onDirectSwitchSeat &&
+                      !snapshot.hasPasscode &&
+                      !snapshot.locked
+                    ) {
+                      setSwitchingSeat(true);
+                      setSwitchSeatError(null);
+                      try {
+                        const res = await fetch(
+                          `/api/rooms/${encodeURIComponent(snapshot.roomId)}/reclaim`,
+                          {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ nickname: partner.nickname }),
+                          }
+                        );
+                        const data = (await res.json().catch(() => ({}))) as {
+                          ok?: boolean;
+                          memberId?: string;
+                          nickname?: string;
+                          avatar?: AvatarId;
+                        };
+                        if (res.ok && data.ok && data.memberId && data.nickname) {
+                          onDirectSwitchSeat({
+                            memberId: data.memberId,
+                            nickname: data.nickname,
+                            avatar: data.avatar ?? partner.avatar,
+                            reclaim: true,
+                          });
+                          return;
+                        }
+                        setSwitchSeatError(
+                          t(lang, '切换座位失败，请稍后重试', 'Could not switch seat — please retry')
+                        );
+                      } catch {
+                        setSwitchSeatError(
+                          t(lang, '网络有点慢，请稍后再试', 'Network error — please retry')
+                        );
+                      } finally {
+                        setSwitchingSeat(false);
+                      }
+                      return;
+                    }
+                    onSwitchSeat?.();
+                  }}
+                  className="w-full min-h-[42px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  style={{
+                    backgroundColor: 'var(--bg-muted)',
+                    color: 'var(--ink)',
+                    border: '1px solid var(--border-warm)',
+                  }}
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5" style={{ color: 'var(--sage)' }} />
+                  {switchingSeat
+                    ? t(lang, '正在切换座位…', 'Switching seat...')
+                    : partner && !snapshot.hasPasscode && !snapshot.locked
+                    ? t(
+                        lang,
+                        `一键切换到「${partner.nickname}」的座位（当前：${self?.nickname ?? ''}）`,
+                        `Switch to ${partner.nickname}’s seat (now: ${self?.nickname ?? ''})`
+                      )
+                    : t(
+                        lang,
+                        `坐错位置了？切换 / 重选座位（当前：${self?.nickname ?? ''}）`,
+                        `Wrong seat? Switch / reclaim seat (${self?.nickname ?? ''})`
+                      )}
+                </button>
+                {switchSeatError && (
+                  <p role="alert" className="text-[11px] text-center" style={{ color: 'var(--terracotta)' }}>
+                    {switchSeatError}
+                  </p>
                 )}
-              </button>
+              </div>
             )}
 
             {!confirmForget ? (

@@ -11,6 +11,7 @@ interface JoinRoomViewProps {
   lang: Lang;
   isDark: boolean;
   initialError?: string | null;
+  initialShowReclaim?: boolean;
   onToggleLang: () => void;
   onToggleTheme: () => void;
   onBackHome: () => void;
@@ -28,6 +29,7 @@ export function JoinRoomView({
   lang,
   isDark,
   initialError,
+  initialShowReclaim = false,
   onToggleLang,
   onToggleTheme,
   onBackHome,
@@ -41,7 +43,7 @@ export function JoinRoomView({
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
   const [passcode, setPasscode] = useState('');
   const [formError, setFormError] = useState<string | null>(initialError ?? null);
-  const [showReclaim, setShowReclaim] = useState(false);
+  const [showReclaim, setShowReclaim] = useState(initialShowReclaim);
   const [reclaimName, setReclaimName] = useState('');
   const [reclaimPasscode, setReclaimPasscode] = useState('');
   const [reclaiming, setReclaiming] = useState(false);
