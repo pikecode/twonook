@@ -71,11 +71,14 @@
       - **1 人房防重名误占第 2 座**：`NookRoom.ts` 与 `JoinRoomView.tsx` 拦截第 2 人使用与房主相同的昵称，自动识别「房主换设备回来」并引导找回原座位（杜绝 `["Milktea", "Milktea"]` 自己占满两座）；房间级 `memberId` 彻底与全局默认资料解耦，杜绝跨房串号污染。
       - **4 位个人专属座位码 + 禁止顶掉在线座位**：SQLite `members` 表零停机热迁移新增 `seat_code`（仅对本人快照可见，老房间自动懒补发），满员页「找回座位」升级为「4 位个人座位码（推荐，锁定/同名均可用）」+「点选离线座位（在线座位严格拦截 `409 SEAT_CURRENTLY_ONLINE`，离线座位按 `seatIndex` 区分同名并强制勾选本人身份确认）」。
       - **原地释放误占空位**：`RoomModals.tsx` 新增 `release_partner_seat`（仅对方离线时可用，两步确认），支持原地释放误占的第 2 个重复座位并 100% 保留原有窗台成长、留言与翻牌历史。
-  - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 11 项身份安全后端断言测试 + 本地 Playwright 验证全部通过，代码已推送至 `git@github.com:pikecode/twonook.git` 并部署至 `https://twonook.com`。
+    - **免注册云端角落簿 & 体验精简（v1.12）**：
+      - **云端角落簿（防微信清缓存 & 跨设备一键找回）**：新增 `POST /api/vault/create` 与 `POST /api/vault/sync`（路由至 `SHA-256` 哈希命名的独立 Durable Object `__vault_<hash>`，180 天滚动续期、零明文密钥落盘、原子级按 `roomId` 合并多端列表不覆盖）；新增懒加载弹窗 `NookVaultModal.tsx`（首页卡片、空列表入口与房内 `NookSwitcher` 均直达），支持生成 8 位专属恢复码（`XXXX-XXXX`）与一键恢复链接 `https://twonook.com/?sync=XXXX-XXXX`（存微信收藏即可随时 1 秒恢复全部 1 对 1 角落及各自座位身份，绑定后新角落自动增量同步）。
+      - **界面减负与域名统一**：移除「叠一层声音」冗余按钮回归单选清爽体验；将 `www.twonook.com` 301 自动跳转至 `twonook.com` 防止缓存分家；本机与云端角落上限扩容至 `30` 个。
+  - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 11 项身份安全断言 + 5 项云端角落簿合并同步断言全部通过，代码已推送至 `git@github.com:pikecode/twonook.git` 并部署至 `https://twonook.com`。
 
 ## 3. 当前状态与下一步计划
 
-目前处于 **MVP v1.11 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
+目前处于 **MVP v1.12 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
 
 - 系统设计与全栈架构：[docs/03-system-architecture.md](03-system-architecture.md)
 - 本地开发、发布与运维：[docs/04-deployment-and-ops.md](04-deployment-and-ops.md)

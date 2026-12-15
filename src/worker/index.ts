@@ -78,6 +78,24 @@ async function isAuthorizedAdmin(request: Request, env: Env): Promise<boolean> {
 }
 
 const ROOM_ID_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+const VAULT_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+function generateVaultCode(): string {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  let raw = '';
+  for (let i = 0; i < 8; i++) {
+    raw += VAULT_CODE_ALPHABET[bytes[i] % VAULT_CODE_ALPHABET.length];
+  }
+  return `${raw.slice(0, 4)}-${raw.slice(4)}`;
+}
+
+function normalizeVaultCode(input: string): string | null {
+  const cleaned = input.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (cleaned.length !== 8) return null;
+  if (!/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/.test(cleaned)) return null;
+  return `${cleaned.slice(0, 4)}-${cleaned.slice(4)}`;
+}
 
 function generateRoomId(length = 8): string {
   const bytes = new Uint8Array(length);
@@ -107,6 +125,75 @@ export default {
     // Health check
     if (url.pathname === '/api/health') {
       return Response.json({ ok: true, service: 'twonook' });
+    }
+
+    // Cloud Nook Book: create a new zero-signup personal backup vault (returns 8-char recovery code)
+    if (url.pathname === '/api/vault/create' && request.method === 'POST') {
+      let body: { rooms?: unknown[] } = {};
+      try {
+        body = (await request.json()) as { rooms?: unknown[] };
+      } catch {
+        // allow empty initial vault
+      }
+      const code = generateVaultCode();
+      const hash = await sha256Hex(`twonook-vault:${code}`);
+      const stub = env.NOOK_ROOMS.get(env.NOOK_ROOMS.idFromName(`__vault_${hash.slice(0, 24)}`));
+      const res = await stub.fetch('https://nook.internal/internal/vault/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rooms: Array.isArray(body.rooms) ? body.rooms : [],
+          createIfMissing: true,
+        }),
+      });
+      const data = (await res.json()) as Record<string, unknown>;
+      return Response.json(
+        { ...data, code },
+        { status: res.ok ? 201 : res.status, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
+    // Cloud Nook Book: merge/sync or restore using an 8-char recovery code (XXXX-XXXX)
+    if (url.pathname === '/api/vault/sync' && request.method === 'POST') {
+      let body: {
+        code?: string;
+        rooms?: unknown[];
+        removedRoomIds?: string[];
+        createIfMissing?: boolean;
+      };
+      try {
+        body = (await request.json()) as {
+          code?: string;
+          rooms?: unknown[];
+          removedRoomIds?: string[];
+          createIfMissing?: boolean;
+        };
+      } catch {
+        return Response.json({ ok: false, errorCode: 'INVALID_CODE', error: 'Invalid JSON' }, { status: 400 });
+      }
+      const formatted = typeof body.code === 'string' ? normalizeVaultCode(body.code) : null;
+      if (!formatted) {
+        return Response.json(
+          { ok: false, errorCode: 'INVALID_CODE', error: 'Recovery code must be 8 valid characters (XXXX-XXXX)' },
+          { status: 400 }
+        );
+      }
+      const hash = await sha256Hex(`twonook-vault:${formatted}`);
+      const stub = env.NOOK_ROOMS.get(env.NOOK_ROOMS.idFromName(`__vault_${hash.slice(0, 24)}`));
+      const res = await stub.fetch('https://nook.internal/internal/vault/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rooms: Array.isArray(body.rooms) ? body.rooms : [],
+          removedRoomIds: Array.isArray(body.removedRoomIds) ? body.removedRoomIds : [],
+          createIfMissing: Boolean(body.createIfMissing),
+        }),
+      });
+      const data = (await res.json()) as Record<string, unknown>;
+      return Response.json(
+        { ...data, code: formatted },
+        { status: res.status, headers: { 'Cache-Control': 'no-store' } }
+      );
     }
 
     // Lit Windows Hallway: list open 1-person windows waiting for async stranger serendipity

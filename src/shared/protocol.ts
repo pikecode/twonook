@@ -56,6 +56,26 @@ export interface FeedbackItem {
   createdAt: number;
 }
 
+export interface VaultRoomEntry {
+  roomId: string;
+  partnerName?: string;
+  customLabel?: string;
+  vibe?: string;
+  lastVisitedAt: number;
+  memberId?: string;
+  nickname?: string;
+  avatar?: AvatarId;
+}
+
+export interface VaultSyncResponse {
+  ok: boolean;
+  code?: string;
+  rooms?: VaultRoomEntry[];
+  updatedAt?: number;
+  error?: string;
+  errorCode?: 'VAULT_NOT_FOUND' | 'INVALID_CODE';
+}
+
 export interface RoomMember {
   id: string;
   nickname: string;

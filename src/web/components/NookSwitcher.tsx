@@ -1,15 +1,21 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { t } from '@shared/i18n';
 import type { Lang, RoomMetaResponse } from '@shared/protocol';
 import {
   loadRecentRooms,
   loadRoomMemberIdMap,
+  loadVaultCode,
   removeRecentRoom,
+  syncCloudVault,
   type RecentRoom,
 } from '@web/lib/storage';
 import { ChevronDown, Plus } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
 import { evaluateNook, NookListContent } from './NookListContent';
+
+const NookVaultModal = lazy(() =>
+  import('./NookVaultModal').then((m) => ({ default: m.NookVaultModal }))
+);
 
 interface NookSwitcherProps {
   lang: Lang;
@@ -32,6 +38,8 @@ export function NookSwitcher({
   onCreateNew,
 }: NookSwitcherProps) {
   const [open, setOpen] = useState(false);
+  const [showVault, setShowVault] = useState(false);
+  const [vaultCode, setVaultCode] = useState<string | null>(() => loadVaultCode());
   const [rooms, setRooms] = useState<RecentRoom[]>(() => loadRecentRooms());
   const [statuses, setStatuses] = useState<Record<string, RoomMetaResponse>>({});
   const [loading, setLoading] = useState(false);
@@ -67,12 +75,29 @@ export function NookSwitcher({
     }
   }, []);
 
-  // Refresh immediately whenever modal opens
+  // Refresh immediately whenever modal opens (and silently pull Cloud Nook Book if linked)
   useEffect(() => {
     if (open) {
-      void fetchStatuses(true);
+      setVaultCode(loadVaultCode());
+      const linked = loadVaultCode();
+      if (linked) {
+        void syncCloudVault(linked, { createIfMissing: true })
+          .catch(() => {})
+          .finally(() => void fetchStatuses(true));
+      } else {
+        void fetchStatuses(true);
+      }
     }
   }, [open, currentRoomId, fetchStatuses]);
+
+  useEffect(() => {
+    const onVaultUpdated = () => {
+      setVaultCode(loadVaultCode());
+      void fetchStatuses(false);
+    };
+    window.addEventListener('twonook:vault-updated', onVaultUpdated);
+    return () => window.removeEventListener('twonook:vault-updated', onVaultUpdated);
+  }, [fetchStatuses]);
 
   // Gentle background check every 25s when user has >= 2 nooks so other conversations never go unnoticed
   useEffect(() => {
@@ -162,6 +187,8 @@ export function NookSwitcher({
             loading={loading}
             currentRoomId={currentRoomId}
             compactHeader
+            vaultCode={vaultCode}
+            onOpenVault={() => setShowVault(true)}
             onSelectRoom={(id) => {
               setOpen(false);
               if (id !== currentRoomId) onSelectRoom(id);
@@ -183,6 +210,22 @@ export function NookSwitcher({
             {t(lang, '和另一位朋友新留一个角落', 'Open a new nook for someone else')}
           </button>
         </ModalDialog>
+      )}
+
+      {showVault && (
+        <Suspense fallback={null}>
+          <NookVaultModal
+            lang={lang}
+            onSynced={() => {
+              setVaultCode(loadVaultCode());
+              void fetchStatuses(true);
+            }}
+            onClose={() => {
+              setVaultCode(loadVaultCode());
+              setShowVault(false);
+            }}
+          />
+        </Suspense>
       )}
     </>
   );

@@ -12,12 +12,14 @@ import {
   loadGlobalProfile,
   loadRecentRooms,
   loadRoomMemberIdMap,
+  loadVaultCode,
   recordRecentRoom,
   removeRecentRoom,
   saveRoomProfile,
+  syncCloudVault,
   type RecentRoom,
 } from '@web/lib/storage';
-import { ArrowRight, Globe, KeyRound, MessageSquareHeart, Moon, Pencil, Share2, Sun } from 'lucide-react';
+import { ArrowRight, Cloud, Globe, KeyRound, MessageSquareHeart, Moon, Pencil, Share2, Sun } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
 import { HallwaySection } from './HallwaySection';
 import { LandingWindowsillHero } from './LandingWindowsillHero';
@@ -28,6 +30,9 @@ const FeedbackModal = lazy(() =>
 );
 const ShareSiteModal = lazy(() =>
   import('./ShareSiteModal').then((m) => ({ default: m.ShareSiteModal }))
+);
+const NookVaultModal = lazy(() =>
+  import('./NookVaultModal').then((m) => ({ default: m.NookVaultModal }))
 );
 
 interface LandingViewProps {
@@ -63,6 +68,8 @@ export function LandingView({
   const [joinError, setJoinError] = useState<string | null>(null);
   const [showFeedback, setShowFeedback] = useState(false);
   const [showShareSite, setShowShareSite] = useState(false);
+  const [showVault, setShowVault] = useState(false);
+  const [vaultCode, setVaultCode] = useState<string | null>(() => loadVaultCode());
 
   const nicknameId = useId();
   const joinId = useId();
@@ -98,6 +105,24 @@ export function LandingView({
       setRefreshingStatuses(false);
     }
   }, []);
+
+  useEffect(() => {
+    const syncAndReload = () => {
+      const latest = loadRecentRooms();
+      setRecentRooms(latest);
+      setVaultCode(loadVaultCode());
+      if (latest.length > 0) {
+        void refreshRoomStatuses(latest);
+      }
+    };
+    window.addEventListener('twonook:vault-updated', syncAndReload);
+    // If Cloud Nook Book is linked, silently pull any nooks added on another device
+    const linkedCode = loadVaultCode();
+    if (linkedCode) {
+      void syncCloudVault(linkedCode, { createIfMissing: true }).catch(() => {});
+    }
+    return () => window.removeEventListener('twonook:vault-updated', syncAndReload);
+  }, [refreshRoomStatuses]);
 
   useEffect(() => {
     if (recentRooms.length === 0) return;
@@ -526,14 +551,16 @@ export function LandingView({
               )}
             </form>
 
-            {/* Recent 1-on-1 Nooks with Smart Priority Sorting, Filters & Actionable Previews */}
-            {recentRooms.length > 0 && (
+            {/* Recent 1-on-1 Nooks with Smart Priority Sorting, Filters & Cloud Backup */}
+            {recentRooms.length > 0 ? (
               <div className="nook-card rounded-[20px] p-4">
                 <NookListContent
                   lang={lang}
                   rooms={recentRooms}
                   statuses={roomStatuses}
                   loading={refreshingStatuses}
+                  vaultCode={vaultCode}
+                  onOpenVault={() => setShowVault(true)}
                   onSelectRoom={(id) => {
                     audioEngine.stop();
                     onEnterRoom(id);
@@ -542,6 +569,22 @@ export function LandingView({
                   onRefresh={() => void refreshRoomStatuses(recentRooms)}
                 />
               </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowVault(true)}
+                className="w-full nook-card rounded-[20px] px-4 min-h-[46px] flex items-center justify-between gap-2 text-left cursor-pointer transition-all active:scale-[0.99]"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <Cloud className="w-4 h-4 shrink-0" style={{ color: 'var(--sage)' }} />
+                  <span className="text-xs truncate" style={{ color: 'var(--ink-soft)' }}>
+                    {t(lang, '之前建过角落或换了设备？用云端恢复码找回全部列表', 'Had nooks on another device? Restore with your cloud code')}
+                  </span>
+                </span>
+                <span className="text-xs font-semibold shrink-0" style={{ color: 'var(--terracotta)' }}>
+                  {t(lang, '找回', 'Restore')}
+                </span>
+              </button>
             )}
           </section>
         </div>
@@ -559,7 +602,7 @@ export function LandingView({
               {t(lang, '同听细雨与轻碰', 'Rain & soft ripples')}
             </dt>
             <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-              {t(lang, '六条高辨识度环境音（含泉水叮咚与治愈颂钵），支持锁屏播放与叠音。', 'Six rich soundscapes (including spring brook & singing bowl) with lock-screen play.')}
+              {t(lang, '七条高辨识度环境音（含圣诞铃儿响叮当、泉水叮咚与治愈颂钵），支持手机锁屏持续播放。', 'Seven distinct soundscapes (Jingle Bells, spring brook, singing bowl & more) with lock-screen play.')}
             </dd>
           </div>
           <div>
@@ -567,7 +610,7 @@ export function LandingView({
               {t(lang, '双人盲答翻牌', 'Blind prompt flips')}
             </dt>
             <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-              {t(lang, '100+ 道双语题（含免打字默契二选一）与自由出题，翻牌即可存拍立得。', '100+ curated & zero-typing quick-pick prompts, saved as Polaroids.')}
+              {t(lang, '115+ 道双语题（含圣诞限定与免打字二选一）与自由出题，翻牌即可存拍立得。', '115+ curated, holiday & zero-typing quick-pick prompts, saved as Polaroids.')}
             </dd>
           </div>
           <div>
@@ -622,6 +665,24 @@ export function LandingView({
       {showShareSite && (
         <Suspense fallback={null}>
           <ShareSiteModal lang={lang} onClose={() => setShowShareSite(false)} />
+        </Suspense>
+      )}
+
+      {showVault && (
+        <Suspense fallback={null}>
+          <NookVaultModal
+            lang={lang}
+            onSynced={() => {
+              const latest = loadRecentRooms();
+              setRecentRooms(latest);
+              setVaultCode(loadVaultCode());
+              if (latest.length > 0) void refreshRoomStatuses(latest);
+            }}
+            onClose={() => {
+              setVaultCode(loadVaultCode());
+              setShowVault(false);
+            }}
+          />
         </Suspense>
       )}
     </div>
