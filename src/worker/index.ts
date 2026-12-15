@@ -1,4 +1,14 @@
-import type { CreateRoomRequest, CreateRoomResponse, RoomMetaResponse } from '../shared/protocol';
+import type {
+  AvatarId,
+  CreateRoomRequest,
+  CreateRoomResponse,
+  HallwayIntent,
+  HallwayWindow,
+  PromptPackId,
+  RoomMetaResponse,
+  SoundTrackId,
+} from '../shared/protocol';
+import { checkHallwayTextSafety } from '../shared/safety';
 import { NookRoom } from './NookRoom';
 
 export { NookRoom };
@@ -10,6 +20,7 @@ export interface Env {
 }
 
 const FEEDBACK_DO_NAME = '__feedback_inbox__';
+const HALLWAY_DO_NAME = '__hallway_registry__';
 
 function isLinkPreviewCrawler(ua: string): boolean {
   return /MicroMessenger|QQ\/|Weibo|Twitterbot|facebookexternalhit|Facebot|Slackbot|TelegramBot|Discordbot|WhatsApp|LinkedInBot|Applebot|Lark|Feishu|DingTalk|Googlebot|bingbot|YisouSpider|Sogou|Baiduspider|curl|bot|crawler|spider|preview/i.test(
@@ -89,6 +100,98 @@ export default {
     // Health check
     if (url.pathname === '/api/health') {
       return Response.json({ ok: true, service: 'twonook' });
+    }
+
+    // Lit Windows Hallway: list open 1-person windows waiting for async stranger serendipity
+    if (url.pathname === '/api/hallway' && request.method === 'GET') {
+      const stub = env.NOOK_ROOMS.get(env.NOOK_ROOMS.idFromName(HALLWAY_DO_NAME));
+      const res = await stub.fetch('https://nook.internal/internal/hallway');
+      return new Response(res.body, {
+        status: res.status,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      });
+    }
+
+    // Lit Windows Hallway: create a room & light it up in the public hallway
+    if (url.pathname === '/api/hallway' && request.method === 'POST') {
+      let body: {
+        nickname?: string;
+        avatar?: AvatarId;
+        intent?: HallwayIntent;
+        teaser?: string;
+        promptPackId?: PromptPackId;
+        promptId?: string;
+        promptQuestion?: string;
+        promptAnswer?: string;
+        soundTrack?: SoundTrackId;
+      };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        return Response.json({ ok: false, error: 'Invalid JSON body' }, { status: 400 });
+      }
+
+      const nickname = (body.nickname ?? '').trim().slice(0, 24);
+      const teaser = (body.teaser ?? '').trim().slice(0, 80);
+      const promptAnswer = (body.promptAnswer ?? '').trim().slice(0, 400);
+      if (!nickname || teaser.length < 2) {
+        return Response.json({ ok: false, error: '请填写昵称和一句开场白' }, { status: 400 });
+      }
+
+      for (const field of [nickname, teaser, promptAnswer]) {
+        const check = checkHallwayTextSafety(field);
+        if (!check.ok) {
+          return Response.json({ ok: false, error: check.reasonZh, code: 'UNSAFE_TEXT' }, { status: 400 });
+        }
+      }
+
+      const roomId = generateRoomId(8);
+      const memberId = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+      const intent: HallwayIntent = body.intent ?? 'quiet';
+      const vibe = intent === 'rain' ? 'study' : 'justus';
+
+      const roomStub = env.NOOK_ROOMS.get(env.NOOK_ROOMS.idFromName(roomId));
+      const initRes = await roomStub.fetch('https://nook.internal/internal/init', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roomId,
+          memberId,
+          nickname,
+          avatar: body.avatar ?? 'cat',
+          vibe,
+          isPublicHallway: true,
+          initialSoundTrack: intent === 'rain' ? body.soundTrack ?? 'rain' : undefined,
+          initialPrompt:
+            intent === 'prompt' && body.promptId && promptAnswer
+              ? { packId: body.promptPackId ?? 'icebreaker', promptId: body.promptId, answer: promptAnswer }
+              : undefined,
+          initialWhisper: intent !== 'prompt' ? teaser : undefined,
+        }),
+      });
+
+      if (!initRes.ok) {
+        return Response.json({ ok: false, error: 'Failed to open window' }, { status: 500 });
+      }
+
+      const hallStub = env.NOOK_ROOMS.get(env.NOOK_ROOMS.idFromName(HALLWAY_DO_NAME));
+      const hallPayload: Partial<HallwayWindow> = {
+        roomId,
+        hostName: nickname,
+        hostAvatar: body.avatar ?? 'cat',
+        intent,
+        teaser,
+        promptQuestion: intent === 'prompt' ? body.promptQuestion : undefined,
+        soundTrack: intent === 'rain' ? body.soundTrack ?? 'rain' : undefined,
+      };
+      await hallStub.fetch('https://nook.internal/internal/hallway', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(hallPayload),
+      });
+
+      const response: CreateRoomResponse = { roomId, memberId };
+      return Response.json(response, { status: 201 });
     }
 
     // Submit user feedback (public, zero external dependencies)

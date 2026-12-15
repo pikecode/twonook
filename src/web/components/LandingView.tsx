@@ -21,6 +21,7 @@ import {
 } from '@web/lib/storage';
 import { ArrowRight, Globe, KeyRound, MessageSquareHeart, Moon, Pencil, Sun, X } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
+import { HallwaySection } from './HallwaySection';
 import { LandingWindowsillHero } from './LandingWindowsillHero';
 
 const FeedbackModal = lazy(() =>
@@ -598,6 +599,9 @@ export function LandingView({
             )}
           </section>
         </div>
+
+        {/* Lit Windows Hallway (Async Stranger Serendipity — zero cold-start waiting!) */}
+        <HallwaySection lang={lang} onEnterRoom={onEnterRoom} />
 
         {/* Mobile Editorial Summary Lines (Clean Typography, Zero Boxed SaaS Cards) */}
         <dl

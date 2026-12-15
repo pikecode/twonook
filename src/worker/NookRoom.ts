@@ -7,6 +7,8 @@ import type {
   FeedbackCategory,
   FeedbackItem,
   FocusState,
+  HallwayIntent,
+  HallwayWindow,
   MoodId,
   NudgeEvent,
   PromptHistoryItem,
@@ -30,6 +32,7 @@ interface RoomMetaStored {
   lastActivityAt?: number;
   passcodeHash: string | null;
   locked: boolean;
+  isPublicHallway?: boolean;
   warmthPoints: number;
   lastNudgePointAt: number;
   lastSoundPointAt: number;
@@ -46,7 +49,10 @@ const VALID_MOODS = new Set<MoodId>(['busy', 'slacking', 'rain', 'sleepy', 'none
 const VALID_TRACKS = new Set(['rain', 'fireplace', 'wind', 'pink']);
 const VALID_PACKS = new Set<PromptPackId>(['couple', 'besties', 'icebreaker', 'latenight', 'custom']);
 const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
+const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
+const HALLWAY_DO_NAME = '__hallway_registry__';
 const VALID_REACTIONS = new Set(['heart', 'leaf', 'sparkle', 'laugh']);
+const VALID_INTENTS = new Set<HallwayIntent>(['prompt', 'rain', 'doodle', 'quiet']);
 
 function clampText(value: unknown, maxLen: number): string {
   if (typeof value !== 'string') return '';
@@ -61,13 +67,13 @@ async function hashPasscode(code: string): Promise<string> {
     .join('');
 }
 
-export class NookRoom extends DurableObject {
+export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespace<NookRoom> }> {
   private sql: SqlStorage;
   private activeStrokes = new Map<string, DoodleStroke>();
   private httpHeartbeats = new Map<string, number>();
   private stateSeq = Math.floor(Date.now() % 1_000_000_000);
 
-  constructor(ctx: DurableObjectState, env: Record<string, unknown>) {
+  constructor(ctx: DurableObjectState, env: { NOOK_ROOMS?: DurableObjectNamespace<NookRoom> }) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
 
@@ -110,8 +116,26 @@ export class NookRoom extends DurableObject {
           data TEXT NOT NULL,
           created_at INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS hallway_windows (
+          room_id TEXT PRIMARY KEY,
+          data TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
       `);
     });
+  }
+
+  private unlistFromHallway(roomId: string): void {
+    const ns = this.env?.NOOK_ROOMS;
+    if (!ns) return;
+    const stub = ns.get(ns.idFromName(HALLWAY_DO_NAME));
+    this.ctx.waitUntil(
+      stub
+        .fetch(`https://nook.internal/internal/hallway?roomId=${encodeURIComponent(roomId)}`, {
+          method: 'DELETE',
+        })
+        .catch(() => {})
+    );
   }
 
   private getKV<T>(key: string): T | null {
@@ -336,6 +360,7 @@ export class NookRoom extends DurableObject {
       serverNow: Date.now(),
       hasPasscode: Boolean(meta.passcodeHash),
       locked: meta.locked,
+      isPublicHallway: Boolean(meta.isPublicHallway),
       warmthPoints: meta.warmthPoints,
       members,
       soundscape: this.getSoundscape(),
@@ -502,6 +527,72 @@ export class NookRoom extends DurableObject {
       return Response.json({ ok: true });
     }
 
+    // Internal hallway registry endpoints (only invoked on singleton '__hallway_registry__' DO)
+    if (url.pathname === '/internal/hallway' && request.method === 'POST') {
+      let body: Partial<HallwayWindow>;
+      try {
+        body = (await request.json()) as Partial<HallwayWindow>;
+      } catch {
+        return Response.json({ ok: false, error: 'Invalid JSON' }, { status: 400 });
+      }
+      const roomId = clampText(body.roomId, 16).toLowerCase();
+      const hostName = clampText(body.hostName, 24);
+      const teaser = clampText(body.teaser, 80);
+      if (!roomId || !hostName || !teaser) {
+        return Response.json({ ok: false, error: 'Missing required hallway fields' }, { status: 400 });
+      }
+      const now = Date.now();
+      const win: HallwayWindow = {
+        roomId,
+        hostName,
+        hostAvatar: VALID_AVATARS.has(body.hostAvatar as AvatarId) ? (body.hostAvatar as AvatarId) : 'cat',
+        intent: VALID_INTENTS.has(body.intent as HallwayIntent) ? (body.intent as HallwayIntent) : 'quiet',
+        teaser,
+        promptQuestion: clampText(body.promptQuestion, 140) || undefined,
+        soundTrack: VALID_TRACKS.has(body.soundTrack ?? '') ? body.soundTrack : undefined,
+        createdAt: now,
+      };
+      this.sql.exec(
+        'INSERT OR REPLACE INTO hallway_windows (room_id, data, created_at) VALUES (?, ?, ?)',
+        win.roomId,
+        JSON.stringify(win),
+        now
+      );
+      this.sql.exec('DELETE FROM hallway_windows WHERE created_at < ?', now - TWENTY_FOUR_HOURS_MS);
+      this.sql.exec(
+        'DELETE FROM hallway_windows WHERE room_id NOT IN (SELECT room_id FROM hallway_windows ORDER BY created_at DESC LIMIT 24)'
+      );
+      return Response.json({ ok: true, window: win }, { status: 201 });
+    }
+
+    if (url.pathname === '/internal/hallway' && request.method === 'GET') {
+      const now = Date.now();
+      this.sql.exec('DELETE FROM hallway_windows WHERE created_at < ?', now - TWENTY_FOUR_HOURS_MS);
+      const rows = [
+        ...this.sql.exec<{ data: string }>(
+          'SELECT data FROM hallway_windows ORDER BY created_at DESC LIMIT 20'
+        ),
+      ];
+      const windows = rows
+        .map((r) => {
+          try {
+            return JSON.parse(r.data) as HallwayWindow;
+          } catch {
+            return null;
+          }
+        })
+        .filter((x): x is HallwayWindow => x !== null);
+      return Response.json({ ok: true, windows });
+    }
+
+    if (url.pathname === '/internal/hallway' && request.method === 'DELETE') {
+      const roomId = clampText(url.searchParams.get('roomId'), 16).toLowerCase();
+      if (roomId) {
+        this.sql.exec('DELETE FROM hallway_windows WHERE room_id = ?', roomId);
+      }
+      return Response.json({ ok: true });
+    }
+
     // Internal init endpoint called by Worker when creating a room
     if (url.pathname === '/internal/init' && request.method === 'POST') {
       const body = (await request.json()) as {
@@ -511,6 +602,10 @@ export class NookRoom extends DurableObject {
         avatar: AvatarId;
         vibe: RelationshipVibe;
         passcode?: string;
+        isPublicHallway?: boolean;
+        initialSoundTrack?: 'rain' | 'fireplace' | 'wind' | 'pink';
+        initialPrompt?: { packId: PromptPackId; promptId: string; answer: string };
+        initialWhisper?: string;
       };
 
       const existing = this.getMeta();
@@ -530,6 +625,7 @@ export class NookRoom extends DurableObject {
         lastActivityAt: now,
         passcodeHash,
         locked: false,
+        isPublicHallway: Boolean(body.isPublicHallway),
         warmthPoints: 0,
         lastNudgePointAt: 0,
         lastSoundPointAt: 0,
@@ -549,6 +645,55 @@ export class NookRoom extends DurableObject {
         now,
         now
       );
+
+      if (body.initialSoundTrack && VALID_TRACKS.has(body.initialSoundTrack)) {
+        this.setKV('soundscape', {
+          active: true,
+          track: body.initialSoundTrack,
+          startedBy: body.memberId,
+          startedAt: now,
+        } satisfies SoundscapeState);
+      }
+
+      if (body.initialPrompt?.promptId && clampText(body.initialPrompt.answer, 400)) {
+        const packId = VALID_PACKS.has(body.initialPrompt.packId)
+          ? body.initialPrompt.packId
+          : 'icebreaker';
+        const round: PromptRoundState = {
+          roundId: crypto.randomUUID().slice(0, 10),
+          packId,
+          promptId: clampText(body.initialPrompt.promptId, 32),
+          startedBy: body.memberId,
+          createdAt: now,
+          submittedIds: [body.memberId],
+          typingIds: [],
+          answers: { [body.memberId]: clampText(body.initialPrompt.answer, 400) },
+          revealed: false,
+          revealedAt: null,
+          reactions: {},
+        };
+        this.setKV('prompt_round', round);
+      }
+
+      if (body.initialWhisper) {
+        const cleanW = clampText(body.initialWhisper, 160);
+        if (cleanW) {
+          const w: WhisperNote = {
+            id: crypto.randomUUID().slice(0, 10),
+            authorId: body.memberId,
+            authorName: nickname,
+            authorAvatar: avatar,
+            text: cleanW,
+            createdAt: now,
+          };
+          this.sql.exec(
+            'INSERT INTO whisper_notes (id, data, created_at) VALUES (?, ?, ?)',
+            w.id,
+            JSON.stringify(w),
+            now
+          );
+        }
+      }
 
       return Response.json({ ok: true, roomId: meta.roomId, memberId: body.memberId });
     }
@@ -1260,6 +1405,14 @@ export class NookRoom extends DurableObject {
       case 'update_room_settings': {
         if (typeof msg.locked === 'boolean') {
           meta.locked = msg.locked;
+          if (msg.locked && meta.isPublicHallway) {
+            meta.isPublicHallway = false;
+            this.unlistFromHallway(meta.roomId);
+          }
+        }
+        if (msg.unlistHallway && meta.isPublicHallway) {
+          meta.isPublicHallway = false;
+          this.unlistFromHallway(meta.roomId);
         }
         if (msg.vibe && VALID_VIBES.has(msg.vibe)) {
           meta.vibe = msg.vibe;
@@ -1357,6 +1510,12 @@ export class NookRoom extends DurableObject {
         now,
         now
       );
+      // As soon as the 2nd person steps in, atomically unlist from the public Hallway!
+      if (meta.isPublicHallway) {
+        meta.isPublicHallway = false;
+        this.setKV('meta', meta);
+        this.unlistFromHallway(meta.roomId);
+      }
     }
 
     this.stateSeq++;

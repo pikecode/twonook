@@ -32,6 +32,7 @@ import {
   Check,
   CloudRain,
   Home,
+  Lamp,
   MessageSquareHeart,
   Moon,
   Palette,
@@ -942,6 +943,40 @@ export function RoomView({
           onToggleMute={handleToggleMute}
           onExpandSill={() => handleSwitchTab('presence')}
         />
+
+        {/* Public Hallway Waiting Banner (host can unlist anytime; auto-unlists as soon as +1 steps in) */}
+        {snapshot.isPublicHallway && snapshot.members.length < 2 && (
+          <div
+            className="rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs"
+            style={{
+              backgroundColor: 'var(--amber-soft)',
+              border: '1px solid var(--border-warm)',
+            }}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Lamp className="w-4 h-4 shrink-0" style={{ color: 'var(--amber)' }} />
+              <span className="leading-snug" style={{ color: 'var(--ink)' }}>
+                {t(
+                  lang,
+                  '这扇窗正亮灯挂在「偶遇走廊」等有缘人（第 2 人进来后自动转为私密）',
+                  'Lit in the public Hallway — automatically turns private once someone steps in'
+                )}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => send({ type: 'update_room_settings', unlistHallway: true })}
+              className="min-h-[34px] px-3 rounded-full text-xs font-semibold shrink-0 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg-card)',
+                color: 'var(--ink-soft)',
+                border: '1px solid var(--border-warm)',
+              }}
+            >
+              {t(lang, '撤下', 'Unlist')}
+            </button>
+          </div>
+        )}
 
         {/* Global Autoplay Unlock Banner (Visible on ALL tabs!) */}
         {snapshot.soundscape.active && needsAudioTap && !localMuted && (
