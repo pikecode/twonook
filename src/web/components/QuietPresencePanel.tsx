@@ -451,9 +451,11 @@ export function QuietPresencePanel({
                   <div className="flex items-center justify-between gap-1">
                     <span className="text-sm font-semibold truncate">{t(lang, track.zh, track.en)}</span>
                     {isCurrent && (
-                      <span className="text-[11px] font-semibold shrink-0" style={{ color: 'var(--sage)' }}>
-                        {t(lang, '播放中', 'ON')}
-                      </span>
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0 animate-pulse"
+                        style={{ backgroundColor: 'var(--sage)' }}
+                        aria-label={t(lang, '播放中', 'Playing')}
+                      />
                     )}
                   </div>
                   <p className="text-xs mt-0.5 line-clamp-1" style={{ color: 'var(--ink-soft)' }}>

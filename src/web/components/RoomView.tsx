@@ -155,13 +155,17 @@ export function RoomView({
     const unlock = () => {
       audioEngine.unlock();
     };
-    window.addEventListener('pointerdown', unlock, { passive: true, once: true });
-    window.addEventListener('touchstart', unlock, { passive: true, once: true });
-    window.addEventListener('keydown', unlock, { passive: true, once: true });
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('touchstart', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+    const unsubAudio = audioEngine.onStateChange((running) => {
+      if (running) setNeedsAudioTap(false);
+    });
     return () => {
       window.removeEventListener('pointerdown', unlock);
       window.removeEventListener('touchstart', unlock);
       window.removeEventListener('keydown', unlock);
+      unsubAudio();
     };
   }, []);
 
@@ -556,7 +560,7 @@ export function RoomView({
       setLocalMuted(false);
       audioEngine.setMuted(false);
       audioEngine.setVolume(localVolume);
-      void audioEngine.playTrack(track).then((running) => setNeedsAudioTap(!running));
+      void audioEngine.playTrack(track, true).then((running) => setNeedsAudioTap(!running));
     } else {
       audioEngine.stop();
     }
@@ -565,10 +569,12 @@ export function RoomView({
 
   const handleUnlockAudio = () => {
     if (!snapshot?.soundscape.active) return;
+    triggerHaptic(12);
+    audioEngine.unlock();
     setLocalMuted(false);
     audioEngine.setMuted(false);
     audioEngine.setVolume(localVolume);
-    void audioEngine.playTrack(snapshot.soundscape.track).then((running) => {
+    void audioEngine.playTrack(snapshot.soundscape.track, true).then((running) => {
       setNeedsAudioTap(!running);
     });
   };
