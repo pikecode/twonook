@@ -60,6 +60,9 @@ const FeedbackModal = lazy(() =>
 const InviteShareModal = lazy(() =>
   import('./InviteShareModal').then((m) => ({ default: m.InviteShareModal }))
 );
+const ShareSiteModal = lazy(() =>
+  import('./ShareSiteModal').then((m) => ({ default: m.ShareSiteModal }))
+);
 const PolaroidPreviewModal = lazy(() =>
   import('./PolaroidPreviewModal').then((m) => ({ default: m.PolaroidPreviewModal }))
 );
@@ -126,6 +129,7 @@ export function RoomView({
   const [showKeepsakes, setShowKeepsakes] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showInviteModal, setShowInviteModal] = useState(false);
+  const [showShareSite, setShowShareSite] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
   const [autoOpenReclaim, setAutoOpenReclaim] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'me' | 'nook'>('me');
@@ -1016,19 +1020,35 @@ export function RoomView({
                 <span>{copiedInvite ? t(lang, '已复制', 'Copied') : t(lang, '邀请 TA', 'Invite')}</span>
               </button>
             ) : (
-              <button
-                type="button"
-                onClick={onToggleTheme}
-                aria-label={t(lang, '切换昼夜氛围', 'Toggle day and night theme')}
-                className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors"
-                style={{
-                  backgroundColor: 'var(--bg-card)',
-                  color: 'var(--ink-soft)',
-                  border: '1px solid var(--border-warm)',
-                }}
-              >
-                {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={handleOpenInvite}
+                  aria-label={t(lang, '分享角落或安利 TwoNook', 'Share nook or TwoNook')}
+                  className="inline-flex items-center gap-1 min-h-[40px] px-3 rounded-full text-xs font-semibold cursor-pointer transition-transform active:scale-95"
+                  style={{
+                    backgroundColor: 'var(--terracotta-soft)',
+                    color: 'var(--terracotta)',
+                    border: '1px solid var(--border-warm)',
+                  }}
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span className="hidden xs:inline sm:inline">{t(lang, '分享', 'Share')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleTheme}
+                  aria-label={t(lang, '切换昼夜氛围', 'Toggle day and night theme')}
+                  className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors"
+                  style={{
+                    backgroundColor: 'var(--bg-card)',
+                    color: 'var(--ink-soft)',
+                    border: '1px solid var(--border-warm)',
+                  }}
+                >
+                  {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                </button>
+              </>
             )}
 
             <button
@@ -1441,8 +1461,16 @@ export function RoomView({
             snapshot={snapshot}
             selfId={selfId}
             onCopied={handleMarkCopied}
+            onShareSite={() => {
+              setShowInviteModal(false);
+              setShowShareSite(true);
+            }}
             onClose={() => setShowInviteModal(false)}
           />
+        )}
+
+        {showShareSite && (
+          <ShareSiteModal lang={lang} onClose={() => setShowShareSite(false)} />
         )}
 
         {showFeedback && (

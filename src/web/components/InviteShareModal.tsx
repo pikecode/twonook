@@ -17,6 +17,7 @@ interface InviteShareModalProps {
   snapshot: RoomSnapshot;
   selfId: string;
   onCopied?: () => void;
+  onShareSite?: () => void;
   onClose: () => void;
 }
 
@@ -29,9 +30,12 @@ export function InviteShareModal({
   snapshot,
   selfId,
   onCopied,
+  onShareSite,
   onClose,
 }: InviteShareModalProps) {
   const self = snapshot.members.find((m) => m.id === selfId);
+  const partner = snapshot.members.find((m) => m.id !== selfId);
+  const isFullRoom = snapshot.members.length >= 2;
   const nickname = self?.nickname ?? (lang === 'zh' ? '我' : 'Someone');
   const avatar = self?.avatar ?? 'cat';
   const roomUrl = `${window.location.origin}/r/${snapshot.roomId}`;
@@ -203,14 +207,43 @@ export function InviteShareModal({
   return (
     <ModalDialog
       lang={lang}
-      title={t(lang, '邀请 TA 推门进来', 'Invite your +1')}
-      subtitle={t(
-        lang,
-        '免下载免注册，发一条自然的话或一张二维码邀请函，3 秒就能同屏',
-        'No download or signup — send a natural note or a scannable invite card'
-      )}
+      title={
+        isFullRoom
+          ? t(lang, `喊 ${partner?.nickname ?? 'TA'} 回来 / 分享`, `Nudge ${partner?.nickname ?? '+1'} / Share`)
+          : t(lang, '邀请 TA 推门进来', 'Invite your +1')
+      }
+      subtitle={
+        isFullRoom
+          ? t(
+              lang,
+              '给 TA 发一句带悬念的话喊回窗台，或顺手把 TwoNook 安利给别的朋友',
+              'Send a quick nudge back to this nook, or recommend TwoNook to other friends'
+            )
+          : t(
+              lang,
+              '免下载免注册，发一条自然的话或一张二维码邀请函，3 秒就能同屏',
+              'No download or signup — send a natural note or a scannable invite card'
+            )
+      }
       onClose={onClose}
     >
+      {onShareSite && (
+        <button
+          type="button"
+          onClick={onShareSite}
+          className="w-full min-h-[42px] px-3.5 rounded-2xl text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer transition-transform active:scale-[0.99]"
+          style={{
+            backgroundColor: 'var(--sage-soft)',
+            color: 'var(--sage)',
+            border: '1px solid var(--sage)',
+          }}
+        >
+          <span>{t(lang, '想把 TwoNook 安利给别的朋友 / 发朋友圈？', 'Want to share TwoNook with other friends?')}</span>
+          <span className="shrink-0 underline underline-offset-2">
+            {t(lang, '生成安利文案/海报 →', 'Share site →')}
+          </span>
+        </button>
+      )}
       {/* 2-Tab Segmented Switcher */}
       <div
         role="tablist"

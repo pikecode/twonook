@@ -19,13 +19,16 @@ import {
   saveRoomProfile,
   type RecentRoom,
 } from '@web/lib/storage';
-import { ArrowRight, Globe, KeyRound, MessageSquareHeart, Moon, Pencil, Sun, X } from 'lucide-react';
+import { ArrowRight, Globe, KeyRound, MessageSquareHeart, Moon, Pencil, Share2, Sun, X } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
 import { HallwaySection } from './HallwaySection';
 import { LandingWindowsillHero } from './LandingWindowsillHero';
 
 const FeedbackModal = lazy(() =>
   import('./FeedbackModal').then((m) => ({ default: m.FeedbackModal }))
+);
+const ShareSiteModal = lazy(() =>
+  import('./ShareSiteModal').then((m) => ({ default: m.ShareSiteModal }))
 );
 
 interface LandingViewProps {
@@ -59,6 +62,7 @@ export function LandingView({
   const [joinCode, setJoinCode] = useState('');
   const [joinError, setJoinError] = useState<string | null>(null);
   const [showFeedback, setShowFeedback] = useState(false);
+  const [showShareSite, setShowShareSite] = useState(false);
 
   const nicknameId = useId();
   const joinId = useId();
@@ -182,6 +186,19 @@ export function LandingView({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
+            onClick={() => setShowShareSite(true)}
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-full text-xs font-semibold cursor-pointer transition-transform active:scale-95"
+            style={{
+              backgroundColor: 'var(--terracotta-soft)',
+              border: '1px solid var(--terracotta)',
+              color: 'var(--terracotta)',
+            }}
+          >
+            <Share2 className="w-3.5 h-3.5" />
+            <span>{t(lang, '分享', 'Share')}</span>
+          </button>
+          <button
+            type="button"
             onClick={onToggleLang}
             className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-full text-xs font-medium cursor-pointer transition-colors"
             style={{
@@ -250,7 +267,7 @@ export function LandingView({
                   {t(lang, '双人盲答翻牌', 'Blind prompt flips')}
                 </dt>
                 <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-                  {t(lang, '48 道双语题加自由出题，同时翻牌并存下拍立得。', '48 curated prompts plus custom questions, saved as Polaroids.')}
+                  {t(lang, '100+ 道双语题（含免打字默契二选一）与自由出题，翻牌即可存拍立得。', '100+ curated & zero-typing quick-pick prompts, saved as Polaroids.')}
                 </dd>
               </div>
               <div>
@@ -621,7 +638,7 @@ export function LandingView({
               {t(lang, '双人盲答翻牌', 'Blind prompt flips')}
             </dt>
             <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-              {t(lang, '48 道双语题加自由出题，同时翻牌并存下拍立得。', '48 curated prompts plus custom questions, saved as Polaroids.')}
+              {t(lang, '100+ 道双语题（含免打字默契二选一）与自由出题，翻牌即可存拍立得。', '100+ curated & zero-typing quick-pick prompts, saved as Polaroids.')}
             </dd>
           </div>
           <div>
@@ -637,24 +654,45 @@ export function LandingView({
 
       <footer className="py-5 px-4 text-center text-xs flex flex-col sm:flex-row items-center justify-center gap-2.5" style={{ color: 'var(--ink-faint)' }}>
         <span>TwoNook · {t(lang, '无焦虑打卡 · 温柔陪伴', 'No streaks, no guilt — just quiet company')}</span>
-        <button
-          type="button"
-          onClick={() => setShowFeedback(true)}
-          className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 rounded-full text-xs font-semibold cursor-pointer transition-transform active:scale-95"
-          style={{
-            backgroundColor: 'var(--bg-card)',
-            color: 'var(--sage)',
-            border: '1px solid var(--border-warm)',
-          }}
-        >
-          <MessageSquareHeart className="w-3.5 h-3.5" style={{ color: 'var(--terracotta)' }} />
-          {t(lang, '给 TwoNook 提点建议', 'Send feedback')}
-        </button>
+        <div className="flex items-center gap-2 flex-wrap justify-center">
+          <button
+            type="button"
+            onClick={() => setShowShareSite(true)}
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 rounded-full text-xs font-semibold cursor-pointer transition-transform active:scale-95"
+            style={{
+              backgroundColor: 'var(--terracotta-soft)',
+              color: 'var(--terracotta)',
+              border: '1px solid var(--border-warm)',
+            }}
+          >
+            <Share2 className="w-3.5 h-3.5" />
+            {t(lang, '安利给朋友', 'Share TwoNook')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowFeedback(true)}
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 rounded-full text-xs font-semibold cursor-pointer transition-transform active:scale-95"
+            style={{
+              backgroundColor: 'var(--bg-card)',
+              color: 'var(--sage)',
+              border: '1px solid var(--border-warm)',
+            }}
+          >
+            <MessageSquareHeart className="w-3.5 h-3.5" style={{ color: 'var(--terracotta)' }} />
+            {t(lang, '给 TwoNook 提点建议', 'Send feedback')}
+          </button>
+        </div>
       </footer>
 
       {showFeedback && (
         <Suspense fallback={null}>
           <FeedbackModal lang={lang} page="home" onClose={() => setShowFeedback(false)} />
+        </Suspense>
+      )}
+
+      {showShareSite && (
+        <Suspense fallback={null}>
+          <ShareSiteModal lang={lang} onClose={() => setShowShareSite(false)} />
         </Suspense>
       )}
     </div>
