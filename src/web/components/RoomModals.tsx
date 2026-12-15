@@ -8,6 +8,7 @@ import {
   Globe,
   Link2,
   Lock,
+  MessageSquareHeart,
   Moon,
   ShieldCheck,
   Smartphone,
@@ -17,6 +18,7 @@ import {
   Unlock,
 } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
+import { FeedbackModal } from './FeedbackModal';
 import { ModalDialog } from './ModalDialog';
 
 interface KeepsakesModalProps {
@@ -133,6 +135,7 @@ export function SettingsModal({
   const [reclaimManualCopy, setReclaimManualCopy] = useState(false);
   const [savedProfile, setSavedProfile] = useState(false);
   const [confirmForget, setConfirmForget] = useState(false);
+  const [showFeedback, setShowFeedback] = useState(false);
 
   const labelId = useId();
   const nickId = useId();
@@ -405,8 +408,22 @@ export function SettingsModal({
             )}
           </div>
 
-          {/* Forget Room on This Device */}
-          <div className="pt-2" style={{ borderTop: '1px solid var(--border-warm)' }}>
+          {/* Feedback & Forget Room on This Device */}
+          <div className="pt-2 space-y-1.5" style={{ borderTop: '1px solid var(--border-warm)' }}>
+            <button
+              type="button"
+              onClick={() => setShowFeedback(true)}
+              className="w-full min-h-[44px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg-muted)',
+                color: 'var(--ink)',
+                border: '1px solid var(--border-warm)',
+              }}
+            >
+              <MessageSquareHeart className="w-3.5 h-3.5" style={{ color: 'var(--terracotta)' }} />
+              {t(lang, '给 TwoNook 提点建议 / 反馈问题', 'Send feedback or report an issue')}
+            </button>
+
             {!confirmForget ? (
               <button
                 type="button"
@@ -581,6 +598,10 @@ export function SettingsModal({
             </div>
           </div>
         </div>
+      )}
+
+      {showFeedback && (
+        <FeedbackModal lang={lang} page="room" onClose={() => setShowFeedback(false)} />
       )}
     </ModalDialog>
   );

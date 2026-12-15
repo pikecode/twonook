@@ -21,6 +21,7 @@ import {
 } from '@web/lib/storage';
 import { ArrowRight, Globe, KeyRound, Moon, Pencil, Sun, X } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
+import { FeedbackModal } from './FeedbackModal';
 import { LandingWindowsillHero } from './LandingWindowsillHero';
 
 interface LandingViewProps {
@@ -53,6 +54,7 @@ export function LandingView({
 
   const [joinCode, setJoinCode] = useState('');
   const [joinError, setJoinError] = useState<string | null>(null);
+  const [showFeedback, setShowFeedback] = useState(false);
 
   const nicknameId = useId();
   const joinId = useId();
@@ -626,9 +628,22 @@ export function LandingView({
         </dl>
       </main>
 
-      <footer className="py-5 text-center text-xs" style={{ color: 'var(--ink-faint)' }}>
-        TwoNook · {t(lang, '无焦虑打卡 · 温柔陪伴', 'No streaks, no guilt — just quiet company')}
+      <footer className="py-5 px-4 text-center text-xs flex items-center justify-center gap-2 flex-wrap" style={{ color: 'var(--ink-faint)' }}>
+        <span>TwoNook · {t(lang, '无焦虑打卡 · 温柔陪伴', 'No streaks, no guilt — just quiet company')}</span>
+        <span aria-hidden="true">·</span>
+        <button
+          type="button"
+          onClick={() => setShowFeedback(true)}
+          className="underline underline-offset-4 cursor-pointer min-h-[32px] px-1 transition-colors"
+          style={{ color: 'var(--sage)' }}
+        >
+          {t(lang, '提点小建议', 'Send feedback')}
+        </button>
       </footer>
+
+      {showFeedback && (
+        <FeedbackModal lang={lang} page="home" onClose={() => setShowFeedback(false)} />
+      )}
     </div>
   );
 }

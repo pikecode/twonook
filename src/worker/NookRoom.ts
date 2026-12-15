@@ -4,6 +4,8 @@ import type {
   CatPetEvent,
   ClientMessage,
   DoodleStroke,
+  FeedbackCategory,
+  FeedbackItem,
   FocusState,
   MoodId,
   NudgeEvent,
@@ -98,6 +100,11 @@ export class NookRoom extends DurableObject {
           created_at INTEGER NOT NULL
         );
         CREATE TABLE IF NOT EXISTS whisper_notes (
+          id TEXT PRIMARY KEY,
+          data TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS feedback_items (
           id TEXT PRIMARY KEY,
           data TEXT NOT NULL,
           created_at INTEGER NOT NULL
@@ -406,6 +413,79 @@ export class NookRoom extends DurableObject {
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
+
+    // Internal feedback inbox endpoints (only invoked on singleton '__feedback_inbox__' DO)
+    if (url.pathname === '/internal/feedback' && request.method === 'POST') {
+      let body: {
+        category?: string;
+        content?: string;
+        contact?: string;
+        page?: string;
+        lang?: string;
+        device?: string;
+      };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        return Response.json({ ok: false, error: 'Invalid JSON' }, { status: 400 });
+      }
+      const content = clampText(body.content, 600);
+      if (content.length < 2) {
+        return Response.json({ ok: false, error: 'Feedback is too short' }, { status: 400 });
+      }
+      const validCategories = new Set<FeedbackCategory>(['idea', 'bug', 'love']);
+      const category: FeedbackCategory = validCategories.has(body.category as FeedbackCategory)
+        ? (body.category as FeedbackCategory)
+        : 'idea';
+      const now = Date.now();
+      const item: FeedbackItem = {
+        id: crypto.randomUUID().slice(0, 12),
+        category,
+        content,
+        contact: clampText(body.contact, 80) || undefined,
+        page: clampText(body.page, 40) || undefined,
+        lang: body.lang === 'en' ? 'en' : 'zh',
+        device: clampText(body.device, 60) || undefined,
+        createdAt: now,
+      };
+      this.sql.exec(
+        'INSERT INTO feedback_items (id, data, created_at) VALUES (?, ?, ?)',
+        item.id,
+        JSON.stringify(item),
+        now
+      );
+      this.sql.exec(
+        'DELETE FROM feedback_items WHERE id NOT IN (SELECT id FROM feedback_items ORDER BY created_at DESC LIMIT 500)'
+      );
+      return Response.json({ ok: true, id: item.id }, { status: 201 });
+    }
+
+    if (url.pathname === '/internal/feedback' && request.method === 'GET') {
+      const rows = [
+        ...this.sql.exec<{ data: string }>(
+          'SELECT data FROM feedback_items ORDER BY created_at DESC LIMIT 200'
+        ),
+      ];
+      const items = rows
+        .map((r) => {
+          try {
+            return JSON.parse(r.data) as FeedbackItem;
+          } catch {
+            return null;
+          }
+        })
+        .filter((x): x is FeedbackItem => x !== null);
+      return Response.json({ ok: true, items, total: items.length });
+    }
+
+    if (url.pathname === '/internal/feedback' && request.method === 'DELETE') {
+      const id = clampText(url.searchParams.get('id'), 48);
+      if (!id) {
+        return Response.json({ ok: false, error: 'Missing id' }, { status: 400 });
+      }
+      this.sql.exec('DELETE FROM feedback_items WHERE id = ?', id);
+      return Response.json({ ok: true });
+    }
 
     // Internal init endpoint called by Worker when creating a room
     if (url.pathname === '/internal/init' && request.method === 'POST') {

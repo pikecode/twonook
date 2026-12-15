@@ -1,0 +1,345 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { FeedbackCategory, FeedbackItem } from '@shared/protocol';
+import { ArrowLeft, Check, Copy, KeyRound, LogOut, RefreshCw, Trash2 } from 'lucide-react';
+
+const SESSION_KEY = 'twonook:admin-key';
+
+const CATEGORY_META: Record<
+  FeedbackCategory,
+  { emoji: string; label: string; bg: string; fg: string }
+> = {
+  idea: { emoji: '💡', label: '想要新功能', bg: 'var(--sage-soft)', fg: 'var(--sage)' },
+  bug: { emoji: '🐛', label: '遇到小问题', bg: 'var(--terracotta-soft)', fg: 'var(--terracotta)' },
+  love: { emoji: '🌿', label: '随便聊聊', bg: 'var(--amber-soft)', fg: 'var(--amber)' },
+};
+
+interface AdminFeedbackViewProps {
+  onBackHome: () => void;
+}
+
+export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
+  const [adminKey, setAdminKey] = useState<string>(() => sessionStorage.getItem(SESSION_KEY) ?? '');
+  const [keyInput, setKeyInput] = useState<string>('');
+  const [items, setItems] = useState<FeedbackItem[]>([]);
+  const [filter, setFilter] = useState<'all' | FeedbackCategory>('all');
+  const [loading, setLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [copiedContactId, setCopiedContactId] = useState<string | null>(null);
+
+  const fetchItems = useCallback(async (key: string) => {
+    setLoading(true);
+    setAuthError(null);
+    try {
+      const res = await fetch('/api/feedback', {
+        headers: { Authorization: `Bearer ${key}` },
+      });
+      if (res.status === 401) {
+        sessionStorage.removeItem(SESSION_KEY);
+        setAdminKey('');
+        setAuthError('口令不正确或未配置管理员密钥');
+        return false;
+      }
+      if (!res.ok) {
+        setAuthError('拉取失败，请稍后重试');
+        return false;
+      }
+      const data = (await res.json()) as { items?: FeedbackItem[] };
+      setItems(Array.isArray(data.items) ? data.items : []);
+      sessionStorage.setItem(SESSION_KEY, key);
+      setAdminKey(key);
+      return true;
+    } catch {
+      setAuthError('网络波动，请稍后重试');
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (adminKey) {
+      void fetchItems(adminKey);
+    }
+  }, [adminKey, fetchItems]);
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = keyInput.trim();
+    if (!clean) return;
+    await fetchItems(clean);
+  };
+
+  const handleDelete = async (id: string) => {
+    if (confirmDeleteId !== id) {
+      setConfirmDeleteId(id);
+      window.setTimeout(() => {
+        setConfirmDeleteId((curr) => (curr === id ? null : curr));
+      }, 3200);
+      return;
+    }
+    setConfirmDeleteId(null);
+    try {
+      const res = await fetch(`/api/feedback/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${adminKey}` },
+      });
+      if (res.ok) {
+        setItems((prev) => prev.filter((item) => item.id !== id));
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleCopyContact = async (id: string, contact: string) => {
+    try {
+      await navigator.clipboard.writeText(contact);
+      setCopiedContactId(id);
+      window.setTimeout(() => setCopiedContactId(null), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  const filtered = filter === 'all' ? items : items.filter((i) => i.category === filter);
+
+  return (
+    <div className="min-h-screen px-4 py-6">
+      <div className="max-w-2xl mx-auto space-y-4">
+        <header className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={onBackHome}
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-2 text-xs font-medium cursor-pointer"
+            style={{ color: 'var(--ink-soft)' }}
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            返回 TwoNook
+          </button>
+
+          {adminKey && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void fetchItems(adminKey)}
+                disabled={loading}
+                className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-full text-xs font-medium cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--bg-card)',
+                  border: '1px solid var(--border-warm)',
+                  color: 'var(--ink-soft)',
+                }}
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                刷新
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  sessionStorage.removeItem(SESSION_KEY);
+                  setAdminKey('');
+                  setKeyInput('');
+                  setItems([]);
+                }}
+                className="inline-flex items-center gap-1 min-h-[38px] px-3 rounded-full text-xs font-medium cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--bg-card)',
+                  border: '1px solid var(--border-warm)',
+                  color: 'var(--ink-soft)',
+                }}
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                退出
+              </button>
+            </div>
+          )}
+        </header>
+
+        {!adminKey ? (
+          <form onSubmit={handleLogin} className="nook-card rounded-[24px] p-6 sm:p-8 max-w-md mx-auto space-y-4">
+            <div className="space-y-1">
+              <h1 className="font-serif-editorial text-2xl font-semibold flex items-center gap-2">
+                <KeyRound className="w-5 h-5" style={{ color: 'var(--sage)' }} />
+                TwoNook 意见收件箱
+              </h1>
+              <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                输入管理员口令查看用户提交的建议与问题反馈。
+              </p>
+            </div>
+
+            <input
+              type="password"
+              value={keyInput}
+              onChange={(e) => {
+                setKeyInput(e.target.value);
+                if (authError) setAuthError(null);
+              }}
+              placeholder="输入管理员口令"
+              className="w-full min-h-[48px] px-4 rounded-2xl text-base sm:text-sm"
+              style={{
+                backgroundColor: 'var(--bg-muted)',
+                color: 'var(--ink)',
+                border: '1px solid var(--border-warm)',
+              }}
+            />
+
+            {authError && (
+              <p role="alert" className="text-xs" style={{ color: 'var(--terracotta)' }}>
+                {authError}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading || !keyInput.trim()}
+              className="w-full min-h-[48px] rounded-2xl text-sm font-semibold cursor-pointer disabled:opacity-50"
+              style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+            >
+              {loading ? '正在验证…' : '进入收件箱'}
+            </button>
+          </form>
+        ) : (
+          <>
+            <div className="space-y-1 px-0.5">
+              <h1 className="font-serif-editorial text-2xl font-semibold">
+                用户意见收件箱（{items.length}）
+              </h1>
+              <p className="text-xs" style={{ color: 'var(--ink-soft)' }}>
+                所有来自首页和房间设置的用户反馈，按最新时间排列
+              </p>
+            </div>
+
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {(
+                [
+                  { id: 'all', label: `全部 (${items.length})` },
+                  { id: 'idea', label: `💡 新功能 (${items.filter((i) => i.category === 'idea').length})` },
+                  { id: 'bug', label: `🐛 问题 (${items.filter((i) => i.category === 'bug').length})` },
+                  { id: 'love', label: `🌿 聊聊 (${items.filter((i) => i.category === 'love').length})` },
+                ] as const
+              ).map((tab) => {
+                const active = filter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setFilter(tab.id)}
+                    className="min-h-[36px] px-3 rounded-full text-xs font-semibold cursor-pointer"
+                    style={{
+                      backgroundColor: active ? 'var(--sage-fill)' : 'var(--bg-card)',
+                      color: active ? 'var(--on-sage)' : 'var(--ink-soft)',
+                      border: `1px solid ${active ? 'var(--sage-fill)' : 'var(--border-warm)'}`,
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {filtered.length === 0 ? (
+              <div
+                className="nook-card rounded-[20px] p-8 text-center text-sm"
+                style={{ color: 'var(--ink-soft)' }}
+              >
+                {loading ? '正在拉取反馈…' : '暂时还没有这类反馈，发给朋友体验后这里会收到大家的纸条 🌿'}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filtered.map((item) => {
+                  const meta = CATEGORY_META[item.category] ?? CATEGORY_META.idea;
+                  const confirming = confirmDeleteId === item.id;
+                  return (
+                    <article
+                      key={item.id}
+                      className="nook-card rounded-[20px] p-4 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span
+                            className="text-xs font-semibold px-2.5 py-0.5 rounded-full"
+                            style={{ backgroundColor: meta.bg, color: meta.fg }}
+                          >
+                            {meta.emoji} {meta.label}
+                          </span>
+                          <span className="text-xs" style={{ color: 'var(--ink-faint)' }}>
+                            {new Date(item.createdAt).toLocaleString('zh-CN', {
+                              month: '2-digit',
+                              day: '2-digit',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                          {item.device && (
+                            <span
+                              className="text-[11px] px-2 py-0.5 rounded-full"
+                              style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
+                            >
+                              {item.device}
+                            </span>
+                          )}
+                          {item.page && (
+                            <span className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>
+                              · {item.page === 'room' ? '角落内' : '首页'}
+                            </span>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleDelete(item.id)}
+                          className="min-h-[34px] px-2.5 rounded-xl text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                          style={{
+                            backgroundColor: confirming ? 'var(--terracotta-fill)' : 'var(--bg-muted)',
+                            color: confirming ? 'var(--on-terracotta)' : 'var(--ink-faint)',
+                          }}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          {confirming ? '再点删除' : '归档'}
+                        </button>
+                      </div>
+
+                      <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">
+                        {item.content}
+                      </p>
+
+                      {item.contact && (
+                        <div
+                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs"
+                          style={{ backgroundColor: 'var(--bg-muted)' }}
+                        >
+                          <span className="truncate" style={{ color: 'var(--ink-soft)' }}>
+                            联系方式：<strong style={{ color: 'var(--ink)' }}>{item.contact}</strong>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyContact(item.id, item.contact!)}
+                            className="inline-flex items-center gap-1 font-semibold shrink-0 cursor-pointer"
+                            style={{ color: 'var(--sage)' }}
+                          >
+                            {copiedContactId === item.id ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" />
+                                已复制
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" />
+                                复制
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

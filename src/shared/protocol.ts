@@ -14,6 +14,19 @@ export type PromptPackId = 'couple' | 'besties' | 'icebreaker' | 'latenight' | '
 
 export type ReactionId = 'heart' | 'leaf' | 'sparkle' | 'laugh';
 
+export type FeedbackCategory = 'idea' | 'bug' | 'love';
+
+export interface FeedbackItem {
+  id: string;
+  category: FeedbackCategory;
+  content: string;
+  contact?: string;
+  page?: string;
+  lang?: Lang;
+  device?: string;
+  createdAt: number;
+}
+
 export interface RoomMember {
   id: string;
   nickname: string;
