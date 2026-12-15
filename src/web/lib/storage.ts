@@ -98,7 +98,7 @@ export function loadRecentRooms(): RecentRoom[] {
     const raw = localStorage.getItem(RECENT_ROOMS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as RecentRoom[];
-    return Array.isArray(parsed) ? parsed.slice(0, 12) : [];
+    return Array.isArray(parsed) ? parsed.slice(0, 30) : [];
   } catch {
     return [];
   }
@@ -120,7 +120,7 @@ export function recordRecentRoom(
       vibe: meta?.vibe ?? prev?.vibe,
       lastVisitedAt: Date.now(),
     });
-    localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify(list.slice(0, 12)));
+    localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify(list.slice(0, 30)));
   } catch {
     // ignore
   }

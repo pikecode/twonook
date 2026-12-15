@@ -555,36 +555,9 @@ export function QuietPresencePanel({
           })}
         </div>
 
-        {/* Progressive disclosure: dual-layer mixer + volume control when ambience is active */}
+        {/* Progressive disclosure: volume & mute control when ambience is active */}
         {soundscape.active && (
           <div className="space-y-2.5">
-            <div className="flex items-center gap-1.5 flex-wrap px-0.5">
-              <span className="text-[11px] font-medium shrink-0" style={{ color: 'var(--ink-soft)' }}>
-                {t(lang, '叠一层声音：', 'Layer with:')}
-              </span>
-              {SOUND_TRACKS.filter((tr) => tr.id !== soundscape.track).map((tr) => {
-                const layered = soundscape.secondaryTrack === tr.id;
-                return (
-                  <button
-                    key={tr.id}
-                    type="button"
-                    aria-pressed={layered}
-                    onClick={() =>
-                      onToggleSound(soundscape.track, true, layered ? null : tr.id)
-                    }
-                    className="min-h-[30px] px-2.5 rounded-full text-[11px] font-semibold cursor-pointer transition-all"
-                    style={{
-                      backgroundColor: layered ? 'var(--terracotta-soft)' : 'var(--bg-muted)',
-                      color: layered ? 'var(--terracotta)' : 'var(--ink-soft)',
-                      border: `1px solid ${layered ? 'var(--terracotta)' : 'var(--border-warm)'}`,
-                    }}
-                  >
-                    + {t(lang, tr.zh, tr.en)}
-                  </button>
-                );
-              })}
-            </div>
-
             <div
               className="flex items-center gap-3 px-3 py-2 rounded-2xl"
               style={{ backgroundColor: 'var(--bg-muted)' }}

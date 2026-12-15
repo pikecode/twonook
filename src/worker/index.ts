@@ -97,6 +97,13 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
+    // Canonicalize www.twonook.com -> twonook.com so localStorage recent-rooms never split across origins
+    if (url.hostname === 'www.twonook.com') {
+      const canonical = new URL(request.url);
+      canonical.hostname = 'twonook.com';
+      return Response.redirect(canonical.toString(), 301);
+    }
+
     // Health check
     if (url.pathname === '/api/health') {
       return Response.json({ ok: true, service: 'twonook' });
@@ -306,7 +313,7 @@ export default {
             .map((id) => (typeof id === 'string' ? id.trim().toLowerCase() : ''))
             .filter((id) => isValidRoomId(id))
         )
-      ).slice(0, 12);
+      ).slice(0, 30);
 
       const memberMap = body.memberIds && typeof body.memberIds === 'object' ? body.memberIds : {};
 
