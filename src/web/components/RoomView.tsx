@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { buildInviteMessage, NUDGES, t } from '@shared/i18n';
+import { NUDGES, t } from '@shared/i18n';
 import type {
   AvatarId,
   DoodlePoint,
@@ -46,6 +46,7 @@ import {
 import { BlindPromptPanel } from './BlindPromptPanel';
 import { DoodleWallPanel, type RemoteCursorState } from './DoodleWallPanel';
 import { FeedbackModal } from './FeedbackModal';
+import { InviteShareModal } from './InviteShareModal';
 import { JoinRoomView } from './JoinRoomView';
 import { NookSwitcher } from './NookSwitcher';
 import { NudgeStageOverlay } from './NudgeAnimations';
@@ -111,6 +112,7 @@ export function RoomView({
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [showKeepsakes, setShowKeepsakes] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showInviteModal, setShowInviteModal] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'me' | 'nook'>('me');
   const [showInviteFallback, setShowInviteFallback] = useState(false);
@@ -596,21 +598,13 @@ export function RoomView({
     window.setTimeout(() => setFocusToast(null), 4800);
   }, [send, lang]);
 
-  const handleCopyInvite = async () => {
-    if (!snapshot) return;
-    const self = snapshot.members.find((m) => m.id === selfId);
-    const url = `${window.location.origin}/r/${snapshot.roomId}`;
-    const text = buildInviteMessage(lang, self?.nickname ?? 'Someone', url, snapshot.hasPasscode);
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedInvite(true);
-      triggerHaptic(14);
-      window.setTimeout(() => setCopiedInvite(false), 2200);
-    } catch {
-      setSettingsTab('nook');
-      setShowInviteFallback(true);
-      setShowSettings(true);
-    }
+  const handleOpenInvite = () => {
+    setShowInviteModal(true);
+  };
+
+  const handleMarkCopied = () => {
+    setCopiedInvite(true);
+    window.setTimeout(() => setCopiedInvite(false), 2600);
   };
 
   if (status === 'error' && error?.code === 'ROOM_NOT_FOUND') {
@@ -846,7 +840,7 @@ export function RoomView({
             {snapshot.members.length < 2 ? (
               <button
                 type="button"
-                onClick={handleCopyInvite}
+                onClick={handleOpenInvite}
                 className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-full text-xs font-semibold cursor-pointer transition-transform active:scale-95"
                 style={{
                   backgroundColor: copiedInvite ? 'var(--sage-fill)' : 'var(--terracotta-fill)',
@@ -926,7 +920,7 @@ export function RoomView({
           onPetCat={() => send({ type: 'pet_cat' })}
           onOpenKeepsakes={() => setShowKeepsakes(true)}
           onSelectMood={(mood) => send({ type: 'set_mood', mood })}
-          onInvitePartner={handleCopyInvite}
+          onInvitePartner={handleOpenInvite}
           onToggleMute={handleToggleMute}
           onExpandSill={() => handleSwitchTab('presence')}
         />
@@ -1041,7 +1035,7 @@ export function RoomView({
             members={snapshot.members}
             selfId={selfId}
             copiedInvite={copiedInvite}
-            onInvitePartner={handleCopyInvite}
+            onInvitePartner={handleOpenInvite}
             onDrawPrompt={(packId, promptId, customQuestion) =>
               send({ type: 'draw_prompt', packId, promptId, customQuestion })
             }
@@ -1188,6 +1182,10 @@ export function RoomView({
             setShowSettings(false);
             onBackHome();
           }}
+          onOpenInviteModal={() => {
+            setShowSettings(false);
+            setShowInviteModal(true);
+          }}
           onClose={() => {
             setShowSettings(false);
             setShowInviteFallback(false);
@@ -1200,6 +1198,16 @@ export function RoomView({
           lang={lang}
           polaroid={polaroidPreview}
           onClose={() => setPolaroidPreview(null)}
+        />
+      )}
+
+      {showInviteModal && (
+        <InviteShareModal
+          lang={lang}
+          snapshot={snapshot}
+          selfId={selfId}
+          onCopied={handleMarkCopied}
+          onClose={() => setShowInviteModal(false)}
         />
       )}
 

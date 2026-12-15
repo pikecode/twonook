@@ -288,6 +288,58 @@ export default {
       return stub.fetch(request);
     }
 
+    // Dynamic OG meta tags for /r/:roomId invite links (WeChat, iMessage, QQ, X, Feishu)
+    const roomPageMatch = url.pathname.match(/^\/r\/([a-z0-9]{6,12})\/?$/i);
+    if (roomPageMatch && request.method === 'GET' && env.ASSETS) {
+      const roomId = roomPageMatch[1].toLowerCase();
+      const assetRes = await env.ASSETS.fetch(new Request(new URL('/', url.origin), request));
+      try {
+        const stub = env.NOOK_ROOMS.get(env.NOOK_ROOMS.idFromName(roomId));
+        const metaRes = await stub.fetch(
+          `https://nook.internal/internal/meta?roomId=${encodeURIComponent(roomId)}`
+        );
+        const meta = (await metaRes.json()) as RoomMetaResponse;
+        if (meta.exists && meta.memberNames && meta.memberNames.length > 0) {
+          const host = meta.memberNames[0];
+          const ogTitle = meta.hasPendingPrompt
+            ? `${host} 偷偷锁好了一道盲答题，等你翻牌 · TwoNook`
+            : meta.soundscapeActive
+            ? `${host} 点开了窗外雨声，进来一起听会儿吧 · TwoNook`
+            : `${host} 在安静角落里等你 · TwoNook`;
+          const ogDesc = meta.hasPendingPrompt
+            ? '不用下载，点进来写完你的答案就能同时翻开彼此的心思 →'
+            : '不用下载、不用注册，3 秒推门进来同听细雨、轻碰抱抱、翻两张默契卡。';
+          const ogUrl = `${url.origin}/r/${roomId}`;
+
+          return new HTMLRewriter()
+            .on('title', {
+              element(el) {
+                el.setInnerContent(ogTitle);
+              },
+            })
+            .on('meta[property="og:title"], meta[name="twitter:title"]', {
+              element(el) {
+                el.setAttribute('content', ogTitle);
+              },
+            })
+            .on('meta[property="og:description"], meta[name="twitter:description"], meta[name="description"]', {
+              element(el) {
+                el.setAttribute('content', ogDesc);
+              },
+            })
+            .on('meta[property="og:url"]', {
+              element(el) {
+                el.setAttribute('content', ogUrl);
+              },
+            })
+            .transform(assetRes);
+        }
+      } catch {
+        // Fall through to default SPA HTML cleanly
+      }
+      return assetRes;
+    }
+
     // Fall back to static SPA assets
     if (env.ASSETS) {
       return env.ASSETS.fetch(request);

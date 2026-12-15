@@ -653,3 +653,248 @@ export function generateDoodlePostcard(input: DoodlePostcardInput): ExportedPola
     title: input.lang === 'zh' ? '窗台双人涂鸦明信片' : 'TwoNook Doodle Postcard',
   };
 }
+
+export interface InviteCardInput {
+  lang: Lang;
+  nickname: string;
+  avatar: AvatarId;
+  roomId: string;
+  url: string;
+  message: string;
+  hasPasscode: boolean;
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+function drawInviteWindowHero(ctx: CanvasRenderingContext2D, cx: number, topY: number): void {
+  const w = 520;
+  const h = 270;
+  const x0 = cx - w / 2;
+  const y0 = topY;
+
+  ctx.save();
+  // Soft rounded frame backdrop
+  drawRoundedRect(ctx, x0, y0, w, h, 36);
+  ctx.fillStyle = '#EFE7D9';
+  ctx.fill();
+
+  // Arched window glass
+  const ax = cx;
+  const aw = 300;
+  const ah = 186;
+  const archTop = y0 + 28;
+  const archBot = archTop + ah;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(ax - aw / 2, archBot);
+  ctx.lineTo(ax - aw / 2, archTop + 82);
+  ctx.bezierCurveTo(ax - aw / 2, archTop + 14, ax - 70, archTop, ax, archTop);
+  ctx.bezierCurveTo(ax + 70, archTop, ax + aw / 2, archTop + 14, ax + aw / 2, archTop + 82);
+  ctx.lineTo(ax + aw / 2, archBot);
+  ctx.closePath();
+
+  const skyGrad = ctx.createLinearGradient(0, archTop, 0, archBot);
+  skyGrad.addColorStop(0, '#C5D8D2');
+  skyGrad.addColorStop(0.6, '#DFE8E1');
+  skyGrad.addColorStop(1, '#F3EDE1');
+  ctx.fillStyle = skyGrad;
+  ctx.fill();
+  ctx.clip();
+
+  // Warm sun & distant hills
+  ctx.fillStyle = '#F7DC9F';
+  ctx.beginPath();
+  ctx.arc(ax + 76, archTop + 62, 26, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(130, 158, 146, 0.55)';
+  ctx.beginPath();
+  ctx.moveTo(ax - aw / 2, archBot - 22);
+  ctx.quadraticCurveTo(ax - 40, archBot - 54, ax + 50, archBot - 30);
+  ctx.quadraticCurveTo(ax + 110, archBot - 18, ax + aw / 2, archBot - 34);
+  ctx.lineTo(ax + aw / 2, archBot);
+  ctx.lineTo(ax - aw / 2, archBot);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // Mullions & arch outline
+  ctx.strokeStyle = '#C8BBA9';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(ax, archTop + 4);
+  ctx.lineTo(ax, archBot);
+  ctx.moveTo(ax - aw / 2 + 4, archTop + 104);
+  ctx.lineTo(ax + aw / 2 - 4, archTop + 104);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#8C7E6D';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(ax - aw / 2, archBot);
+  ctx.lineTo(ax - aw / 2, archTop + 82);
+  ctx.bezierCurveTo(ax - aw / 2, archTop + 14, ax - 70, archTop, ax, archTop);
+  ctx.bezierCurveTo(ax + 70, archTop, ax + aw / 2, archTop + 14, ax + aw / 2, archTop + 82);
+  ctx.lineTo(ax + aw / 2, archBot);
+  ctx.stroke();
+
+  // Wooden sill shelf
+  drawRoundedRect(ctx, x0 + 52, archBot - 6, w - 104, 24, 12);
+  ctx.fillStyle = '#BE8B68';
+  ctx.fill();
+
+  // Terracotta pot + green sprout on left
+  ctx.fillStyle = '#C07A58';
+  ctx.beginPath();
+  ctx.moveTo(ax - 106, archBot - 34);
+  ctx.lineTo(ax - 70, archBot - 34);
+  ctx.lineTo(ax - 75, archBot - 6);
+  ctx.lineTo(ax - 101, archBot - 6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#4D6D5E';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(ax - 88, archBot - 35);
+  ctx.lineTo(ax - 88, archBot - 62);
+  ctx.stroke();
+  ctx.fillStyle = '#5B806E';
+  ctx.beginPath();
+  ctx.ellipse(ax - 98, archBot - 52, 11, 6, -0.5, 0, Math.PI * 2);
+  ctx.ellipse(ax - 78, archBot - 56, 11, 6, 0.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Cute napping cat silhouette on right
+  ctx.fillStyle = '#DBA676';
+  ctx.strokeStyle = '#6E4E34';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.ellipse(ax + 54, archBot - 18, 30, 15, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(ax + 78, archBot - 22, 13, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+export async function generateInviteCard(input: InviteCardInput): Promise<ExportedPolaroid | null> {
+  const canvas = document.createElement('canvas');
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  drawPaperBackdrop(ctx);
+  drawInviteWindowHero(ctx, WIDTH / 2, 116);
+
+  // Inviter avatar + label pill
+  const labelY = 456;
+  const inviterTitle =
+    input.lang === 'zh'
+      ? `${input.nickname} 留了一扇安静窗台给你`
+      : `${input.nickname} saved a quiet nook for you`;
+  ctx.font = `600 28px ${SANS_FONT}`;
+  const textW = ctx.measureText(inviterTitle).width;
+  const pillW = Math.min(WIDTH - 190, textW + 104);
+  const pillX = (WIDTH - pillW) / 2;
+  drawRoundedRect(ctx, pillX, labelY - 34, pillW, 68, 34);
+  ctx.fillStyle = '#E6EEE9';
+  ctx.fill();
+
+  drawAvatarBadge(ctx, pillX + 42, labelY, input.avatar, '#3D5B4D');
+  ctx.fillStyle = '#3D5B4D';
+  ctx.textAlign = 'left';
+  ctx.fillText(inviterTitle, pillX + 76, labelY + 10);
+
+  // Warm invitation message in generous editorial serif
+  ctx.fillStyle = '#1F2220';
+  ctx.font = `600 40px ${SERIF_FONT}`;
+  ctx.textAlign = 'center';
+  const msgLines = wrapLines(ctx, `“${input.message.trim()}”`, WIDTH - 230, 3);
+  const msgStartY = 592;
+  msgLines.forEach((line, idx) => {
+    ctx.fillText(line, WIDTH / 2, msgStartY + idx * 62);
+  });
+
+  // Crisp framed QR code box
+  const qrSize = 276;
+  const qrBoxY = 824;
+  const qrBoxW = qrSize + 44;
+  const qrBoxH = qrSize + 44;
+  const qrBoxX = (WIDTH - qrBoxW) / 2;
+
+  drawRoundedRect(ctx, qrBoxX, qrBoxY, qrBoxW, qrBoxH, 28);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(61, 91, 77, 0.24)';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  try {
+    const QRCode = await import('qrcode');
+    const qrDataUrl = await QRCode.toDataURL(input.url, {
+      margin: 1,
+      width: 360,
+      errorCorrectionLevel: 'M',
+      color: {
+        dark: '#2F483C',
+        light: '#FFFFFF',
+      },
+    });
+    const qrImg = await loadImage(qrDataUrl);
+    ctx.drawImage(qrImg, qrBoxX + 22, qrBoxY + 22, qrSize, qrSize);
+  } catch {
+    // Fallback text if QR render ever fails
+    ctx.fillStyle = '#3D5B4D';
+    ctx.font = `600 24px ${SANS_FONT}`;
+    ctx.fillText(input.url, WIDTH / 2, qrBoxY + qrBoxH / 2);
+  }
+
+  // Scan instructions + Room Code
+  const hintY = qrBoxY + qrBoxH + 54;
+  ctx.fillStyle = '#3D5B4D';
+  ctx.font = `600 26px ${SANS_FONT}`;
+  ctx.fillText(
+    input.lang === 'zh'
+      ? '微信长按识别 / 扫码推门进入 · 3 秒免下载'
+      : 'Scan or long-press QR · 3-second browser join',
+    WIDTH / 2,
+    hintY
+  );
+
+  ctx.fillStyle = '#6A655C';
+  ctx.font = `500 22px ${SANS_FONT}`;
+  const subHint = input.hasPasscode
+    ? input.lang === 'zh'
+      ? `房号 #${input.roomId} · 设有 4 位角落口令`
+      : `Room #${input.roomId} · 4-digit passcode protected`
+    : input.lang === 'zh'
+    ? `专属房号 #${input.roomId} · 仅限两人私密空间`
+    : `Private room #${input.roomId} · just for two`;
+  ctx.fillText(subHint, WIDTH / 2, hintY + 42);
+  ctx.textAlign = 'left';
+
+  const dateStr = new Date().toLocaleDateString(
+    input.lang === 'zh' ? 'zh-CN' : 'en-US',
+    { year: 'numeric', month: 'short', day: 'numeric' }
+  );
+  drawFooter(ctx, dateStr, input.lang);
+
+  return {
+    dataUrl: canvas.toDataURL('image/png'),
+    filename: `twonook-invite-${input.roomId}.png`,
+    title: input.lang === 'zh' ? 'TwoNook 手绘邀请函' : 'TwoNook Invite Card',
+  };
+}

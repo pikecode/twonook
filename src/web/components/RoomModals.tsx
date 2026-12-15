@@ -102,6 +102,7 @@ interface SettingsModalProps {
   onUpdateProfile: (nickname: string, avatar: AvatarId) => void;
   onUpdateSettings: (settings: { locked?: boolean; passcode?: string }) => void;
   onForgetRoom: () => void;
+  onOpenInviteModal?: () => void;
   onClose: () => void;
 }
 
@@ -119,6 +120,7 @@ export function SettingsModal({
   onUpdateProfile,
   onUpdateSettings,
   onForgetRoom,
+  onOpenInviteModal,
   onClose,
 }: SettingsModalProps) {
   const self = snapshot.members.find((m) => m.id === selfId);
@@ -487,6 +489,20 @@ export function SettingsModal({
                 ? t(lang, '已复制温暖邀请文案 ✓', 'Warm invite copied ✓')
                 : t(lang, '一键复制微信/短信邀请文案', 'Copy warm invite message')}
             </button>
+            {onOpenInviteModal && (
+              <button
+                type="button"
+                onClick={onOpenInviteModal}
+                className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl text-xs font-semibold cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--bg-card)',
+                  color: 'var(--terracotta)',
+                  border: '1px solid var(--border-warm)',
+                }}
+              >
+                {t(lang, '换语气文案 / 生成二维码邀请函 →', 'Custom tones & QR invite card →')}
+              </button>
+            )}
             {inviteManualCopy && (
               <div className="space-y-1 pt-1">
                 <p className="text-[11px]" style={{ color: 'var(--ink-soft)' }}>

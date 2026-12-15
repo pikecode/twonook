@@ -16,7 +16,9 @@
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.2.5",
     "@fontsource-variable/plus-jakarta-sans": "^5.2.5",
+    "@types/qrcode": "^1.5.6",
     "lucide-react": "^0.511.0",
+    "qrcode": "^1.5.4",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
