@@ -164,9 +164,15 @@ export function WindowsillStage({
   const unlockedStage = getUnlockedStageIndex(warmthPoints);
   const currentMilestone = WINDOWSILL_MILESTONES[unlockedStage];
 
-  const isRaining = soundscape.active && soundscape.track === 'rain';
-  const isFireplace = soundscape.active && soundscape.track === 'fireplace';
-  const isWindy = soundscape.active && soundscape.track === 'wind';
+  const isRaining =
+    soundscape.active &&
+    (soundscape.track === 'rain' || soundscape.secondaryTrack === 'rain');
+  const isFireplace =
+    soundscape.active &&
+    (soundscape.track === 'fireplace' || soundscape.secondaryTrack === 'fireplace');
+  const isWindy =
+    soundscape.active &&
+    (soundscape.track === 'wind' || soundscape.secondaryTrack === 'wind');
   const isPink = soundscape.active && soundscape.track === 'pink';
   const isNightSky = skyPeriod === 'night' || skyPeriod === 'dusk';
 
@@ -973,6 +979,8 @@ export function WindowsillStage({
               <span>
                 {soundscape.track === 'rain' && t(lang, '细雨', 'Rain')}
                 {soundscape.track === 'fireplace' && t(lang, '暖炉', 'Hearth')}
+                {soundscape.track === 'stream' && t(lang, '泉水', 'Brook')}
+                {soundscape.track === 'bowl' && t(lang, '颂钵', 'Bowl')}
                 {soundscape.track === 'wind' && t(lang, '晚风', 'Breeze')}
                 {soundscape.track === 'pink' && t(lang, '粉噪', 'Pink')}
               </span>

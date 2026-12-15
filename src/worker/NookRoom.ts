@@ -54,7 +54,7 @@ interface WsAttachment {
 const VALID_AVATARS = new Set<AvatarId>(['cat', 'rabbit', 'bear', 'cloud', 'star', 'teacup']);
 const VALID_VIBES = new Set<RelationshipVibe>(['couple', 'besties', 'study', 'justus']);
 const VALID_MOODS = new Set<MoodId>(['busy', 'slacking', 'rain', 'sleepy', 'none']);
-const VALID_TRACKS = new Set<SoundTrackId>(['rain', 'fireplace', 'wind', 'pink']);
+const VALID_TRACKS = new Set<SoundTrackId>(['rain', 'fireplace', 'stream', 'bowl', 'wind', 'pink']);
 const VALID_PACKS = new Set<PromptPackId>([
   'quickpick',
   'couple',
@@ -690,7 +690,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         vibe: RelationshipVibe;
         passcode?: string;
         isPublicHallway?: boolean;
-        initialSoundTrack?: 'rain' | 'fireplace' | 'wind' | 'pink';
+        initialSoundTrack?: SoundTrackId;
         initialPrompt?: { packId: PromptPackId; promptId: string; answer: string };
         initialWhisper?: string;
       };

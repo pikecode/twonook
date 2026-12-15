@@ -12,10 +12,12 @@ import type {
   WhisperNote,
 } from '@shared/protocol';
 import {
+  Bell,
   Check,
   ChevronDown,
   ChevronUp,
   CloudRain,
+  Droplets,
   Flame,
   Heart,
   Play,
@@ -65,6 +67,8 @@ interface QuietPresencePanelProps {
 const TRACK_ICONS: Record<SoundTrackId, typeof CloudRain> = {
   rain: CloudRain,
   fireplace: Flame,
+  stream: Droplets,
+  bowl: Bell,
   wind: Wind,
   pink: Radio,
 };
@@ -589,6 +593,13 @@ export function QuietPresencePanel({
               {localMuted ? '0%' : `${Math.round(localVolume * 100)}%`}
             </span>
           </div>
+          <p className="text-[11px] px-1 leading-relaxed" style={{ color: 'var(--ink-faint)' }}>
+            {t(
+              lang,
+              '已启用媒体级锁屏保活：手机 Safari / 主屏 PWA 锁屏后仍可持续播放（微信内若锁屏暂停，点右上角用 Safari 打开即可）',
+              'Lock-screen media playback enabled — continues after locking on Safari / PWA'
+            )}
+          </p>
           </div>
         )}
       </section>
