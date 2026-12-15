@@ -1,10 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { MOODS, t } from '@shared/i18n';
-import type { Lang, MoodId, RoomMember, SoundscapeState } from '@shared/protocol';
+import type {
+  Lang,
+  MoodId,
+  RoomMember,
+  SillPokeTarget,
+  SoundscapeState,
+  WindowSceneId,
+} from '@shared/protocol';
 import { getUnlockedStageIndex, WINDOWSILL_MILESTONES } from '@shared/windowsill';
-import { audioEngine } from '@web/lib/audioEngine';
 import { triggerHaptic } from '@web/lib/storage';
-import { Check, ChevronDown, Share2, Sparkles, SunMoon, Volume2, VolumeX } from 'lucide-react';
+import { Check, ChevronDown, Mountain, Share2, Sparkles, SunMoon, Volume2, VolumeX } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
 
 export type SkyPeriod = 'dawn' | 'day' | 'dusk' | 'night';
@@ -19,6 +25,8 @@ interface WindowsillStageProps {
   localMuted: boolean;
   isDark: boolean;
   compact?: boolean;
+  lampOn?: boolean;
+  windowScene?: WindowSceneId;
   serverClockOffset?: number;
   partnerLocalActiveAt?: number | null;
   partnerDrawing?: boolean;
@@ -26,6 +34,8 @@ interface WindowsillStageProps {
   catBubbleText: string | null;
   copiedInvite: boolean;
   onPetCat: () => void;
+  onPokeSill: (target: SillPokeTarget) => void;
+  onChangeWindowScene: (scene: WindowSceneId) => void;
   onOpenKeepsakes: () => void;
   onSelectMood: (mood: MoodId) => void;
   onInvitePartner: () => void;
@@ -59,11 +69,13 @@ const SKY_LABELS: Record<SkyOverride, { zh: string; en: string }> = {
   night: { zh: '星空', en: 'Night' },
 };
 
-const AROMA_WHISPERS = [
-  { zh: '雪松与白茶的淡淡香气散开了~', en: 'Soft notes of cedar & white tea drift through the nook~' },
-  { zh: '暖橘与无花果的温柔气味漫过窗台~', en: 'Warm fig & tangerine fill the windowsill~' },
-  { zh: '烛光轻轻摇曳，今晚的角落格外安心~', en: 'Candlelight flickers softly — extra cozy tonight~' },
-];
+const SCENE_CYCLE: WindowSceneId[] = ['hills', 'city', 'coast'];
+
+const SCENE_LABELS: Record<WindowSceneId, { zh: string; en: string }> = {
+  hills: { zh: '山野', en: 'Hills' },
+  city: { zh: '城市', en: 'City' },
+  coast: { zh: '海边', en: 'Coast' },
+};
 
 function formatGentleAway(lang: Lang, lastSeenAt: number | undefined, nowMs: number, compact = false): string {
   if (!lastSeenAt || lastSeenAt <= 0) {
@@ -103,6 +115,8 @@ export function WindowsillStage({
   localMuted,
   isDark,
   compact = false,
+  lampOn = true,
+  windowScene = 'hills',
   serverClockOffset = 0,
   partnerLocalActiveAt = null,
   partnerDrawing = false,
@@ -110,6 +124,8 @@ export function WindowsillStage({
   catBubbleText,
   copiedInvite,
   onPetCat,
+  onPokeSill,
+  onChangeWindowScene,
   onOpenKeepsakes,
   onSelectMood,
   onInvitePartner,
@@ -117,8 +133,6 @@ export function WindowsillStage({
   onExpandSill,
 }: WindowsillStageProps) {
   const [skyOverride, setSkyOverride] = useState<SkyOverride>('auto');
-  const [aromaIndex, setAromaIndex] = useState(0);
-  const [aromaBubble, setAromaBubble] = useState<string | null>(null);
   const [aromaGlow, setAromaGlow] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
 
@@ -128,15 +142,17 @@ export function WindowsillStage({
   }, []);
 
   const handleTapAroma = () => {
-    const nextIdx = (aromaIndex + 1) % AROMA_WHISPERS.length;
-    setAromaIndex(nextIdx);
-    const line = AROMA_WHISPERS[nextIdx];
-    setAromaBubble(lang === 'zh' ? line.zh : line.en);
     setAromaGlow(true);
-    audioEngine.playGentleChime('nudge');
     triggerHaptic(10);
+    onPokeSill('aroma');
     window.setTimeout(() => setAromaGlow(false), 1600);
-    window.setTimeout(() => setAromaBubble(null), 3200);
+  };
+
+  const cycleScene = () => {
+    const idx = SCENE_CYCLE.indexOf(windowScene);
+    const next = SCENE_CYCLE[(idx + 1) % SCENE_CYCLE.length];
+    triggerHaptic(10);
+    onChangeWindowScene(next);
   };
 
   const skyPeriod = useMemo(
@@ -313,25 +329,108 @@ export function WindowsillStage({
           <g clipPath="url(#windowGlassClip)">
             <rect x="115" y="10" width="410" height="215" fill="url(#nookSkyGrad)" />
 
-            <path
-              d="M115 188 Q205 150 310 174 T525 166 L525 223 L115 223 Z"
-              fill={isNightSky ? '#233236' : '#8EA69B'}
-              opacity="0.55"
-            />
-            <path
-              d="M115 202 Q245 176 365 192 T525 186 L525 223 L115 223 Z"
-              fill={isNightSky ? '#1A2629' : '#6A8678'}
-              opacity="0.6"
-            />
+            {windowScene === 'hills' && (
+              <>
+                <path
+                  d="M115 188 Q205 150 310 174 T525 166 L525 223 L115 223 Z"
+                  fill={isNightSky ? '#233236' : '#8EA69B'}
+                  opacity="0.55"
+                />
+                <path
+                  d="M115 202 Q245 176 365 192 T525 186 L525 223 L115 223 Z"
+                  fill={isNightSky ? '#1A2629' : '#6A8678'}
+                  opacity="0.6"
+                />
 
-            {isNightSky && (
-              <g fill="#F4CF8E" opacity="0.72">
-                <rect x="176" y="194" width="3" height="4" rx="1" />
-                <rect x="183" y="196" width="2.5" height="3.5" rx="1" />
-                <rect x="278" y="190" width="3" height="4" rx="1" />
-                <rect x="406" y="194" width="3" height="4" rx="1" />
-                <rect x="414" y="191" width="2.5" height="3.5" rx="1" />
-                <rect x="454" y="197" width="3" height="4" rx="1" />
+                {isNightSky && (
+                  <g fill="#F4CF8E" opacity="0.72">
+                    <rect x="176" y="194" width="3" height="4" rx="1" />
+                    <rect x="183" y="196" width="2.5" height="3.5" rx="1" />
+                    <rect x="278" y="190" width="3" height="4" rx="1" />
+                    <rect x="406" y="194" width="3" height="4" rx="1" />
+                    <rect x="414" y="191" width="2.5" height="3.5" rx="1" />
+                    <rect x="454" y="197" width="3" height="4" rx="1" />
+                  </g>
+                )}
+              </>
+            )}
+
+            {windowScene === 'city' && (
+              <g>
+                {/* Far skyline */}
+                <path
+                  d="M115 223 V166 H148 V142 H178 V162 H208 V136 H244 V168 H282 V148 H314 V164 H354 V134 H392 V158 H426 V140 H464 V164 H496 V150 H525 V223 Z"
+                  fill={isNightSky ? '#1C262B' : '#7B8F91'}
+                  opacity="0.68"
+                />
+                {/* Near roofs */}
+                <path
+                  d="M115 223 V184 H162 V170 H202 V190 H256 V174 H298 V188 H348 V172 H404 V188 H452 V176 H525 V223 Z"
+                  fill={isNightSky ? '#151E22' : '#5E7275'}
+                  opacity="0.78"
+                />
+                {/* Warm glowing apartment windows */}
+                <g fill={isNightSky ? '#F6D38C' : '#F8EBCD'} opacity={isNightSky ? 0.85 : 0.65}>
+                  <rect x="156" y="150" width="5" height="6" rx="1" />
+                  <rect x="165" y="150" width="5" height="6" rx="1" />
+                  <rect x="216" y="146" width="5" height="6" rx="1" />
+                  <rect x="226" y="156" width="5" height="6" rx="1" />
+                  <rect x="290" y="158" width="5" height="6" rx="1" />
+                  <rect x="362" y="144" width="5" height="6" rx="1" />
+                  <rect x="373" y="144" width="5" height="6" rx="1" />
+                  <rect x="362" y="156" width="5" height="6" rx="1" />
+                  <rect x="434" y="150" width="5" height="6" rx="1" />
+                  <rect x="444" y="160" width="5" height="6" rx="1" />
+                  <rect x="172" y="182" width="6" height="7" rx="1" />
+                  <rect x="266" y="184" width="6" height="7" rx="1" />
+                  <rect x="360" y="184" width="6" height="7" rx="1" />
+                  <rect x="462" y="186" width="6" height="7" rx="1" />
+                </g>
+              </g>
+            )}
+
+            {windowScene === 'coast' && (
+              <g>
+                {/* Calm sea horizon */}
+                <rect
+                  x="115"
+                  y="166"
+                  width="410"
+                  height="57"
+                  fill={isNightSky ? '#1E313A' : '#7BA4A8'}
+                  opacity="0.72"
+                />
+                {/* Shimmering moon/sun reflection path on water */}
+                <g stroke={isNightSky ? '#F5DFB0' : '#FFF7E0'} strokeWidth="2" strokeLinecap="round" opacity="0.58">
+                  <line x1="395" y1="174" x2="438" y2="174" />
+                  <line x1="382" y1="183" x2="444" y2="183" />
+                  <line x1="398" y1="192" x2="432" y2="192" />
+                  <line x1="406" y1="201" x2="424" y2="201" />
+                </g>
+                {/* Gentle wave crests */}
+                <path
+                  d="M125 186 Q155 181 185 186 T245 186 T305 186"
+                  fill="none"
+                  stroke="#FCF9F4"
+                  strokeWidth="1.6"
+                  opacity="0.4"
+                />
+                <path
+                  d="M170 202 Q205 197 240 202 T310 202"
+                  fill="none"
+                  stroke="#FCF9F4"
+                  strokeWidth="1.5"
+                  opacity="0.34"
+                />
+                {/* Distant sandy cove & tiny lighthouse on the left */}
+                <path
+                  d="M115 170 Q158 156 206 172 L206 184 L115 184 Z"
+                  fill={isNightSky ? '#233236' : '#7D9587'}
+                  opacity="0.85"
+                />
+                <rect x="150" y="142" width="8" height="22" rx="1.5" fill="#FAF6EF" stroke="#6E675F" strokeWidth="1" />
+                <path d="M148 142 L154 135 L160 142 Z" fill="#C07A58" />
+                <circle cx="154" cy="141" r="2.2" fill="#FFE79B" className="animate-pulse" />
               </g>
             )}
 
@@ -497,9 +596,24 @@ export function WindowsillStage({
           <path d="M640 0 H536 C542 72 554 144 574 224 H640 Z" fill="url(#curtainRight)" opacity="0.72" />
           <path d="M598 0 C602 78 610 148 618 224" stroke={isDark ? '#262B27' : '#D4C7B4'} strokeWidth="1.5" opacity="0.45" fill="none" />
 
-          {/* Stage 6: Delicate Glass Wind Chime */}
+          {/* Stage 6: Delicate Glass Wind Chime (Clickable — rings on both screens!) */}
           {unlockedStage >= 5 && (
-            <g className="animate-chime">
+            <g
+              onClick={() => {
+                triggerHaptic(10);
+                onPokeSill('chime');
+              }}
+              role="button"
+              tabIndex={0}
+              aria-label={t(lang, '轻碰玻璃风铃', 'Ring the glass wind chime')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onPokeSill('chime');
+                }
+              }}
+              className="animate-chime cursor-pointer"
+            >
               <line x1="205" y1="30" x2="205" y2="60" stroke="#9B8D7B" strokeWidth="1.4" />
               <path
                 d="M195 64 C195 55 215 55 215 64 L217 75 H193 Z"
@@ -514,8 +628,8 @@ export function WindowsillStage({
 
           {isFireplace && <rect x="0" y="128" width="640" height="144" fill="url(#hearthGlow)" />}
 
-          {/* Stage 3: Warm Amber Lamp Ambient Halo */}
-          {unlockedStage >= 2 && (
+          {/* Stage 3: Warm Amber Lamp Ambient Halo (synced lampOn state!) */}
+          {unlockedStage >= 2 && lampOn && (
             <circle cx="496" cy="164" r="78" fill="url(#lampHalo)" className="animate-lamp" />
           )}
 
@@ -531,9 +645,24 @@ export function WindowsillStage({
             </g>
           )}
 
-          {/* Stage 8: Vintage Mini Vinyl Player (left edge of sill) */}
+          {/* Stage 8: Vintage Mini Vinyl Player (Clickable — plays warm jazz chord!) */}
           {unlockedStage >= 7 && (
-            <g>
+            <g
+              onClick={() => {
+                triggerHaptic(10);
+                onPokeSill('vinyl');
+              }}
+              role="button"
+              tabIndex={0}
+              aria-label={t(lang, '轻点迷你黑胶唱机', 'Spin the mini vinyl player')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onPokeSill('vinyl');
+                }
+              }}
+              className="cursor-pointer"
+            >
               {/* Warm wooden plinth */}
               <rect x="64" y="199" width="52" height="19" rx="4" fill="#9E6E4E" stroke="#5E402B" strokeWidth="1.5" />
               <rect x="68" y="203" width="44" height="5" rx="2" fill="#B98763" opacity="0.65" />
@@ -594,9 +723,24 @@ export function WindowsillStage({
             )}
           </g>
 
-          {/* Stage 4: Two Steaming Mugs */}
+          {/* Stage 4: Two Steaming Mugs (Clickable — pass a warm cup of tea!) */}
           {unlockedStage >= 3 && (
-            <g>
+            <g
+              onClick={() => {
+                triggerHaptic(10);
+                onPokeSill('tea');
+              }}
+              role="button"
+              tabIndex={0}
+              aria-label={t(lang, '给对方续一杯热茶', 'Pour a fresh warm cup of tea')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onPokeSill('tea');
+                }
+              }}
+              className="cursor-pointer"
+            >
               <path d="M236 182 Q233 173 238 166" stroke={isDark ? '#E8DEC8' : '#FFFFFF'} strokeWidth="1.8" strokeLinecap="round" fill="none" className="animate-steam" />
               <path d="M276 184 Q279 175 274 168" stroke={isDark ? '#E8DEC8' : '#FFFFFF'} strokeWidth="1.8" strokeLinecap="round" fill="none" className="animate-steam" style={{ animationDelay: '1.3s' }} />
               <rect x="223" y="191" width="26" height="27" rx="5" fill="#6C8C7C" stroke="#3F574B" strokeWidth="1.6" />
@@ -726,19 +870,45 @@ export function WindowsillStage({
             </g>
           )}
 
-          {/* Stage 3: Warm Amber Table Lamp */}
+          {/* Stage 3: Warm Amber Table Lamp (Clickable — toggles warm glow for both!) */}
           {unlockedStage >= 2 && (
-            <g>
+            <g
+              onClick={() => {
+                triggerHaptic(12);
+                onPokeSill('lamp');
+              }}
+              role="button"
+              tabIndex={0}
+              aria-label={
+                lampOn
+                  ? t(lang, '轻点关掉小台灯', 'Turn off table lamp')
+                  : t(lang, '轻点点亮小台灯', 'Turn on table lamp')
+              }
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onPokeSill('lamp');
+                }
+              }}
+              className="cursor-pointer"
+            >
               <rect x="480" y="210" width="32" height="8" rx="4" fill="#635A52" />
               <line x1="496" y1="182" x2="496" y2="210" stroke="#635A52" strokeWidth="4" strokeLinecap="round" />
               <path
                 d="M474 183 L483 151 H509 L518 183 Z"
-                fill={isDark ? '#F2C98A' : '#E8BA7A'}
+                fill={lampOn ? (isDark ? '#F2C98A' : '#E8BA7A') : isDark ? '#585A57' : '#C9C0B3'}
                 stroke="#8D673A"
                 strokeWidth="1.7"
                 strokeLinejoin="round"
               />
-              <ellipse cx="496" cy="183" rx="22" ry="3.5" fill="#FCE5B8" opacity="0.85" />
+              <ellipse
+                cx="496"
+                cy="183"
+                rx="22"
+                ry="3.5"
+                fill={lampOn ? '#FCE5B8' : '#A9A195'}
+                opacity={lampOn ? 0.85 : 0.55}
+              />
             </g>
           )}
 
@@ -755,7 +925,7 @@ export function WindowsillStage({
           )}
         </svg>
 
-        {(catBubbleText || aromaBubble) && (
+        {catBubbleText && (
           <div
             role="status"
             aria-live="polite"
@@ -766,7 +936,7 @@ export function WindowsillStage({
               border: '1px solid var(--border-warm)',
             }}
           >
-            {catBubbleText ?? aromaBubble}
+            {catBubbleText}
           </div>
         )}
 
@@ -792,7 +962,7 @@ export function WindowsillStage({
               type="button"
               onClick={onToggleMute}
               aria-label={localMuted ? t(lang, '取消本地静音', 'Unmute local sound') : t(lang, '本地静音', 'Mute local sound')}
-              className="flex min-h-[36px] px-2.5 rounded-full text-xs font-medium backdrop-blur-md items-center gap-1.5 cursor-pointer transition-transform active:scale-95"
+              className="flex min-h-[34px] px-2.5 rounded-full text-xs font-medium backdrop-blur-md items-center gap-1 cursor-pointer transition-transform active:scale-95"
               style={{
                 backgroundColor: isDark ? 'rgba(28,31,29,0.78)' : 'rgba(253,251,247,0.88)',
                 color: localMuted ? 'var(--ink-faint)' : 'var(--sage)',
@@ -818,7 +988,7 @@ export function WindowsillStage({
               `切换窗外天色（当前：${SKY_LABELS[skyOverride].zh}）`,
               `Switch window sky mood (current: ${SKY_LABELS[skyOverride].en})`
             )}
-            className="inline-flex items-center gap-1 min-h-[36px] px-2.5 rounded-full text-xs font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95"
+            className="inline-flex items-center gap-1 min-h-[34px] px-2.5 rounded-full text-xs font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95"
             style={{
               backgroundColor: isDark ? 'rgba(28,31,29,0.78)' : 'rgba(253,251,247,0.88)',
               color: 'var(--ink-soft)',
@@ -829,6 +999,27 @@ export function WindowsillStage({
             <span>{t(lang, SKY_LABELS[skyOverride].zh, SKY_LABELS[skyOverride].en)}</span>
           </button>
         </div>
+
+        {/* Bottom-left Window View Switcher (keeps top arch airy on 390px mobile!) */}
+        <button
+          type="button"
+          onClick={cycleScene}
+          title={t(lang, '轻点切换窗外风景（同步给对方）', 'Switch shared window view')}
+          aria-label={t(
+            lang,
+            `切换窗外风景（当前：${SCENE_LABELS[windowScene].zh}）`,
+            `Switch window scene (current: ${SCENE_LABELS[windowScene].en})`
+          )}
+          className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-full text-[11px] font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95"
+          style={{
+            backgroundColor: isDark ? 'rgba(28,31,29,0.72)' : 'rgba(253,251,247,0.82)',
+            color: 'var(--ink-soft)',
+            border: '1px solid var(--border-warm)',
+          }}
+        >
+          <Mountain className="w-3 h-3 shrink-0" />
+          <span>{t(lang, SCENE_LABELS[windowScene].zh, SCENE_LABELS[windowScene].en)}</span>
+        </button>
       </div>
 
       {/* Presence Strip: Both Members + Quick Mood Selector */}
@@ -885,25 +1076,23 @@ export function WindowsillStage({
                   <span className="text-sm font-semibold truncate">{partnerMember.nickname}</span>
                   {partnerJustActive && (
                     <span
-                      className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-full shrink-0"
-                      style={{
-                        backgroundColor: 'var(--terracotta-soft)',
-                        color: 'var(--terracotta)',
-                      }}
-                    >
-                      <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" aria-hidden="true" />
-                      {partnerDrawing
-                        ? t(lang, '动笔中', 'Drawing')
-                        : t(lang, '刚刚活跃', 'Just active')}
-                    </span>
+                      aria-hidden="true"
+                      className="w-1.5 h-1.5 rounded-full shrink-0 animate-pulse"
+                      style={{ backgroundColor: 'var(--terracotta)' }}
+                    />
                   )}
                 </div>
-                <p className="text-xs truncate" style={{ color: 'var(--ink-soft)' }}>
+                <p
+                  className="text-xs truncate"
+                  style={{ color: partnerJustActive ? 'var(--terracotta)' : 'var(--ink-soft)' }}
+                >
                   {partnerMember.online
                     ? partnerDrawing
                       ? t(lang, '正在画板上动笔…', 'Sketching on the pad...')
                       : getMoodMeta(partnerMember.mood)
-                      ? `${getMoodMeta(partnerMember.mood)!.emoji} ${t(lang, getMoodMeta(partnerMember.mood)!.zh, getMoodMeta(partnerMember.mood)!.en)}`
+                      ? `${getMoodMeta(partnerMember.mood)!.emoji} ${t(lang, getMoodMeta(partnerMember.mood)!.zh, getMoodMeta(partnerMember.mood)!.en)}${partnerJustActive ? t(lang, ' · 刚刚活跃', ' · active') : ''}`
+                      : partnerJustActive
+                      ? t(lang, '刚刚活跃 · 正在窗台', 'Just active here')
                       : t(lang, '此刻也在角落里', 'Here with you')
                     : formatGentleAway(lang, partnerMember.lastSeenAt, syncedNow)}
                 </p>

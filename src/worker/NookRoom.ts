@@ -4,6 +4,7 @@ import type {
   CatPetEvent,
   ClientMessage,
   DoodleStroke,
+  DoodleTemplateId,
   FeedbackCategory,
   FeedbackItem,
   FocusState,
@@ -19,9 +20,14 @@ import type {
   RoomMetaResponse,
   RoomSnapshot,
   ServerMessage,
+  SillPokeEvent,
+  SillPokeTarget,
   SoundscapeState,
+  SoundTrackId,
+  TimeCapsule,
   WallNote,
   WhisperNote,
+  WindowSceneId,
 } from '../shared/protocol';
 import { WARMTH_REWARDS } from '../shared/windowsill';
 
@@ -37,6 +43,8 @@ interface RoomMetaStored {
   lastNudgePointAt: number;
   lastSoundPointAt: number;
   lastWhisperPointAt?: number;
+  lampOn?: boolean;
+  windowScene?: WindowSceneId;
 }
 
 interface WsAttachment {
@@ -46,8 +54,19 @@ interface WsAttachment {
 const VALID_AVATARS = new Set<AvatarId>(['cat', 'rabbit', 'bear', 'cloud', 'star', 'teacup']);
 const VALID_VIBES = new Set<RelationshipVibe>(['couple', 'besties', 'study', 'justus']);
 const VALID_MOODS = new Set<MoodId>(['busy', 'slacking', 'rain', 'sleepy', 'none']);
-const VALID_TRACKS = new Set(['rain', 'fireplace', 'wind', 'pink']);
-const VALID_PACKS = new Set<PromptPackId>(['couple', 'besties', 'icebreaker', 'latenight', 'custom']);
+const VALID_TRACKS = new Set<SoundTrackId>(['rain', 'fireplace', 'wind', 'pink']);
+const VALID_PACKS = new Set<PromptPackId>([
+  'quickpick',
+  'couple',
+  'besties',
+  'icebreaker',
+  'daily',
+  'latenight',
+  'custom',
+]);
+const VALID_DOODLE_TEMPLATES = new Set<DoodleTemplateId>(['blank', 'tictactoe', 'comic4', 'split']);
+const VALID_SCENES = new Set<WindowSceneId>(['hills', 'city', 'coast']);
+const VALID_SILL_TARGETS = new Set<SillPokeTarget>(['lamp', 'tea', 'chime', 'aroma', 'vinyl']);
 const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 const HALLWAY_DO_NAME = '__hallway_registry__';
@@ -118,6 +137,11 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         );
         CREATE TABLE IF NOT EXISTS hallway_windows (
           room_id TEXT PRIMARY KEY,
+          data TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS time_capsules (
+          id TEXT PRIMARY KEY,
           data TEXT NOT NULL,
           created_at INTEGER NOT NULL
         );
@@ -201,6 +225,46 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
 
   private getRecentCatPet(): CatPetEvent | null {
     return this.getKV<CatPetEvent>('recent_cat_pet');
+  }
+
+  private getRecentSillPoke(): SillPokeEvent | null {
+    return this.getKV<SillPokeEvent>('recent_sill_poke');
+  }
+
+  private getDoodleTemplate(): DoodleTemplateId {
+    const raw = this.getKV<DoodleTemplateId>('doodle_template');
+    return raw && VALID_DOODLE_TEMPLATES.has(raw) ? raw : 'blank';
+  }
+
+  private getTimeCapsulesFor(viewerId: string, now: number): TimeCapsule[] {
+    const rows = [
+      ...this.sql.exec<{ data: string }>(
+        'SELECT data FROM time_capsules ORDER BY created_at DESC LIMIT 8'
+      ),
+    ];
+    return rows
+      .map((r) => {
+        try {
+          const raw = JSON.parse(r.data) as TimeCapsule;
+          const unlocked = now >= raw.unlockAt;
+          if (unlocked) {
+            return { ...raw, unlocked: true };
+          }
+          // Strictly mask partner's letter until unlockAt arrives!
+          const ownLetters: Record<string, string> = {};
+          if (raw.letters[viewerId] !== undefined) {
+            ownLetters[viewerId] = raw.letters[viewerId];
+          }
+          return {
+            ...raw,
+            unlocked: false,
+            letters: ownLetters,
+          };
+        } catch {
+          return null;
+        }
+      })
+      .filter((x): x is TimeCapsule => x !== null);
   }
 
   private getOnlineMemberIds(): Set<string> {
@@ -331,22 +395,25 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       .filter((x): x is WhisperNote => x !== null);
   }
 
-  private computeRev(members: RoomMember[], focus: FocusState): string {
+  private computeRev(members: RoomMember[], focus: FocusState, unlockedCapsules = 0): string {
     const onlineKey = members
       .filter((m) => m.online)
       .map((m) => m.id)
       .sort()
       .join(',');
-    return `${this.stateSeq}:${onlineKey}:${focus.active ? 1 : 0}`;
+    return `${this.stateSeq}:${onlineKey}:${focus.active ? 1 : 0}:${unlockedCapsules}`;
   }
 
   private buildSnapshotFor(viewerId: string): RoomSnapshot | null {
     const meta = this.getMeta();
     if (!meta) return null;
 
+    const now = Date.now();
     const members = this.getMembers();
     const focus = this.getFocus();
-    const rev = this.computeRev(members, focus);
+    const timeCapsules = this.getTimeCapsulesFor(viewerId, now);
+    const unlockedCount = timeCapsules.filter((c) => c.unlocked).length;
+    const rev = this.computeRev(members, focus, unlockedCount);
 
     const rawRound = this.getPromptRound();
     let promptRound: PromptRoundState | null = null;
@@ -382,10 +449,15 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       promptRound,
       promptHistory: this.getPromptHistory(),
       doodleStrokes: this.getDoodleStrokes(),
+      doodleTemplate: this.getDoodleTemplate(),
       wallNotes: this.getWallNotes(),
       whispers: this.getWhispers(),
+      timeCapsules,
+      lampOn: meta.lampOn ?? true,
+      windowScene: meta.windowScene && VALID_SCENES.has(meta.windowScene) ? meta.windowScene : 'hills',
       recentNudge: this.getRecentNudge(),
       recentCatPet: this.getRecentCatPet(),
+      recentSillPoke: this.getRecentSillPoke(),
     };
   }
 
@@ -460,6 +532,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       this.sql.exec('DELETE FROM doodle_strokes');
       this.sql.exec('DELETE FROM wall_notes');
       this.sql.exec('DELETE FROM whisper_notes');
+      this.sql.exec('DELETE FROM time_capsules');
     } else {
       await this.ctx.storage.setAlarm(lastActive + NINETY_DAYS_MS);
     }
@@ -563,7 +636,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         intent: VALID_INTENTS.has(body.intent as HallwayIntent) ? (body.intent as HallwayIntent) : 'quiet',
         teaser,
         promptQuestion: clampText(body.promptQuestion, 140) || undefined,
-        soundTrack: VALID_TRACKS.has(body.soundTrack ?? '') ? body.soundTrack : undefined,
+        soundTrack: body.soundTrack && VALID_TRACKS.has(body.soundTrack) ? body.soundTrack : undefined,
         createdAt: now,
       };
       this.sql.exec(
@@ -849,7 +922,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       }
       const members = this.getMembers();
       const focus = this.getFocus();
-      const currentRev = this.computeRev(members, focus);
+      const unlockedCount = this.getTimeCapsulesFor(memberId, now).filter((c) => c.unlocked).length;
+      const currentRev = this.computeRev(members, focus, unlockedCount);
       const since = clampText(url.searchParams.get('since'), 120);
       if (since && since === currentRev) {
         return Response.json({ ok: true, unchanged: true, rev: currentRev, serverNow: now });
@@ -888,6 +962,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         selfId: memberId,
         nudgeEvent: outcome.nudgeEvent ?? null,
         catPetted: outcome.catPetted ?? null,
+        sillPoked: outcome.sillPoked ?? null,
       });
     }
 
@@ -954,7 +1029,11 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     memberId: string,
     msg: Exclude<ClientMessage, { type: 'join' } | { type: 'ping' }>,
     ws?: WebSocket
-  ): Promise<{ nudgeEvent?: NudgeEvent; catPetted?: { byId: string; byName: string; at: number } }> {
+  ): Promise<{
+    nudgeEvent?: NudgeEvent;
+    catPetted?: { byId: string; byName: string; at: number };
+    sillPoked?: SillPokeEvent;
+  }> {
     const now = Date.now();
     this.stateSeq++;
     this.sql.exec('UPDATE members SET last_seen_at = ? WHERE id = ?', now, memberId);
@@ -964,6 +1043,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     void this.touchActivityAndScheduleCleanup();
     let nudgeEvent: NudgeEvent | undefined;
     let catPetted: { byId: string; byName: string; at: number } | undefined;
+    let sillPoked: SillPokeEvent | undefined;
 
     switch (msg.type) {
       case 'update_profile': {
@@ -1033,11 +1113,51 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         break;
       }
 
+      case 'poke_sill': {
+        if (!VALID_SILL_TARGETS.has(msg.target)) break;
+        const members = this.getMembers();
+        const sender = members.find((m) => m.id === memberId);
+        if (!sender) break;
+        let nextLampOn: boolean | undefined;
+        if (msg.target === 'lamp') {
+          nextLampOn = !(meta.lampOn ?? true);
+          meta.lampOn = nextLampOn;
+          this.setKV('meta', meta);
+        }
+        const event: SillPokeEvent = {
+          id: crypto.randomUUID().slice(0, 10),
+          target: msg.target,
+          byId: sender.id,
+          byName: sender.nickname,
+          at: now,
+          lampOn: nextLampOn,
+        };
+        sillPoked = event;
+        this.setKV('recent_sill_poke', event);
+        this.broadcastToAll({ type: 'sill_poked', event });
+        if (msg.target === 'lamp') {
+          this.broadcastSnapshots();
+        }
+        break;
+      }
+
+      case 'set_window_scene': {
+        if (!VALID_SCENES.has(msg.scene)) break;
+        meta.windowScene = msg.scene;
+        this.setKV('meta', meta);
+        this.broadcastSnapshots();
+        break;
+      }
+
       case 'set_soundscape': {
-        const track = VALID_TRACKS.has(msg.track) ? msg.track : 'rain';
+        const track: SoundTrackId = VALID_TRACKS.has(msg.track) ? msg.track : 'rain';
+        const rawSec = msg.secondaryTrack;
+        const secondaryTrack: SoundTrackId | null =
+          rawSec && VALID_TRACKS.has(rawSec) && rawSec !== track ? rawSec : null;
         const next: SoundscapeState = {
           active: Boolean(msg.active),
           track,
+          secondaryTrack: msg.active ? secondaryTrack : null,
           startedBy: msg.active ? memberId : null,
           startedAt: msg.active ? now : null,
         };
@@ -1303,6 +1423,13 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         break;
       }
 
+      case 'set_doodle_template': {
+        if (!VALID_DOODLE_TEMPLATES.has(msg.template)) break;
+        this.setKV('doodle_template', msg.template);
+        this.broadcastSnapshots();
+        break;
+      }
+
       case 'pin_note': {
         const strokes = this.getDoodleStrokes();
         const caption = clampText(msg.caption, 120);
@@ -1317,6 +1444,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           authorName: sender.nickname,
           authorAvatar: sender.avatar,
           caption,
+          template: this.getDoodleTemplate(),
           strokes: strokes.slice(-160),
           createdAt: now,
         };
@@ -1424,6 +1552,102 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         break;
       }
 
+      case 'create_capsule': {
+        const title = clampText(msg.title, 48);
+        const letter = clampText(msg.letter, 600);
+        if (!title || !letter) break;
+        const minUnlock = now + 60 * 60 * 1000; // at least 1 hour ahead
+        const maxUnlock = now + 365 * 24 * 60 * 60 * 1000;
+        const unlockAt = Math.min(Math.max(Number(msg.unlockAt) || now + 7 * 24 * 3600 * 1000, minUnlock), maxUnlock);
+        const members = this.getMembers();
+        const memberSnapshots: Record<string, { nickname: string; avatar: AvatarId }> = {};
+        for (const m of members) {
+          memberSnapshots[m.id] = { nickname: m.nickname, avatar: m.avatar };
+        }
+        const capsule: TimeCapsule = {
+          id: crypto.randomUUID().slice(0, 10),
+          title,
+          createdBy: memberId,
+          createdAt: now,
+          unlockAt,
+          sealedIds: [memberId],
+          letters: { [memberId]: letter },
+          unlocked: false,
+          memberSnapshots,
+        };
+        this.sql.exec(
+          'INSERT INTO time_capsules (id, data, created_at) VALUES (?, ?, ?)',
+          capsule.id,
+          JSON.stringify(capsule),
+          now
+        );
+        this.sql.exec(
+          'DELETE FROM time_capsules WHERE id NOT IN (SELECT id FROM time_capsules ORDER BY created_at DESC LIMIT 8)'
+        );
+        this.addWarmth(WARMTH_REWARDS.note);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'seal_capsule': {
+        const letter = clampText(msg.letter, 600);
+        if (!letter) break;
+        const rows = [
+          ...this.sql.exec<{ data: string }>(
+            'SELECT data FROM time_capsules WHERE id = ?',
+            msg.capsuleId
+          ),
+        ];
+        if (rows.length === 0) break;
+        try {
+          const capsule = JSON.parse(rows[0].data) as TimeCapsule;
+          if (now >= capsule.unlockAt) break; // already unlocked
+          const wasUnsealed = !capsule.sealedIds.includes(memberId);
+          capsule.letters[memberId] = letter;
+          if (wasUnsealed) {
+            capsule.sealedIds.push(memberId);
+          }
+          const members = this.getMembers();
+          const sender = members.find((m) => m.id === memberId);
+          if (sender) {
+            capsule.memberSnapshots[sender.id] = { nickname: sender.nickname, avatar: sender.avatar };
+          }
+          this.sql.exec(
+            'UPDATE time_capsules SET data = ? WHERE id = ?',
+            JSON.stringify(capsule),
+            capsule.id
+          );
+          if (wasUnsealed) {
+            this.addWarmth(WARMTH_REWARDS.prompt);
+          }
+          this.broadcastSnapshots();
+        } catch {
+          // ignore corrupted row
+        }
+        break;
+      }
+
+      case 'delete_capsule': {
+        const rows = [
+          ...this.sql.exec<{ data: string }>(
+            'SELECT data FROM time_capsules WHERE id = ?',
+            msg.capsuleId
+          ),
+        ];
+        if (rows.length > 0) {
+          try {
+            const parsed = JSON.parse(rows[0].data) as TimeCapsule;
+            if (parsed.createdBy === memberId || now >= parsed.unlockAt) {
+              this.sql.exec('DELETE FROM time_capsules WHERE id = ?', msg.capsuleId);
+              this.broadcastSnapshots();
+            }
+          } catch {
+            // ignore corrupted row
+          }
+        }
+        break;
+      }
+
       case 'update_room_settings': {
         if (typeof msg.locked === 'boolean') {
           meta.locked = msg.locked;
@@ -1453,7 +1677,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       }
     }
 
-    return { nudgeEvent, catPetted };
+    return { nudgeEvent, catPetted, sillPoked };
   }
 
   private persistStroke(stroke: DoodleStroke): void {

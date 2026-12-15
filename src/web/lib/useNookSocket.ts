@@ -7,6 +7,7 @@ import type {
   NudgeEvent,
   RoomSnapshot,
   ServerMessage,
+  SillPokeEvent,
 } from '@shared/protocol';
 
 export type ConnectionStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error';
@@ -27,6 +28,7 @@ export interface UseNookSocketOptions {
   } | null;
   onNudge?: (event: NudgeEvent) => void;
   onCatPetted?: (info: { byId: string; byName: string; at: number }) => void;
+  onSillPoked?: (event: SillPokeEvent) => void;
   onRemoteStrokeStart?: (stroke: DoodleStroke) => void;
   onRemoteStrokeAppend?: (strokeId: string, points: DoodlePoint[]) => void;
   onRemoteStrokeEnd?: (strokeId: string) => void;
@@ -43,6 +45,7 @@ export function useNookSocket({
   identity,
   onNudge,
   onCatPetted,
+  onSillPoked,
   onRemoteStrokeStart,
   onRemoteStrokeAppend,
   onRemoteStrokeEnd,
@@ -63,6 +66,7 @@ export function useNookSocket({
   const fatalErrorRef = useRef(false);
   const lastNudgeIdRef = useRef<string | null>(null);
   const lastCatPetAtRef = useRef<number | null>(null);
+  const lastSillPokeIdRef = useRef<string | null>(null);
   const lastRevRef = useRef<string | null>(null);
   const strokeTransportRef = useRef<Map<string, 'ws' | 'http'>>(new Map());
   const pendingHttpStrokesRef = useRef<Map<string, DoodleStroke>>(new Map());
@@ -70,6 +74,7 @@ export function useNookSocket({
   const callbacksRef = useRef({
     onNudge,
     onCatPetted,
+    onSillPoked,
     onRemoteStrokeStart,
     onRemoteStrokeAppend,
     onRemoteStrokeEnd,
@@ -77,6 +82,7 @@ export function useNookSocket({
   callbacksRef.current = {
     onNudge,
     onCatPetted,
+    onSillPoked,
     onRemoteStrokeStart,
     onRemoteStrokeAppend,
     onRemoteStrokeEnd,
@@ -115,6 +121,18 @@ export function useNookSocket({
         }
       }
     }
+
+    const latestPoke = next.recentSillPoke;
+    if (latestPoke) {
+      if (lastSillPokeIdRef.current === null) {
+        lastSillPokeIdRef.current = latestPoke.id;
+      } else if (fromPoll && lastSillPokeIdRef.current !== latestPoke.id) {
+        lastSillPokeIdRef.current = latestPoke.id;
+        if (Date.now() - latestPoke.at < 10_000) {
+          callbacksRef.current.onSillPoked?.(latestPoke);
+        }
+      }
+    }
   }, []);
 
   const postActionOverHttp = useCallback(
@@ -134,6 +152,7 @@ export function useNookSocket({
           selfId?: string;
           nudgeEvent?: NudgeEvent | null;
           catPetted?: { byId: string; byName: string; at: number } | null;
+          sillPoked?: SillPokeEvent | null;
         };
         if (data.ok && data.snapshot && data.selfId) {
           httpHealthyRef.current = true;
@@ -144,6 +163,10 @@ export function useNookSocket({
           if (data.catPetted) {
             lastCatPetAtRef.current = data.catPetted.at;
             callbacksRef.current.onCatPetted?.(data.catPetted);
+          }
+          if (data.sillPoked) {
+            lastSillPokeIdRef.current = data.sillPoked.id;
+            callbacksRef.current.onSillPoked?.(data.sillPoked);
           }
           applySnapshot(data.snapshot, data.selfId, false);
         }
@@ -230,6 +253,7 @@ export function useNookSocket({
     attemptsRef.current = 0;
     lastNudgeIdRef.current = null;
     lastCatPetAtRef.current = null;
+    lastSillPokeIdRef.current = null;
     lastRevRef.current = null;
     setSnapshot(null);
     setSelfId(null);
@@ -459,6 +483,21 @@ export function useNookSocket({
               byName: msg.byName,
               at: msg.at,
             });
+            break;
+
+          case 'sill_poked':
+            lastSillPokeIdRef.current = msg.event.id;
+            setSnapshot((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    lampOn:
+                      typeof msg.event.lampOn === 'boolean' ? msg.event.lampOn : prev.lampOn,
+                    recentSillPoke: msg.event,
+                  }
+                : prev
+            );
+            callbacksRef.current.onSillPoked?.(msg.event);
             break;
 
           case 'stroke_start':

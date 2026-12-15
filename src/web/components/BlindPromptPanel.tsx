@@ -33,8 +33,8 @@ interface BlindPromptPanelProps {
 
 function defaultPackForVibe(vibe: RelationshipVibe): Exclude<PromptPackId, 'custom'> {
   if (vibe === 'besties') return 'besties';
-  if (vibe === 'study') return 'latenight';
-  if (vibe === 'justus') return 'icebreaker';
+  if (vibe === 'study') return 'daily';
+  if (vibe === 'justus') return 'quickpick';
   return 'couple';
 }
 
@@ -59,6 +59,9 @@ export function BlindPromptPanel({
       : defaultPackForVibe(roomVibe)
   );
   const [draft, setDraft] = useState('');
+  const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
+  const [optionNote, setOptionNote] = useState('');
+  const [copiedPass, setCopiedPass] = useState(false);
   const [editingLocked, setEditingLocked] = useState(false);
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [confirmCustomReplace, setConfirmCustomReplace] = useState(false);
@@ -74,7 +77,25 @@ export function BlindPromptPanel({
     if (promptRound?.packId && promptRound.packId !== 'custom') {
       setSelectedPack(promptRound.packId);
     }
-    setDraft(promptRound?.answers[selfId] ?? '');
+    const existingAns = promptRound?.answers[selfId] ?? '';
+    setDraft(existingAns);
+    const card = promptRound ? getPromptById(promptRound.promptId) : undefined;
+    if (card?.options && existingAns) {
+      const matched = card.options.find(
+        (opt) => existingAns.startsWith(opt.zh) || existingAns.startsWith(opt.en)
+      );
+      setSelectedOptionId(matched?.id ?? null);
+      if (matched) {
+        const prefix = existingAns.startsWith(matched.zh) ? matched.zh : matched.en;
+        const rest = existingAns.slice(prefix.length).replace(/^\s*·\s*/, '');
+        setOptionNote(rest);
+      } else {
+        setOptionNote('');
+      }
+    } else {
+      setSelectedOptionId(null);
+      setOptionNote('');
+    }
     setEditingLocked(false);
     setConfirmReplace(false);
     setConfirmCustomReplace(false);
@@ -87,6 +108,7 @@ export function BlindPromptPanel({
       return {
         text: promptRound.customQuestion,
         hint: t(lang, '你们自己出的一道专属盲答题', 'Your own custom blind prompt'),
+        options: undefined,
       };
     }
     const card = getPromptById(promptRound.promptId);
@@ -94,8 +116,20 @@ export function BlindPromptPanel({
     return {
       text: lang === 'zh' ? card.zh : card.en,
       hint: lang === 'zh' ? card.hintZh : card.hintEn,
+      options: card.options,
     };
   }, [promptRound, lang]);
+
+  const isQuickPickMatch = useMemo(() => {
+    if (!promptRound?.revealed || !currentQuestion?.options) return false;
+    const answers = Object.values(promptRound.answers);
+    if (answers.length < 2) return false;
+    const optFor = (ans: string) =>
+      currentQuestion.options!.find((o) => ans.startsWith(o.zh) || ans.startsWith(o.en))?.id ?? null;
+    const first = optFor(answers[0]);
+    const second = optFor(answers[1]);
+    return Boolean(first && first === second);
+  }, [promptRound, currentQuestion]);
 
   const partner = members.find((m) => m.id !== selfId) ?? null;
   const selfSubmitted = Boolean(promptRound && promptRound.submittedIds.includes(selfId));
@@ -192,11 +226,39 @@ export function BlindPromptPanel({
   };
 
   const handleSubmit = () => {
-    if (!promptRound || !draft.trim()) return;
+    if (!promptRound) return;
+    if (currentQuestion?.options && currentQuestion.options.length > 0) {
+      const picked = currentQuestion.options.find((o) => o.id === selectedOptionId);
+      if (!picked) return;
+      const base = lang === 'zh' ? picked.zh : picked.en;
+      const extra = optionNote.trim();
+      const finalAns = extra ? `${base} · ${extra}` : base;
+      if (typingTimeoutRef.current) window.clearTimeout(typingTimeoutRef.current);
+      onTypingChange(false);
+      setEditingLocked(false);
+      onSubmitAnswer(promptRound.roundId, finalAns);
+      return;
+    }
+    if (!draft.trim()) return;
     if (typingTimeoutRef.current) window.clearTimeout(typingTimeoutRef.current);
     onTypingChange(false);
     setEditingLocked(false);
     onSubmitAnswer(promptRound.roundId, draft.trim());
+  };
+
+  const handlePassToPartner = async () => {
+    const url = window.location.href.split('?')[0];
+    const msg =
+      lang === 'zh'
+        ? `我刚在窗台锁好了一道默契题，等你推门翻开看看 👉 ${url}`
+        : `I just sealed a blind prompt in our nook — tap in to flip it 👉 ${url}`;
+    try {
+      await navigator.clipboard.writeText(msg);
+      setCopiedPass(true);
+      window.setTimeout(() => setCopiedPass(false), 2400);
+    } catch {
+      onInvitePartner();
+    }
   };
 
   const handleExportCurrent = () => {
@@ -261,10 +323,11 @@ export function BlindPromptPanel({
           </p>
         </div>
 
-        {/* 4 Curated Packs */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        {/* 6 Curated Packs (104 Bilingual Prompts incl. Zero-Typing Quick Pick) */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           {PROMPT_PACKS.map((pack) => {
             const active = selectedPack === pack.id && !showCustomInput;
+            const isQuick = pack.id === 'quickpick';
             return (
               <button
                 key={pack.id}
@@ -277,8 +340,21 @@ export function BlindPromptPanel({
                   border: `1.5px solid ${active ? 'var(--sage)' : 'transparent'}`,
                 }}
               >
-                <div className="text-xs font-semibold" style={{ color: active ? 'var(--sage)' : 'var(--ink)' }}>
-                  {t(lang, pack.label.zh, pack.label.en)}
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-semibold truncate" style={{ color: active ? 'var(--sage)' : 'var(--ink)' }}>
+                    {t(lang, pack.label.zh, pack.label.en)}
+                  </span>
+                  {isQuick && (
+                    <span
+                      className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0"
+                      style={{
+                        backgroundColor: 'var(--terracotta-soft)',
+                        color: 'var(--terracotta)',
+                      }}
+                    >
+                      {t(lang, '免打字', 'Tap')}
+                    </span>
+                  )}
                 </div>
                 <div className="text-[11px] mt-0.5 line-clamp-1" style={{ color: 'var(--ink-soft)' }}>
                   {t(lang, pack.tagline.zh, pack.tagline.en)}
@@ -479,7 +555,7 @@ export function BlindPromptPanel({
                     </div>
                     <p className="text-sm leading-relaxed whitespace-pre-wrap">{promptRound.answers[selfId]}</p>
 
-                    {!partner && (
+                    {!partner ? (
                       <button
                         type="button"
                         onClick={onInvitePartner}
@@ -494,7 +570,96 @@ export function BlindPromptPanel({
                           ? t(lang, '邀请文案已复制，发给 TA 吧 ✓', 'Copied! Send it to your +1 ✓')
                           : t(lang, '把链接发给 TA，一起翻开这张牌', 'Send link to flip this card together')}
                       </button>
-                    )}
+                    ) : !partner.online ? (
+                      <button
+                        type="button"
+                        onClick={handlePassToPartner}
+                        className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-full text-xs font-semibold cursor-pointer transition-transform active:scale-95"
+                        style={{
+                          backgroundColor: copiedPass ? 'var(--sage-fill)' : 'var(--bg-card)',
+                          color: copiedPass ? 'var(--on-sage)' : 'var(--terracotta)',
+                          border: `1px solid ${copiedPass ? 'var(--sage-fill)' : 'var(--terracotta)'}`,
+                        }}
+                      >
+                        {copiedPass ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
+                        {copiedPass
+                          ? t(lang, '已复制悬念文案，去微信发给 TA 吧 ✓', 'Copied! Paste to nudge your +1 ✓')
+                          : t(lang, `顺手喊 ${partner.nickname} 来翻牌`, `Nudge ${partner.nickname} to flip`)}
+                      </button>
+                    ) : null}
+                  </div>
+                ) : currentQuestion.options && currentQuestion.options.length > 0 ? (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 gap-2">
+                      {currentQuestion.options.map((opt, idx) => {
+                        const picked = selectedOptionId === opt.id;
+                        const letter = String.fromCharCode(65 + idx);
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            aria-pressed={picked}
+                            onClick={() => setSelectedOptionId(opt.id)}
+                            className="w-full min-h-[48px] px-3.5 py-2.5 rounded-2xl text-left flex items-center gap-3 cursor-pointer transition-all active:scale-[0.99]"
+                            style={{
+                              backgroundColor: picked ? 'var(--terracotta-soft)' : 'var(--bg-muted)',
+                              border: `1.5px solid ${picked ? 'var(--terracotta)' : 'var(--border-warm)'}`,
+                              color: 'var(--ink)',
+                            }}
+                          >
+                            <span
+                              className="w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center shrink-0"
+                              style={{
+                                backgroundColor: picked ? 'var(--terracotta-fill)' : 'var(--bg-card)',
+                                color: picked ? 'var(--on-terracotta)' : 'var(--ink-soft)',
+                              }}
+                            >
+                              {letter}
+                            </span>
+                            <span className="text-sm font-medium leading-snug">
+                              {lang === 'zh' ? opt.zh : opt.en}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={optionNote}
+                      onChange={(e) => setOptionNote(e.target.value)}
+                      placeholder={t(lang, '顺手补充一句理由（可不填）', 'Add a quick note (optional)')}
+                      className="w-full min-h-[42px] px-3.5 rounded-xl text-base sm:text-sm"
+                      style={{
+                        backgroundColor: 'var(--bg-muted)',
+                        color: 'var(--ink)',
+                        border: '1px solid var(--border-warm)',
+                      }}
+                    />
+
+                    <div className="flex items-center justify-end gap-2">
+                      {editingLocked && (
+                        <button
+                          type="button"
+                          onClick={() => setEditingLocked(false)}
+                          className="min-h-[44px] px-3.5 rounded-full text-xs font-medium cursor-pointer"
+                          style={{ color: 'var(--ink-soft)' }}
+                        >
+                          {t(lang, '取消', 'Cancel')}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={!selectedOptionId}
+                        onClick={handleSubmit}
+                        className="inline-flex items-center gap-1.5 min-h-[44px] px-5 rounded-full text-sm font-semibold cursor-pointer transition-all active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed"
+                        style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        {editingLocked ? t(lang, '更新选择', 'Update pick') : t(lang, '锁好我的选择', 'Lock in pick')}
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <div className="space-y-2.5">
@@ -557,6 +722,21 @@ export function BlindPromptPanel({
             ) : (
               /* Revealed Dual Cards */
               <div className="space-y-4">
+                {isQuickPickMatch && (
+                  <div
+                    role="status"
+                    className="px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2"
+                    style={{
+                      backgroundColor: 'var(--terracotta-soft)',
+                      color: 'var(--terracotta)',
+                      border: '1px solid var(--terracotta)',
+                    }}
+                  >
+                    <Sparkles className="w-4 h-4 shrink-0" />
+                    <span>{t(lang, '心有灵犀！你们不约而同选了同一个答案', 'In sync! You both picked the exact same option')}</span>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {Object.entries(promptRound.answers).map(([memberId, answer]) => {
                     const member = members.find((m) => m.id === memberId);

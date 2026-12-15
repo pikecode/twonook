@@ -1,12 +1,19 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { DOODLE_COLORS, t } from '@shared/i18n';
-import type { DoodlePoint, DoodleStroke, Lang, RoomMember, WallNote } from '@shared/protocol';
+import type {
+  DoodlePoint,
+  DoodleStroke,
+  DoodleTemplateId,
+  Lang,
+  RoomMember,
+  WallNote,
+} from '@shared/protocol';
 import {
   type ExportedPolaroid,
   generateDoodlePostcard,
   renderStrokesToCanvas,
 } from '@web/lib/polaroidExport';
-import { Download, Eraser, Palette, Pin, Trash2, Undo2 } from 'lucide-react';
+import { Download, Eraser, Palette, Pin, Sparkles, Trash2, Undo2 } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
 
 export interface RemoteCursorState {
@@ -21,10 +28,12 @@ interface DoodleWallPanelProps {
   isDark: boolean;
   isVisible: boolean;
   strokes: DoodleStroke[];
+  template: DoodleTemplateId;
   wallNotes: WallNote[];
   members: RoomMember[];
   selfId: string;
   remoteCursor: RemoteCursorState | null;
+  onChangeTemplate: (template: DoodleTemplateId) => void;
   onStrokeStart: (stroke: DoodleStroke) => void;
   onStrokeAppend: (strokeId: string, points: DoodlePoint[]) => void;
   onStrokeEnd: (strokeId: string) => void;
@@ -43,7 +52,88 @@ const BRUSH_SIZES = [
 
 const DOT_GRID_BG = 'radial-gradient(rgba(61, 91, 77, 0.16) 1px, transparent 1px)';
 
-function MiniNoteCanvas({ strokes, bg }: { strokes: DoodleStroke[]; bg: string }) {
+const DOODLE_TEMPLATES: { id: DoodleTemplateId; zh: string; en: string }[] = [
+  { id: 'blank', zh: '自由纸', en: 'Blank' },
+  { id: 'tictactoe', zh: '井字棋', en: 'Tic-Tac-Toe' },
+  { id: 'split', zh: '左右接力', en: 'Half & Half' },
+  { id: 'comic4', zh: '四格画', en: '4-Panel' },
+];
+
+const DOODLE_IDEAS: { zh: string; en: string; suggestedTemplate?: DoodleTemplateId }[] = [
+  { zh: '画一只代表今天心情的小猫', en: 'Draw a tiny cat showing your mood today', suggestedTemplate: 'blank' },
+  { zh: '来一局手绘井字棋（一人画 O 一人画 X）', en: 'Quick hand-drawn Tic-Tac-Toe (O vs X)', suggestedTemplate: 'tictactoe' },
+  { zh: '左边你画半个小怪物，右边我接着补全', en: 'Left half by you, right half finished by me', suggestedTemplate: 'split' },
+  { zh: '用四格漫画画出今天发生的一件小事', en: 'Sketch a tiny 4-panel story from today', suggestedTemplate: 'comic4' },
+  { zh: '画出此刻桌上离你最近的小物件', en: 'Draw the closest object on your desk right now', suggestedTemplate: 'blank' },
+  { zh: '左边画我眼里的你，右边画你眼里的我', en: 'Draw each other side by side', suggestedTemplate: 'split' },
+  { zh: '画出今晚最想吃的一顿夜宵或甜品', en: 'Sketch tonight’s dream snack or dessert', suggestedTemplate: 'blank' },
+  { zh: '给对方手写一张今日份小奖状或晚安签', en: 'Hand-letter a tiny award or goodnight note', suggestedTemplate: 'blank' },
+];
+
+function TemplateUnderlay({ template, lang }: { template: DoodleTemplateId; lang: Lang }) {
+  if (template === 'blank') return null;
+  return (
+    <svg
+      viewBox="0 0 400 300"
+      aria-hidden="true"
+      className="absolute inset-0 w-full h-full pointer-events-none select-none"
+    >
+      {template === 'tictactoe' && (
+        <g stroke="rgba(61,91,77,0.34)" strokeWidth="2.6" strokeLinecap="round">
+          <line x1="158" y1="24" x2="158" y2="276" />
+          <line x1="242" y1="24" x2="242" y2="276" />
+          <line x1="74" y1="108" x2="326" y2="108" />
+          <line x1="74" y1="192" x2="326" y2="192" />
+        </g>
+      )}
+      {template === 'comic4' && (
+        <g stroke="rgba(61,91,77,0.3)" strokeWidth="2" fill="none">
+          <rect x="16" y="14" width="368" height="272" rx="8" />
+          <line x1="200" y1="14" x2="200" y2="286" />
+          <line x1="16" y1="150" x2="384" y2="150" />
+          <g fill="rgba(61,91,77,0.45)" stroke="none" fontSize="11" fontWeight="600">
+            <text x="26" y="31">1</text>
+            <text x="210" y="31">2</text>
+            <text x="26" y="167">3</text>
+            <text x="210" y="167">4</text>
+          </g>
+        </g>
+      )}
+      {template === 'split' && (
+        <g>
+          <line
+            x1="200"
+            y1="16"
+            x2="200"
+            y2="284"
+            stroke="rgba(61,91,77,0.34)"
+            strokeWidth="2.2"
+            strokeDasharray="7 6"
+            strokeLinecap="round"
+          />
+          <text x="100" y="28" textAnchor="middle" fill="rgba(61,91,77,0.45)" fontSize="11" fontWeight="600">
+            {lang === 'zh' ? '左边' : 'Left'}
+          </text>
+          <text x="300" y="28" textAnchor="middle" fill="rgba(61,91,77,0.45)" fontSize="11" fontWeight="600">
+            {lang === 'zh' ? '右边' : 'Right'}
+          </text>
+        </g>
+      )}
+    </svg>
+  );
+}
+
+function MiniNoteCanvas({
+  strokes,
+  bg,
+  template = 'blank',
+  lang,
+}: {
+  strokes: DoodleStroke[];
+  bg: string;
+  template?: DoodleTemplateId;
+  lang: Lang;
+}) {
   const ref = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -57,7 +147,7 @@ function MiniNoteCanvas({ strokes, bg }: { strokes: DoodleStroke[]; bg: string }
 
   return (
     <div
-      className="w-full aspect-[4/3] rounded-xl overflow-hidden"
+      className="relative w-full aspect-[4/3] rounded-xl overflow-hidden"
       style={{
         backgroundColor: bg,
         backgroundImage: DOT_GRID_BG,
@@ -65,7 +155,8 @@ function MiniNoteCanvas({ strokes, bg }: { strokes: DoodleStroke[]; bg: string }
         border: '1px solid rgba(34,36,34,0.1)',
       }}
     >
-      <canvas ref={ref} width={320} height={240} className="w-full h-full block" />
+      <TemplateUnderlay template={template} lang={lang} />
+      <canvas ref={ref} width={320} height={240} className="relative z-10 w-full h-full block" />
     </div>
   );
 }
@@ -75,10 +166,12 @@ export function DoodleWallPanel({
   isDark,
   isVisible,
   strokes,
+  template,
   wallNotes,
   members,
   selfId,
   remoteCursor,
+  onChangeTemplate,
   onStrokeStart,
   onStrokeAppend,
   onStrokeEnd,
@@ -96,6 +189,13 @@ export function DoodleWallPanel({
   const [pinnedFeedback, setPinnedFeedback] = useState<boolean>(false);
   const [confirmClear, setConfirmClear] = useState<boolean>(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [ideaIndex, setIdeaIndex] = useState<number>(0);
+
+  const activeIdea = DOODLE_IDEAS[ideaIndex];
+  const handleShuffleIdea = () => {
+    const next = (ideaIndex + 1) % DOODLE_IDEAS.length;
+    setIdeaIndex(next);
+  };
 
   const captionId = useId();
   const canvasBg = isDark ? '#DDD5C7' : '#FAF6EF';
@@ -269,6 +369,7 @@ export function DoodleWallPanel({
     const out = generateDoodlePostcard({
       lang,
       strokes: localStrokes,
+      template,
       caption,
       authors: members.map((m) => m.nickname),
       createdAt: Date.now(),
@@ -279,21 +380,79 @@ export function DoodleWallPanel({
   return (
     <div className="space-y-4">
       <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3.5">
-        <div>
-          <h2 className="font-serif-editorial text-lg font-semibold flex items-center gap-2">
-            <Palette className="w-4 h-4" style={{ color: 'var(--sage)' }} />
-            {t(lang, '同屏接力画板', 'Co-op Doodle Canvas')}
-          </h2>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--ink-soft)' }}>
-            {t(
-              lang,
-              '落笔实时同步给对方 · 一起画只小猫，或手写一句晚安',
-              'Every stroke streams live with partner pen-tip presence'
-            )}
-          </p>
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h2 className="font-serif-editorial text-lg font-semibold flex items-center gap-2">
+              <Palette className="w-4 h-4" style={{ color: 'var(--sage)' }} />
+              {t(lang, '同屏接力画板', 'Co-op Doodle Canvas')}
+            </h2>
+            <p className="text-xs mt-0.5" style={{ color: 'var(--ink-soft)' }}>
+              {t(
+                lang,
+                '落笔实时同步 · 选个模板玩井字棋或接力画画',
+                'Live synced strokes — pick a template or sketch together'
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleShuffleIdea}
+            className="inline-flex items-center gap-1 min-h-[34px] px-2.5 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer transition-transform active:scale-95"
+            style={{
+              backgroundColor: 'var(--terracotta-soft)',
+              color: 'var(--terracotta)',
+            }}
+          >
+            <Sparkles className="w-3 h-3" />
+            {t(lang, '换个画题', 'Idea')}
+          </button>
         </div>
 
-        {/* Drawing Canvas (CSS Dot-Grid Paper Behind Transparent Canvas so Erasing Never Smudges!) */}
+        {/* Synced Template Switcher + Inspiration Prompt */}
+        <div className="space-y-2">
+          <div className="grid grid-cols-4 gap-1.5">
+            {DOODLE_TEMPLATES.map((tpl) => {
+              const active = template === tpl.id;
+              return (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onChangeTemplate(tpl.id)}
+                  className="min-h-[34px] px-2 rounded-xl text-[11px] font-semibold cursor-pointer transition-all truncate"
+                  style={{
+                    backgroundColor: active ? 'var(--sage-soft)' : 'var(--bg-muted)',
+                    color: active ? 'var(--sage)' : 'var(--ink-soft)',
+                    border: `1px solid ${active ? 'var(--sage)' : 'transparent'}`,
+                  }}
+                >
+                  {t(lang, tpl.zh, tpl.en)}
+                </button>
+              );
+            })}
+          </div>
+          <div
+            className="px-3 py-1.5 rounded-xl text-[11px] flex items-center justify-between gap-2"
+            style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
+          >
+            <span className="truncate">
+              <strong style={{ color: 'var(--ink)' }}>{t(lang, '今日灵感：', 'Idea: ')}</strong>
+              {t(lang, activeIdea.zh, activeIdea.en)}
+            </span>
+            {activeIdea.suggestedTemplate && activeIdea.suggestedTemplate !== template && (
+              <button
+                type="button"
+                onClick={() => onChangeTemplate(activeIdea.suggestedTemplate!)}
+                className="text-[11px] font-semibold underline underline-offset-2 shrink-0 cursor-pointer"
+                style={{ color: 'var(--sage)' }}
+              >
+                {t(lang, '套用模板', 'Use')}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Drawing Canvas (CSS Dot-Grid Paper + Template Underlay Behind Transparent Canvas!) */}
         <div
           className="relative rounded-2xl overflow-hidden shadow-inner"
           style={{
@@ -303,6 +462,7 @@ export function DoodleWallPanel({
             border: '1px solid var(--border-warm)',
           }}
         >
+          <TemplateUnderlay template={template} lang={lang} />
           <canvas
             ref={canvasRef}
             role="img"
@@ -311,7 +471,7 @@ export function DoodleWallPanel({
             onPointerMove={handlePointerMove}
             onPointerUp={finishStroke}
             onPointerCancel={finishStroke}
-            className="w-full aspect-[4/3] block cursor-crosshair touch-none"
+            className="relative z-10 w-full aspect-[4/3] block cursor-crosshair touch-none"
           />
 
           {remoteCursor && (
@@ -548,7 +708,12 @@ export function DoodleWallPanel({
                     border: '1px solid var(--border-warm)',
                   }}
                 >
-                  <MiniNoteCanvas strokes={note.strokes} bg={canvasBg} />
+                  <MiniNoteCanvas
+                    strokes={note.strokes}
+                    bg={canvasBg}
+                    template={note.template}
+                    lang={lang}
+                  />
                   {note.caption && (
                     <p className="text-xs leading-relaxed font-medium px-0.5">{note.caption}</p>
                   )}
@@ -575,6 +740,7 @@ export function DoodleWallPanel({
                           const out = generateDoodlePostcard({
                             lang,
                             strokes: note.strokes,
+                            template: note.template,
                             caption: note.caption,
                             authors: coAuthors.length > 0 ? coAuthors : [note.authorName],
                             createdAt: note.createdAt,
