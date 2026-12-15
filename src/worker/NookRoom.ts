@@ -1,0 +1,1116 @@
+import { DurableObject } from 'cloudflare:workers';
+import type {
+  AvatarId,
+  CatPetEvent,
+  ClientMessage,
+  DoodleStroke,
+  FocusState,
+  MoodId,
+  NudgeEvent,
+  PromptHistoryItem,
+  PromptPackId,
+  PromptRoundState,
+  RelationshipVibe,
+  RoomMember,
+  RoomMetaResponse,
+  RoomSnapshot,
+  ServerMessage,
+  SoundscapeState,
+  WallNote,
+} from '../shared/protocol';
+import { WARMTH_REWARDS } from '../shared/windowsill';
+
+interface RoomMetaStored {
+  roomId: string;
+  vibe: RelationshipVibe;
+  createdAt: number;
+  lastActivityAt?: number;
+  passcodeHash: string | null;
+  locked: boolean;
+  warmthPoints: number;
+  lastNudgePointAt: number;
+  lastSoundPointAt: number;
+}
+
+interface WsAttachment {
+  memberId: string | null;
+}
+
+const VALID_AVATARS = new Set<AvatarId>(['cat', 'rabbit', 'bear', 'cloud', 'star', 'teacup']);
+const VALID_VIBES = new Set<RelationshipVibe>(['couple', 'besties', 'study', 'justus']);
+const VALID_MOODS = new Set<MoodId>(['busy', 'slacking', 'rain', 'sleepy', 'none']);
+const VALID_TRACKS = new Set(['rain', 'fireplace', 'wind', 'pink']);
+const VALID_PACKS = new Set<PromptPackId>(['couple', 'besties', 'icebreaker', 'latenight', 'custom']);
+const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
+const VALID_REACTIONS = new Set(['heart', 'leaf', 'sparkle', 'laugh']);
+
+function clampText(value: unknown, maxLen: number): string {
+  if (typeof value !== 'string') return '';
+  return value.trim().slice(0, maxLen);
+}
+
+async function hashPasscode(code: string): Promise<string> {
+  const data = new TextEncoder().encode(`twonook:v1:${code}`);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export class NookRoom extends DurableObject {
+  private sql: SqlStorage;
+  private activeStrokes = new Map<string, DoodleStroke>();
+  private httpHeartbeats = new Map<string, number>();
+
+  constructor(ctx: DurableObjectState, env: Record<string, unknown>) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+
+    ctx.blockConcurrencyWhile(async () => {
+      this.sql.exec(`
+        CREATE TABLE IF NOT EXISTS kv (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS members (
+          id TEXT PRIMARY KEY,
+          nickname TEXT NOT NULL,
+          avatar TEXT NOT NULL,
+          mood TEXT NOT NULL DEFAULT 'none',
+          joined_at INTEGER NOT NULL,
+          last_seen_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS prompt_history (
+          round_id TEXT PRIMARY KEY,
+          data TEXT NOT NULL,
+          revealed_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS doodle_strokes (
+          id TEXT PRIMARY KEY,
+          seq INTEGER NOT NULL,
+          data TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS wall_notes (
+          id TEXT PRIMARY KEY,
+          data TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+      `);
+    });
+  }
+
+  private getKV<T>(key: string): T | null {
+    const rows = [...this.sql.exec<{ value: string }>('SELECT value FROM kv WHERE key = ?', key)];
+    if (rows.length === 0) return null;
+    try {
+      return JSON.parse(rows[0].value) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  private setKV(key: string, value: unknown): void {
+    this.sql.exec(
+      'INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+      key,
+      JSON.stringify(value)
+    );
+  }
+
+  private getMeta(): RoomMetaStored | null {
+    return this.getKV<RoomMetaStored>('meta');
+  }
+
+  private getSoundscape(): SoundscapeState {
+    return (
+      this.getKV<SoundscapeState>('soundscape') ?? {
+        active: false,
+        track: 'rain',
+        startedBy: null,
+        startedAt: null,
+      }
+    );
+  }
+
+  private getFocus(): FocusState {
+    const state = this.getKV<FocusState>('focus') ?? {
+      active: false,
+      durationSec: 25 * 60,
+      endsAt: null,
+      label: '',
+      startedBy: null,
+      rewarded: false,
+    };
+    if (state.active && state.endsAt && Date.now() >= state.endsAt) {
+      if (!state.rewarded) {
+        this.addWarmth(WARMTH_REWARDS.focus);
+      }
+      const finished: FocusState = { ...state, active: false, endsAt: null, rewarded: true };
+      this.setKV('focus', finished);
+      return finished;
+    }
+    return state;
+  }
+
+  private getPromptRound(): PromptRoundState | null {
+    return this.getKV<PromptRoundState>('prompt_round');
+  }
+
+  private getRecentNudge(): NudgeEvent | null {
+    return this.getKV<NudgeEvent>('recent_nudge');
+  }
+
+  private getRecentCatPet(): CatPetEvent | null {
+    return this.getKV<CatPetEvent>('recent_cat_pet');
+  }
+
+  private getOnlineMemberIds(): Set<string> {
+    const set = new Set<string>();
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment() as WsAttachment | null;
+      if (att?.memberId) {
+        set.add(att.memberId);
+      }
+    }
+    return set;
+  }
+
+  private getMembers(): RoomMember[] {
+    const onlineIds = this.getOnlineMemberIds();
+    const now = Date.now();
+    const rows = [
+      ...this.sql.exec<{
+        id: string;
+        nickname: string;
+        avatar: string;
+        mood: string;
+        joined_at: number;
+        last_seen_at: number;
+      }>('SELECT id, nickname, avatar, mood, joined_at, last_seen_at FROM members ORDER BY joined_at ASC'),
+    ];
+    return rows.map((r) => {
+      const httpSeen = this.httpHeartbeats.get(r.id) ?? 0;
+      const isHttpOnline = now - httpSeen < 9000;
+      return {
+        id: r.id,
+        nickname: r.nickname,
+        avatar: (VALID_AVATARS.has(r.avatar as AvatarId) ? r.avatar : 'cat') as AvatarId,
+        mood: (VALID_MOODS.has(r.mood as MoodId) ? r.mood : 'none') as MoodId,
+        online: onlineIds.has(r.id) || isHttpOnline,
+        joinedAt: r.joined_at,
+        lastSeenAt: r.last_seen_at,
+      };
+    });
+  }
+
+  private getPromptHistory(): PromptHistoryItem[] {
+    const rows = [
+      ...this.sql.exec<{ data: string }>(
+        'SELECT data FROM prompt_history ORDER BY revealed_at DESC LIMIT 24'
+      ),
+    ];
+    return rows
+      .map((r) => {
+        try {
+          return JSON.parse(r.data) as PromptHistoryItem;
+        } catch {
+          return null;
+        }
+      })
+      .filter((x): x is PromptHistoryItem => x !== null);
+  }
+
+  private getDoodleStrokes(): DoodleStroke[] {
+    const rows = [
+      ...this.sql.exec<{ data: string }>('SELECT data FROM doodle_strokes ORDER BY seq ASC'),
+    ];
+    const stored = rows
+      .map((r) => {
+        try {
+          return JSON.parse(r.data) as DoodleStroke;
+        } catch {
+          return null;
+        }
+      })
+      .filter((x): x is DoodleStroke => x !== null);
+
+    // Include any in-flight live strokes not yet flushed
+    const ids = new Set(stored.map((s) => s.id));
+    for (const stroke of this.activeStrokes.values()) {
+      if (!ids.has(stroke.id)) {
+        stored.push(stroke);
+      }
+    }
+    return stored;
+  }
+
+  private getWallNotes(): WallNote[] {
+    const rows = [
+      ...this.sql.exec<{ data: string }>(
+        'SELECT data FROM wall_notes ORDER BY created_at DESC LIMIT 12'
+      ),
+    ];
+    return rows
+      .map((r) => {
+        try {
+          return JSON.parse(r.data) as WallNote;
+        } catch {
+          return null;
+        }
+      })
+      .filter((x): x is WallNote => x !== null);
+  }
+
+  private buildSnapshotFor(viewerId: string): RoomSnapshot | null {
+    const meta = this.getMeta();
+    if (!meta) return null;
+
+    const rawRound = this.getPromptRound();
+    let promptRound: PromptRoundState | null = null;
+    if (rawRound) {
+      if (rawRound.revealed) {
+        promptRound = rawRound;
+      } else {
+        // Strictly mask partner's answer before both submit!
+        const ownAnswers: Record<string, string> = {};
+        if (rawRound.answers[viewerId] !== undefined) {
+          ownAnswers[viewerId] = rawRound.answers[viewerId];
+        }
+        promptRound = {
+          ...rawRound,
+          answers: ownAnswers,
+        };
+      }
+    }
+
+    return {
+      roomId: meta.roomId,
+      vibe: meta.vibe,
+      createdAt: meta.createdAt,
+      serverNow: Date.now(),
+      hasPasscode: Boolean(meta.passcodeHash),
+      locked: meta.locked,
+      warmthPoints: meta.warmthPoints,
+      members: this.getMembers(),
+      soundscape: this.getSoundscape(),
+      focus: this.getFocus(),
+      promptRound,
+      promptHistory: this.getPromptHistory(),
+      doodleStrokes: this.getDoodleStrokes(),
+      wallNotes: this.getWallNotes(),
+      recentNudge: this.getRecentNudge(),
+      recentCatPet: this.getRecentCatPet(),
+    };
+  }
+
+  private sendTo(ws: WebSocket, msg: ServerMessage): void {
+    try {
+      ws.send(JSON.stringify(msg));
+    } catch {
+      // Socket already closed
+    }
+  }
+
+  private broadcastSnapshots(): void {
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment() as WsAttachment | null;
+      if (!att?.memberId) continue;
+      const snapshot = this.buildSnapshotFor(att.memberId);
+      if (snapshot) {
+        this.sendTo(ws, { type: 'snapshot', snapshot, selfId: att.memberId });
+      }
+    }
+  }
+
+  private broadcastToAll(msg: ServerMessage, excludeWs?: WebSocket): void {
+    const serialized = JSON.stringify(msg);
+    for (const ws of this.ctx.getWebSockets()) {
+      if (excludeWs && ws === excludeWs) continue;
+      const att = ws.deserializeAttachment() as WsAttachment | null;
+      if (!att?.memberId) continue;
+      try {
+        ws.send(serialized);
+      } catch {
+        // Ignore dead socket
+      }
+    }
+  }
+
+  private addWarmth(points: number): number {
+    const meta = this.getMeta();
+    if (!meta) return 0;
+    meta.warmthPoints = Math.max(0, meta.warmthPoints + points);
+    meta.lastActivityAt = Date.now();
+    this.setKV('meta', meta);
+    return meta.warmthPoints;
+  }
+
+  private async touchActivityAndScheduleCleanup(): Promise<void> {
+    const meta = this.getMeta();
+    if (!meta) return;
+    const now = Date.now();
+    const prev = meta.lastActivityAt ?? meta.createdAt;
+    // Throttle alarm writes to at most once every 30 minutes
+    if (now - prev > 30 * 60 * 1000 || !meta.lastActivityAt) {
+      meta.lastActivityAt = now;
+      this.setKV('meta', meta);
+      await this.ctx.storage.setAlarm(now + NINETY_DAYS_MS);
+    }
+  }
+
+  async alarm(): Promise<void> {
+    const meta = this.getMeta();
+    if (!meta) return;
+    if (this.ctx.getWebSockets().length > 0) {
+      await this.ctx.storage.setAlarm(Date.now() + NINETY_DAYS_MS);
+      return;
+    }
+    const lastActive = meta.lastActivityAt ?? meta.createdAt;
+    if (Date.now() - lastActive >= NINETY_DAYS_MS - 60_000) {
+      this.activeStrokes.clear();
+      this.sql.exec('DELETE FROM kv');
+      this.sql.exec('DELETE FROM members');
+      this.sql.exec('DELETE FROM prompt_history');
+      this.sql.exec('DELETE FROM doodle_strokes');
+      this.sql.exec('DELETE FROM wall_notes');
+    } else {
+      await this.ctx.storage.setAlarm(lastActive + NINETY_DAYS_MS);
+    }
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+
+    // Internal init endpoint called by Worker when creating a room
+    if (url.pathname === '/internal/init' && request.method === 'POST') {
+      const body = (await request.json()) as {
+        roomId: string;
+        memberId: string;
+        nickname: string;
+        avatar: AvatarId;
+        vibe: RelationshipVibe;
+        passcode?: string;
+      };
+
+      const existing = this.getMeta();
+      if (existing) {
+        return Response.json({ ok: true, roomId: existing.roomId });
+      }
+
+      const now = Date.now();
+      const cleanPasscode = clampText(body.passcode, 4);
+      const passcodeHash =
+        /^\d{4}$/.test(cleanPasscode) ? await hashPasscode(cleanPasscode) : null;
+
+      const meta: RoomMetaStored = {
+        roomId: body.roomId,
+        vibe: VALID_VIBES.has(body.vibe) ? body.vibe : 'justus',
+        createdAt: now,
+        lastActivityAt: now,
+        passcodeHash,
+        locked: false,
+        warmthPoints: 0,
+        lastNudgePointAt: 0,
+        lastSoundPointAt: 0,
+      };
+      this.setKV('meta', meta);
+      await this.ctx.storage.setAlarm(now + NINETY_DAYS_MS);
+
+      const nickname = clampText(body.nickname, 24) || 'Guest';
+      const avatar = VALID_AVATARS.has(body.avatar) ? body.avatar : 'cat';
+
+      this.sql.exec(
+        'INSERT OR REPLACE INTO members (id, nickname, avatar, mood, joined_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)',
+        body.memberId,
+        nickname,
+        avatar,
+        'none',
+        now,
+        now
+      );
+
+      return Response.json({ ok: true, roomId: meta.roomId, memberId: body.memberId });
+    }
+
+    // Internal metadata inspection for join screen
+    if (url.pathname === '/internal/meta' && request.method === 'GET') {
+      const meta = this.getMeta();
+      if (!meta) {
+        const res: RoomMetaResponse = { exists: false, roomId: url.searchParams.get('roomId') ?? '' };
+        return Response.json(res);
+      }
+      const members = this.getMembers();
+      const onlineCount = members.filter((m) => m.online).length;
+      const viewerId = clampText(url.searchParams.get('viewerId'), 48);
+      const partnerOnline =
+        members.length >= 2 &&
+        members.some((m) => m.online && (!viewerId || m.id !== viewerId));
+      const round = this.getPromptRound();
+      const hasPendingPrompt = Boolean(round && !round.revealed && round.submittedIds.length > 0);
+      const soundscape = this.getSoundscape();
+      const res: RoomMetaResponse = {
+        exists: true,
+        roomId: meta.roomId,
+        vibe: meta.vibe,
+        hasPasscode: Boolean(meta.passcodeHash),
+        locked: meta.locked,
+        memberCount: members.length,
+        onlineCount,
+        partnerOnline,
+        memberNames: members.map((m) => m.nickname),
+        warmthPoints: meta.warmthPoints,
+        hasPendingPrompt,
+        soundscapeActive: soundscape.active,
+        soundscapeTrack: soundscape.track,
+      };
+      return Response.json(res);
+    }
+
+    // HTTPS Fallback: Join room and immediately return snapshot (works on HTTP/2 even if wss:// is blocked!)
+    if (url.pathname === '/internal/join' && request.method === 'POST') {
+      const meta = this.getMeta();
+      if (!meta) {
+        return Response.json({ ok: false, code: 'ROOM_NOT_FOUND', message: 'Room not found' }, { status: 404 });
+      }
+      let msg: Extract<ClientMessage, { type: 'join' }>;
+      try {
+        msg = (await request.json()) as Extract<ClientMessage, { type: 'join' }>;
+      } catch {
+        return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Invalid JSON' }, { status: 400 });
+      }
+      const res = await this.validateAndJoin(meta, msg);
+      if (!res.ok) {
+        return Response.json(res, { status: 403 });
+      }
+      this.httpHeartbeats.set(res.memberId, Date.now());
+      this.broadcastSnapshots();
+      const snapshot = this.buildSnapshotFor(res.memberId);
+      return Response.json({ ok: true, snapshot, selfId: res.memberId });
+    }
+
+    // HTTPS Fallback: Poll snapshot + heartbeat
+    if (url.pathname === '/internal/snapshot' && request.method === 'GET') {
+      const meta = this.getMeta();
+      if (!meta) {
+        return Response.json({ ok: false, code: 'ROOM_NOT_FOUND', message: 'Room not found' }, { status: 404 });
+      }
+      const memberId = clampText(url.searchParams.get('memberId'), 48);
+      if (!memberId) {
+        return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Missing memberId' }, { status: 400 });
+      }
+      const exists = this.getMembers().some((m) => m.id === memberId);
+      if (!exists) {
+        return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Not a member' }, { status: 403 });
+      }
+      const prevSeen = this.httpHeartbeats.get(memberId) ?? 0;
+      const now = Date.now();
+      this.httpHeartbeats.set(memberId, now);
+      if (now - prevSeen >= 8500) {
+        this.broadcastSnapshots();
+      }
+      const snapshot = this.buildSnapshotFor(memberId);
+      return Response.json({ ok: true, snapshot, selfId: memberId });
+    }
+
+    // HTTPS Fallback: Apply any ClientMessage over HTTP/2 POST
+    if (url.pathname === '/internal/action' && request.method === 'POST') {
+      const meta = this.getMeta();
+      if (!meta) {
+        return Response.json({ ok: false, code: 'ROOM_NOT_FOUND', message: 'Room not found' }, { status: 404 });
+      }
+      let body: { memberId?: string; message?: ClientMessage };
+      try {
+        body = (await request.json()) as { memberId?: string; message?: ClientMessage };
+      } catch {
+        return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Invalid JSON' }, { status: 400 });
+      }
+      const memberId = clampText(body.memberId, 48);
+      const msg = body.message;
+      if (!memberId || !msg || msg.type === 'join' || msg.type === 'ping') {
+        return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Invalid action' }, { status: 400 });
+      }
+      const isMember = this.getMembers().some((m) => m.id === memberId);
+      if (!isMember) {
+        return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Must join first' }, { status: 403 });
+      }
+      this.httpHeartbeats.set(memberId, Date.now());
+      const outcome = await this.applyMemberAction(meta, memberId, msg);
+      const snapshot = this.buildSnapshotFor(memberId);
+      return Response.json({
+        ok: true,
+        snapshot,
+        selfId: memberId,
+        nudgeEvent: outcome.nudgeEvent ?? null,
+        catPetted: outcome.catPetted ?? null,
+      });
+    }
+
+    // WebSocket upgrade
+    if (request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
+      const meta = this.getMeta();
+      if (!meta) {
+        return new Response('Room not found', { status: 404 });
+      }
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      this.ctx.acceptWebSocket(server);
+      server.serializeAttachment({ memberId: null } satisfies WsAttachment);
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
+    return new Response('Not found', { status: 404 });
+  }
+
+  async webSocketMessage(ws: WebSocket, rawMessage: string | ArrayBuffer): Promise<void> {
+    if (typeof rawMessage !== 'string') return;
+    let msg: ClientMessage;
+    try {
+      msg = JSON.parse(rawMessage) as ClientMessage;
+    } catch {
+      this.sendTo(ws, { type: 'error', code: 'BAD_REQUEST', message: 'Invalid JSON' });
+      return;
+    }
+
+    if (msg.type === 'ping') {
+      this.sendTo(ws, { type: 'pong' });
+      return;
+    }
+
+    const meta = this.getMeta();
+    if (!meta) {
+      this.sendTo(ws, { type: 'error', code: 'BAD_REQUEST', message: 'Room not initialized' });
+      return;
+    }
+
+    if (msg.type === 'join') {
+      const res = await this.validateAndJoin(meta, msg);
+      if (!res.ok) {
+        this.sendTo(ws, { type: 'error', code: res.code, message: res.message });
+        return;
+      }
+      ws.serializeAttachment({ memberId: res.memberId } satisfies WsAttachment);
+      this.broadcastSnapshots();
+      return;
+    }
+
+    const att = ws.deserializeAttachment() as WsAttachment | null;
+    const memberId = att?.memberId;
+    if (!memberId) {
+      this.sendTo(ws, { type: 'error', code: 'BAD_REQUEST', message: 'Must join first' });
+      return;
+    }
+
+    await this.applyMemberAction(meta, memberId, msg, ws);
+  }
+
+  private async applyMemberAction(
+    meta: RoomMetaStored,
+    memberId: string,
+    msg: Exclude<ClientMessage, { type: 'join' } | { type: 'ping' }>,
+    ws?: WebSocket
+  ): Promise<{ nudgeEvent?: NudgeEvent; catPetted?: { byId: string; byName: string; at: number } }> {
+    const now = Date.now();
+    this.sql.exec('UPDATE members SET last_seen_at = ? WHERE id = ?', now, memberId);
+    void this.touchActivityAndScheduleCleanup();
+    let nudgeEvent: NudgeEvent | undefined;
+    let catPetted: { byId: string; byName: string; at: number } | undefined;
+
+    switch (msg.type) {
+      case 'update_profile': {
+        const nickname = clampText(msg.nickname, 24);
+        const avatar = VALID_AVATARS.has(msg.avatar) ? msg.avatar : 'cat';
+        if (nickname) {
+          this.sql.exec(
+            'UPDATE members SET nickname = ?, avatar = ?, last_seen_at = ? WHERE id = ?',
+            nickname,
+            avatar,
+            now,
+            memberId
+          );
+          this.broadcastSnapshots();
+        }
+        break;
+      }
+
+      case 'set_mood': {
+        const mood = VALID_MOODS.has(msg.mood) ? msg.mood : 'none';
+        this.sql.exec('UPDATE members SET mood = ?, last_seen_at = ? WHERE id = ?', mood, now, memberId);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'send_nudge': {
+        const members = this.getMembers();
+        const sender = members.find((m) => m.id === memberId);
+        if (!sender) break;
+
+        let warmthPoints = meta.warmthPoints;
+        if (now - meta.lastNudgePointAt >= 4000) {
+          meta.lastNudgePointAt = now;
+          meta.warmthPoints += WARMTH_REWARDS.nudge;
+          warmthPoints = meta.warmthPoints;
+          this.setKV('meta', meta);
+        }
+
+        const event: NudgeEvent = {
+          id: crypto.randomUUID().slice(0, 10),
+          nudgeId: msg.nudgeId,
+          fromId: sender.id,
+          fromName: sender.nickname,
+          fromAvatar: sender.avatar,
+          createdAt: now,
+        };
+        nudgeEvent = event;
+        this.setKV('recent_nudge', event);
+        this.broadcastToAll({ type: 'nudge', event, warmthPoints });
+        break;
+      }
+
+      case 'pet_cat': {
+        const members = this.getMembers();
+        const sender = members.find((m) => m.id === memberId);
+        if (!sender) break;
+        catPetted = {
+          byId: sender.id,
+          byName: sender.nickname,
+          at: now,
+        };
+        this.setKV('recent_cat_pet', catPetted);
+        this.broadcastToAll({
+          type: 'cat_petted',
+          ...catPetted,
+        });
+        break;
+      }
+
+      case 'set_soundscape': {
+        const track = VALID_TRACKS.has(msg.track) ? msg.track : 'rain';
+        const next: SoundscapeState = {
+          active: Boolean(msg.active),
+          track,
+          startedBy: msg.active ? memberId : null,
+          startedAt: msg.active ? now : null,
+        };
+        this.setKV('soundscape', next);
+        if (msg.active && now - meta.lastSoundPointAt >= 60_000) {
+          meta.lastSoundPointAt = now;
+          meta.warmthPoints += WARMTH_REWARDS.soundscape;
+          this.setKV('meta', meta);
+        }
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'set_focus': {
+        const prev = this.getFocus();
+        if (msg.action === 'start') {
+          const durationSec = Math.min(Math.max(Number(msg.durationSec) || 1500, 60), 7200);
+          const label = clampText(msg.label, 40);
+          const next: FocusState = {
+            active: true,
+            durationSec,
+            endsAt: now + durationSec * 1000,
+            label,
+            startedBy: memberId,
+            rewarded: false,
+          };
+          this.setKV('focus', next);
+        } else if (msg.action === 'stop') {
+          this.setKV('focus', {
+            ...prev,
+            active: false,
+            endsAt: null,
+          } satisfies FocusState);
+        } else if (msg.action === 'complete') {
+          if (prev.active && !prev.rewarded) {
+            this.addWarmth(WARMTH_REWARDS.focus);
+          }
+          this.setKV('focus', {
+            ...prev,
+            active: false,
+            endsAt: null,
+            rewarded: true,
+          } satisfies FocusState);
+        }
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'draw_prompt': {
+        const packId = VALID_PACKS.has(msg.packId) ? msg.packId : 'couple';
+        const customQuestion =
+          packId === 'custom' ? clampText(msg.customQuestion, 140) : undefined;
+        const promptId =
+          packId === 'custom'
+            ? `custom-${crypto.randomUUID().slice(0, 6)}`
+            : clampText(msg.promptId, 16);
+        if (!promptId || (packId === 'custom' && !customQuestion)) break;
+        const round: PromptRoundState = {
+          roundId: crypto.randomUUID().slice(0, 10),
+          packId,
+          promptId,
+          customQuestion,
+          startedBy: memberId,
+          createdAt: now,
+          submittedIds: [],
+          typingIds: [],
+          revealed: false,
+          revealedAt: null,
+          answers: {},
+          reactions: {},
+        };
+        this.setKV('prompt_round', round);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'prompt_typing': {
+        const round = this.getPromptRound();
+        if (!round || round.revealed) break;
+        const typing = new Set(round.typingIds);
+        if (msg.isTyping) typing.add(memberId);
+        else typing.delete(memberId);
+        round.typingIds = [...typing];
+        this.setKV('prompt_round', round);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'submit_prompt': {
+        const round = this.getPromptRound();
+        if (!round || round.roundId !== msg.roundId || round.revealed) break;
+        const answer = clampText(msg.answer, 400);
+        if (!answer) break;
+
+        round.answers[memberId] = answer;
+        if (!round.submittedIds.includes(memberId)) {
+          round.submittedIds.push(memberId);
+        }
+        round.typingIds = round.typingIds.filter((id) => id !== memberId);
+
+        if (round.submittedIds.length >= 2) {
+          round.revealed = true;
+          round.revealedAt = now;
+          this.addWarmth(WARMTH_REWARDS.prompt);
+
+          const members = this.getMembers();
+          const memberSnapshots: Record<string, { nickname: string; avatar: AvatarId }> = {};
+          for (const m of members) {
+            memberSnapshots[m.id] = { nickname: m.nickname, avatar: m.avatar };
+          }
+          const historyItem: PromptHistoryItem = {
+            roundId: round.roundId,
+            packId: round.packId,
+            promptId: round.promptId,
+            customQuestion: round.customQuestion,
+            revealedAt: now,
+            answers: { ...round.answers },
+            reactions: { ...round.reactions },
+            memberSnapshots,
+          };
+          this.sql.exec(
+            'INSERT OR REPLACE INTO prompt_history (round_id, data, revealed_at) VALUES (?, ?, ?)',
+            historyItem.roundId,
+            JSON.stringify(historyItem),
+            now
+          );
+          this.sql.exec(
+            'DELETE FROM prompt_history WHERE round_id NOT IN (SELECT round_id FROM prompt_history ORDER BY revealed_at DESC LIMIT 24)'
+          );
+        }
+
+        this.setKV('prompt_round', round);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'react_prompt': {
+        if (!VALID_REACTIONS.has(msg.reaction)) break;
+        const round = this.getPromptRound();
+        if (round && round.roundId === msg.roundId && round.revealed) {
+          if (round.reactions[msg.targetMemberId] === msg.reaction) {
+            delete round.reactions[msg.targetMemberId];
+          } else {
+            round.reactions[msg.targetMemberId] = msg.reaction;
+          }
+          this.setKV('prompt_round', round);
+
+          const existingHistory = [
+            ...this.sql.exec<{ data: string }>(
+              'SELECT data FROM prompt_history WHERE round_id = ?',
+              round.roundId
+            ),
+          ];
+          if (existingHistory.length > 0) {
+            const parsed = JSON.parse(existingHistory[0].data) as PromptHistoryItem;
+            if (round.reactions[msg.targetMemberId]) {
+              parsed.reactions[msg.targetMemberId] = round.reactions[msg.targetMemberId];
+            } else {
+              delete parsed.reactions[msg.targetMemberId];
+            }
+            this.sql.exec(
+              'UPDATE prompt_history SET data = ? WHERE round_id = ?',
+              JSON.stringify(parsed),
+              round.roundId
+            );
+          }
+          this.broadcastSnapshots();
+        }
+        break;
+      }
+
+      case 'stroke_start': {
+        const stroke: DoodleStroke = {
+          id: clampText(msg.stroke.id, 32) || crypto.randomUUID().slice(0, 10),
+          authorId: memberId,
+          color: clampText(msg.stroke.color, 20) || '#2D2F2D',
+          width: Math.min(Math.max(Number(msg.stroke.width) || 3, 1), 24),
+          isEraser: Boolean(msg.stroke.isEraser),
+          points: Array.isArray(msg.stroke.points)
+            ? msg.stroke.points.slice(0, 1500).map((p) => ({
+                x: Math.min(Math.max(Number(p.x) || 0, 0), 1),
+                y: Math.min(Math.max(Number(p.y) || 0, 0), 1),
+              }))
+            : [],
+        };
+        this.activeStrokes.set(stroke.id, stroke);
+        this.broadcastToAll({ type: 'stroke_start', stroke }, ws);
+        break;
+      }
+
+      case 'stroke_append': {
+        const stroke = this.activeStrokes.get(msg.strokeId);
+        if (!stroke || stroke.authorId !== memberId) break;
+        const cleanPoints = Array.isArray(msg.points)
+          ? msg.points.slice(0, 200).map((p) => ({
+              x: Math.min(Math.max(Number(p.x) || 0, 0), 1),
+              y: Math.min(Math.max(Number(p.y) || 0, 0), 1),
+            }))
+          : [];
+        if (cleanPoints.length === 0) break;
+        if (stroke.points.length < 1500) {
+          stroke.points.push(...cleanPoints);
+        }
+        this.broadcastToAll(
+          { type: 'stroke_append', strokeId: stroke.id, points: cleanPoints },
+          ws
+        );
+        break;
+      }
+
+      case 'stroke_end': {
+        const stroke = this.activeStrokes.get(msg.strokeId);
+        if (stroke && stroke.authorId === memberId) {
+          this.persistStroke(stroke);
+          this.activeStrokes.delete(msg.strokeId);
+          this.broadcastToAll({ type: 'stroke_end', strokeId: stroke.id }, ws);
+        }
+        break;
+      }
+
+      case 'stroke_commit': {
+        const stroke: DoodleStroke = {
+          id: clampText(msg.stroke.id, 32) || crypto.randomUUID().slice(0, 10),
+          authorId: memberId,
+          color: clampText(msg.stroke.color, 20) || '#2D2F2D',
+          width: Math.min(Math.max(Number(msg.stroke.width) || 3, 1), 24),
+          isEraser: Boolean(msg.stroke.isEraser),
+          points: Array.isArray(msg.stroke.points)
+            ? msg.stroke.points.slice(0, 1500).map((p) => ({
+                x: Math.min(Math.max(Number(p.x) || 0, 0), 1),
+                y: Math.min(Math.max(Number(p.y) || 0, 0), 1),
+              }))
+            : [],
+        };
+        if (stroke.points.length > 0) {
+          this.persistStroke(stroke);
+          this.broadcastSnapshots();
+        }
+        break;
+      }
+
+      case 'doodle_undo': {
+        const strokes = this.getDoodleStrokes();
+        let targetId: string | null = null;
+        for (let i = strokes.length - 1; i >= 0; i--) {
+          if (strokes[i].authorId === memberId) {
+            targetId = strokes[i].id;
+            break;
+          }
+        }
+        if (targetId) {
+          this.activeStrokes.delete(targetId);
+          this.sql.exec('DELETE FROM doodle_strokes WHERE id = ?', targetId);
+          this.broadcastSnapshots();
+        }
+        break;
+      }
+
+      case 'doodle_clear': {
+        this.activeStrokes.clear();
+        this.sql.exec('DELETE FROM doodle_strokes');
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'pin_note': {
+        const strokes = this.getDoodleStrokes();
+        const caption = clampText(msg.caption, 120);
+        if (strokes.length === 0 && !caption) break;
+        const members = this.getMembers();
+        const sender = members.find((m) => m.id === memberId);
+        if (!sender) break;
+
+        const note: WallNote = {
+          id: crypto.randomUUID().slice(0, 10),
+          authorId: sender.id,
+          authorName: sender.nickname,
+          authorAvatar: sender.avatar,
+          caption,
+          strokes: strokes.slice(-160),
+          createdAt: now,
+        };
+        this.sql.exec(
+          'INSERT INTO wall_notes (id, data, created_at) VALUES (?, ?, ?)',
+          note.id,
+          JSON.stringify(note),
+          now
+        );
+        this.sql.exec(
+          'DELETE FROM wall_notes WHERE id NOT IN (SELECT id FROM wall_notes ORDER BY created_at DESC LIMIT 12)'
+        );
+        this.addWarmth(WARMTH_REWARDS.note);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'delete_note': {
+        this.sql.exec('DELETE FROM wall_notes WHERE id = ?', msg.noteId);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'update_room_settings': {
+        if (typeof msg.locked === 'boolean') {
+          meta.locked = msg.locked;
+        }
+        if (msg.vibe && VALID_VIBES.has(msg.vibe)) {
+          meta.vibe = msg.vibe;
+        }
+        if (typeof msg.passcode === 'string') {
+          const clean = msg.passcode.trim();
+          if (clean === '') {
+            meta.passcodeHash = null;
+          } else if (/^\d{4}$/.test(clean)) {
+            meta.passcodeHash = await hashPasscode(clean);
+          }
+        }
+        this.setKV('meta', meta);
+        this.broadcastSnapshots();
+        break;
+      }
+    }
+
+    return { nudgeEvent, catPetted };
+  }
+
+  private persistStroke(stroke: DoodleStroke): void {
+    const seqRow = [
+      ...this.sql.exec<{ maxSeq: number | null }>('SELECT MAX(seq) as maxSeq FROM doodle_strokes'),
+    ];
+    const nextSeq = (seqRow[0]?.maxSeq ?? 0) + 1;
+    this.sql.exec(
+      'INSERT OR REPLACE INTO doodle_strokes (id, seq, data) VALUES (?, ?, ?)',
+      stroke.id,
+      nextSeq,
+      JSON.stringify(stroke)
+    );
+    this.sql.exec(
+      'DELETE FROM doodle_strokes WHERE id NOT IN (SELECT id FROM doodle_strokes ORDER BY seq DESC LIMIT 220)'
+    );
+  }
+
+  private async validateAndJoin(
+    meta: RoomMetaStored,
+    msg: Extract<ClientMessage, { type: 'join' }>
+  ): Promise<
+    | { ok: true; memberId: string }
+    | { ok: false; code: 'PASSCODE_REQUIRED' | 'PASSCODE_INVALID' | 'ROOM_LOCKED' | 'ROOM_FULL' | 'BAD_REQUEST'; message: string }
+  > {
+    const memberId = clampText(msg.memberId, 48);
+    const nickname = clampText(msg.nickname, 24);
+    const avatar = VALID_AVATARS.has(msg.avatar) ? msg.avatar : 'cat';
+
+    if (!memberId || !nickname) {
+      return { ok: false, code: 'BAD_REQUEST', message: 'Missing nickname or memberId' };
+    }
+
+    const existingMembers = this.getMembers();
+    const isReturning = existingMembers.some((m) => m.id === memberId);
+
+    if (!isReturning) {
+      if (meta.locked) {
+        return { ok: false, code: 'ROOM_LOCKED', message: 'This nook is locked to its two members' };
+      }
+      if (existingMembers.length >= 2) {
+        return { ok: false, code: 'ROOM_FULL', message: 'This nook already has two members' };
+      }
+      if (meta.passcodeHash) {
+        const provided = clampText(msg.passcode, 4);
+        if (!provided) {
+          return { ok: false, code: 'PASSCODE_REQUIRED', message: 'Passcode required' };
+        }
+        const providedHash = await hashPasscode(provided);
+        if (providedHash !== meta.passcodeHash) {
+          return { ok: false, code: 'PASSCODE_INVALID', message: 'Incorrect 4-digit passcode' };
+        }
+      }
+    }
+
+    const now = Date.now();
+    if (isReturning) {
+      if (msg.reclaim) {
+        this.sql.exec('UPDATE members SET last_seen_at = ? WHERE id = ?', now, memberId);
+      } else {
+        this.sql.exec(
+          'UPDATE members SET nickname = ?, avatar = ?, last_seen_at = ? WHERE id = ?',
+          nickname,
+          avatar,
+          now,
+          memberId
+        );
+      }
+    } else {
+      this.sql.exec(
+        'INSERT INTO members (id, nickname, avatar, mood, joined_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)',
+        memberId,
+        nickname,
+        avatar,
+        'none',
+        now,
+        now
+      );
+    }
+
+    return { ok: true, memberId };
+  }
+
+  async webSocketClose(ws: WebSocket): Promise<void> {
+    const att = ws.deserializeAttachment() as WsAttachment | null;
+    if (att?.memberId) {
+      // Flush any in-flight stroke owned by disconnecting user
+      for (const [id, stroke] of this.activeStrokes.entries()) {
+        if (stroke.authorId === att.memberId) {
+          this.persistStroke(stroke);
+          this.activeStrokes.delete(id);
+        }
+      }
+      ws.serializeAttachment({ memberId: null } satisfies WsAttachment);
+      this.broadcastSnapshots();
+    }
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> {
+    await this.webSocketClose(ws);
+  }
+}

@@ -1,0 +1,1004 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { buildInviteMessage, NUDGES, t } from '@shared/i18n';
+import type {
+  AvatarId,
+  DoodlePoint,
+  DoodleStroke,
+  Lang,
+  NudgeEvent,
+  NudgeId,
+  SoundTrackId,
+} from '@shared/protocol';
+import { getUnlockedStageIndex, WINDOWSILL_MILESTONES } from '@shared/windowsill';
+import { audioEngine } from '@web/lib/audioEngine';
+import type { ExportedPolaroid } from '@web/lib/polaroidExport';
+import {
+  clearRoomProfile,
+  loadGlobalProfile,
+  loadRecentRooms,
+  loadRoomProfile,
+  recordRecentRoom,
+  removeRecentRoom,
+  saveRoomProfile,
+  triggerHaptic,
+  updateRecentRoomLabel,
+} from '@web/lib/storage';
+import { useNookSocket } from '@web/lib/useNookSocket';
+import {
+  Check,
+  CloudRain,
+  Home,
+  Moon,
+  Palette,
+  RefreshCw,
+  Settings,
+  Share2,
+  Sparkles,
+  Sun,
+  Volume2,
+  WifiOff,
+} from 'lucide-react';
+import { BlindPromptPanel } from './BlindPromptPanel';
+import { DoodleWallPanel, type RemoteCursorState } from './DoodleWallPanel';
+import { JoinRoomView } from './JoinRoomView';
+import { NookSwitcher } from './NookSwitcher';
+import { NudgeStageOverlay } from './NudgeAnimations';
+import { PolaroidPreviewModal } from './PolaroidPreviewModal';
+import { QuietPresencePanel } from './QuietPresencePanel';
+import { KeepsakesModal, SettingsModal } from './RoomModals';
+import { WindowsillStage } from './WindowsillStage';
+
+type ActiveTab = 'presence' | 'prompt' | 'doodle';
+
+interface ActiveRipple {
+  id: string;
+  nudgeId: NudgeId;
+  color: string;
+  message: string;
+}
+
+interface RoomViewProps {
+  roomId: string;
+  lang: Lang;
+  isDark: boolean;
+  onToggleLang: () => void;
+  onToggleTheme: () => void;
+  onBackHome: () => void;
+  onSwitchRoom: (roomId: string) => void;
+}
+
+function resolveInitialIdentity(roomId: string) {
+  const params = new URLSearchParams(window.location.search);
+  const reclaimId = params.get('reclaim')?.trim();
+  if (reclaimId && /^[a-z0-9]{8,48}$/i.test(reclaimId)) {
+    const cleanUrl = `${window.location.pathname}`;
+    window.history.replaceState({}, '', cleanUrl);
+    const existing = loadRoomProfile(roomId) ?? loadGlobalProfile();
+    return {
+      memberId: reclaimId,
+      nickname: existing?.nickname || 'Member',
+      avatar: (existing?.avatar ?? 'cat') as AvatarId,
+      reclaim: true,
+    };
+  }
+  return loadRoomProfile(roomId);
+}
+
+export function RoomView({
+  roomId,
+  lang,
+  isDark,
+  onToggleLang,
+  onToggleTheme,
+  onBackHome,
+  onSwitchRoom,
+}: RoomViewProps) {
+  const [identity, setIdentity] = useState<{
+    memberId: string;
+    nickname: string;
+    avatar: AvatarId;
+    passcode?: string;
+    reclaim?: boolean;
+  } | null>(() => resolveInitialIdentity(roomId));
+
+  const [activeTab, setActiveTab] = useState<ActiveTab>('presence');
+  const [copiedInvite, setCopiedInvite] = useState(false);
+  const [showKeepsakes, setShowKeepsakes] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<'me' | 'nook'>('me');
+  const [showInviteFallback, setShowInviteFallback] = useState(false);
+  const [polaroidPreview, setPolaroidPreview] = useState<ExportedPolaroid | null>(null);
+  const [ripples, setRipples] = useState<ActiveRipple[]>([]);
+  const [unlockToast, setUnlockToast] = useState<string | null>(null);
+  const [arrivalToast, setArrivalToast] = useState<string | null>(null);
+  const [focusToast, setFocusToast] = useState<string | null>(null);
+  const [connectTimedOut, setConnectTimedOut] = useState(false);
+  const [customLabel, setCustomLabel] = useState<string>(
+    () => loadRecentRooms().find((r) => r.roomId === roomId.toLowerCase())?.customLabel ?? ''
+  );
+  const [catWiggling, setCatWiggling] = useState(false);
+  const [catBubbleText, setCatBubbleText] = useState<string | null>(null);
+  const [remoteCursor, setRemoteCursor] = useState<RemoteCursorState | null>(null);
+
+  const [localVolume, setLocalVolume] = useState(0.72);
+  const [localMuted, setLocalMuted] = useState(false);
+  const [needsAudioTap, setNeedsAudioTap] = useState(false);
+
+  const prevRevealedRoundRef = useRef<string | null>(null);
+  const prevStageRef = useRef<number | null>(null);
+  const prevPartnerPresentRef = useRef<boolean | null>(null);
+  const prevPartnerOnlineRef = useRef<boolean | null>(null);
+  const remoteCursorTimerRef = useRef<number | null>(null);
+  const remoteStrokeAuthorRef = useRef<Map<string, { name: string; color: string }>>(new Map());
+  const membersRef = useRef<{ id: string; nickname: string }[]>([]);
+  const selfIdRef = useRef<string | null>(identity?.memberId ?? null);
+
+  useEffect(() => {
+    const unlock = () => {
+      audioEngine.unlock();
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true, once: true });
+    window.addEventListener('touchstart', unlock, { passive: true, once: true });
+    window.addEventListener('keydown', unlock, { passive: true, once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('touchstart', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
+
+  const handleIncomingNudge = useCallback(
+    (event: NudgeEvent) => {
+      const meta = NUDGES.find((n) => n.id === event.nudgeId);
+      if (!meta) return;
+      triggerHaptic([16, 40, 16]);
+      audioEngine.playGentleChime('nudge');
+
+      const isSelf = event.fromId === selfIdRef.current;
+      const message = isSelf
+        ? lang === 'zh'
+          ? `你轻轻碰了碰角落：${meta.zh}`
+          : `Sent a soft ripple: ${meta.en.toLowerCase()}`
+        : lang === 'zh'
+        ? meta.toastZh(event.fromName)
+        : meta.toastEn(event.fromName);
+
+      const ripple: ActiveRipple = {
+        id: `${event.id}-${Date.now()}`,
+        nudgeId: event.nudgeId,
+        color: meta.color,
+        message,
+      };
+      setRipples((prev) => [...prev.slice(-1), ripple]);
+      window.setTimeout(() => {
+        setRipples((prev) => prev.filter((r) => r.id !== ripple.id));
+      }, 3600);
+    },
+    [lang]
+  );
+
+  const handleCatPetted = useCallback(
+    (info: { byId: string; byName: string }) => {
+      setCatWiggling(true);
+      const isSelf = info.byId === selfIdRef.current;
+      setCatBubbleText(
+        isSelf
+          ? lang === 'zh'
+            ? '小猫舒服地呼噜起来~'
+            : 'The cat purrs softly~'
+          : lang === 'zh'
+          ? `${info.byName} 顺手撸了撸打盹小猫 · 呼噜~`
+          : `${info.byName} petted the cat · purr~`
+      );
+      audioEngine.playGentleChime('purr');
+      triggerHaptic(12);
+      window.setTimeout(() => setCatWiggling(false), 1400);
+      window.setTimeout(() => setCatBubbleText(null), 3200);
+    },
+    [lang]
+  );
+
+  const bumpRemoteCursorTimer = useCallback(() => {
+    if (remoteCursorTimerRef.current) window.clearTimeout(remoteCursorTimerRef.current);
+    remoteCursorTimerRef.current = window.setTimeout(() => {
+      setRemoteCursor(null);
+    }, 1500);
+  }, []);
+
+  const handleRemoteStrokeStart = useCallback(
+    (stroke: DoodleStroke) => {
+      const author = membersRef.current.find((m) => m.id === stroke.authorId);
+      const name = author?.nickname ?? 'TA';
+      const cursorColor = stroke.isEraser ? '#6A655C' : stroke.color || '#9D5536';
+      remoteStrokeAuthorRef.current.set(stroke.id, { name, color: cursorColor });
+      const pt = stroke.points[stroke.points.length - 1];
+      if (pt) {
+        setRemoteCursor({ x: pt.x, y: pt.y, authorName: name, color: cursorColor });
+        bumpRemoteCursorTimer();
+      }
+    },
+    [bumpRemoteCursorTimer]
+  );
+
+  const handleRemoteStrokeAppend = useCallback(
+    (strokeId: string, points: DoodlePoint[]) => {
+      const pt = points[points.length - 1];
+      if (!pt) return;
+      const meta = remoteStrokeAuthorRef.current.get(strokeId);
+      setRemoteCursor((prev) => ({
+        x: pt.x,
+        y: pt.y,
+        authorName: meta?.name ?? prev?.authorName ?? 'TA',
+        color: meta?.color ?? prev?.color ?? '#9D5536',
+      }));
+      bumpRemoteCursorTimer();
+    },
+    [bumpRemoteCursorTimer]
+  );
+
+  const handleRemoteStrokeEnd = useCallback((strokeId: string) => {
+    remoteStrokeAuthorRef.current.delete(strokeId);
+    if (remoteCursorTimerRef.current) window.clearTimeout(remoteCursorTimerRef.current);
+    remoteCursorTimerRef.current = window.setTimeout(() => {
+      setRemoteCursor(null);
+    }, 350);
+  }, []);
+
+  const { status, snapshot, selfId, error, send } = useNookSocket({
+    roomId,
+    identity,
+    onNudge: handleIncomingNudge,
+    onCatPetted: handleCatPetted,
+    onRemoteStrokeStart: handleRemoteStrokeStart,
+    onRemoteStrokeAppend: handleRemoteStrokeAppend,
+    onRemoteStrokeEnd: handleRemoteStrokeEnd,
+  });
+
+  useEffect(() => {
+    if (selfId) selfIdRef.current = selfId;
+  }, [selfId]);
+
+  useEffect(() => {
+    if (snapshot) {
+      setConnectTimedOut(false);
+      membersRef.current = snapshot.members.map((m) => ({ id: m.id, nickname: m.nickname }));
+      return;
+    }
+    if (!identity) return;
+    const timer = window.setTimeout(() => setConnectTimedOut(true), 6000);
+    return () => window.clearTimeout(timer);
+  }, [snapshot, identity]);
+
+  useEffect(() => {
+    if (!snapshot || !selfId) return;
+    const self = snapshot.members.find((m) => m.id === selfId);
+    const partner = snapshot.members.find((m) => m.id !== selfId);
+    if (self) {
+      saveRoomProfile(roomId, {
+        memberId: self.id,
+        nickname: self.nickname,
+        avatar: self.avatar,
+      });
+    }
+    recordRecentRoom(roomId, { partnerName: partner?.nickname, vibe: snapshot.vibe });
+  }, [roomId, snapshot?.members, snapshot?.vibe, selfId]);
+
+  useEffect(() => {
+    const restoreTitle = () => {
+      if (!document.hidden) {
+        document.title =
+          lang === 'zh' ? 'TwoNook · 两个人的安静角落' : 'TwoNook · A quiet nook for two';
+      }
+    };
+    document.addEventListener('visibilitychange', restoreTitle);
+    return () => document.removeEventListener('visibilitychange', restoreTitle);
+  }, [lang]);
+
+  useEffect(() => {
+    if (!snapshot || !selfId) return;
+    const partner = snapshot.members.find((m) => m.id !== selfId);
+    const partnerExists = Boolean(partner);
+    const partnerOnline = Boolean(partner?.online);
+
+    if (prevPartnerPresentRef.current === null) {
+      prevPartnerPresentRef.current = partnerExists;
+      prevPartnerOnlineRef.current = partnerOnline;
+      return;
+    }
+
+    if (!prevPartnerPresentRef.current && partnerExists && partner) {
+      audioEngine.playGentleChime('reveal');
+      triggerHaptic([20, 40, 20, 40, 30]);
+      const msg =
+        lang === 'zh'
+          ? `${partner.nickname} 接受了邀请，推门走进了角落！`
+          : `${partner.nickname} accepted your invite and stepped in!`;
+      setArrivalToast(msg);
+      if (document.hidden) {
+        document.title = `✨ ${msg} · TwoNook`;
+      }
+      window.setTimeout(() => setArrivalToast(null), 5000);
+    } else if (prevPartnerOnlineRef.current === false && partnerOnline && partner) {
+      audioEngine.playGentleChime('nudge');
+      triggerHaptic(16);
+      const msg =
+        lang === 'zh'
+          ? `${partner.nickname} 回到了角落里`
+          : `${partner.nickname} is back in the nook`;
+      setArrivalToast(msg);
+      if (document.hidden) {
+        document.title = `🌿 ${msg} · TwoNook`;
+      }
+      window.setTimeout(() => setArrivalToast(null), 4000);
+    }
+
+    prevPartnerPresentRef.current = partnerExists;
+    prevPartnerOnlineRef.current = partnerOnline;
+  }, [snapshot?.members, selfId, lang]);
+
+  useEffect(() => {
+    if (!snapshot) return;
+    const stage = getUnlockedStageIndex(snapshot.warmthPoints);
+    if (prevStageRef.current === null) {
+      prevStageRef.current = stage;
+      return;
+    }
+    if (stage > prevStageRef.current) {
+      prevStageRef.current = stage;
+      const unlocked = WINDOWSILL_MILESTONES[stage];
+      if (unlocked) {
+        audioEngine.playGentleChime('reveal');
+        triggerHaptic([18, 35, 22]);
+        setUnlockToast(
+          lang === 'zh'
+            ? `窗台悄悄长出了新风景：${unlocked.title.zh}`
+            : `Something new bloomed on your sill: ${unlocked.title.en}`
+        );
+        window.setTimeout(() => setUnlockToast(null), 4500);
+      }
+    }
+  }, [snapshot?.warmthPoints, lang]);
+
+  useEffect(() => {
+    const round = snapshot?.promptRound;
+    if (round?.revealed && prevRevealedRoundRef.current !== round.roundId) {
+      prevRevealedRoundRef.current = round.roundId;
+      audioEngine.playGentleChime('reveal');
+      triggerHaptic([20, 45, 25]);
+    }
+  }, [snapshot?.promptRound?.roundId, snapshot?.promptRound?.revealed]);
+
+  useEffect(() => {
+    const sound = snapshot?.soundscape;
+    if (!sound || !sound.active) {
+      audioEngine.stop();
+      setNeedsAudioTap(false);
+      return;
+    }
+
+    if (localMuted) {
+      audioEngine.setMuted(true);
+      return;
+    }
+
+    audioEngine.setVolume(localVolume);
+    audioEngine.setMuted(false);
+    audioEngine.playTrack(sound.track).then((running) => {
+      setNeedsAudioTap(!running);
+    });
+  }, [snapshot?.soundscape.active, snapshot?.soundscape.track, localMuted]);
+
+  useEffect(() => {
+    return () => {
+      audioEngine.stop();
+      if (remoteCursorTimerRef.current) window.clearTimeout(remoteCursorTimerRef.current);
+    };
+  }, []);
+
+  const handleToggleSound = (track: SoundTrackId, active: boolean) => {
+    triggerHaptic(12);
+    if (active) {
+      setLocalMuted(false);
+      audioEngine.setMuted(false);
+      audioEngine.setVolume(localVolume);
+      void audioEngine.playTrack(track).then((running) => setNeedsAudioTap(!running));
+    } else {
+      audioEngine.stop();
+    }
+    send({ type: 'set_soundscape', active, track });
+  };
+
+  const handleUnlockAudio = () => {
+    if (!snapshot?.soundscape.active) return;
+    setLocalMuted(false);
+    audioEngine.setMuted(false);
+    audioEngine.setVolume(localVolume);
+    void audioEngine.playTrack(snapshot.soundscape.track).then((running) => {
+      setNeedsAudioTap(!running);
+    });
+  };
+
+  const handleToggleMute = () => {
+    const next = !localMuted;
+    setLocalMuted(next);
+    audioEngine.setMuted(next);
+  };
+
+  useEffect(() => {
+    if (error?.code === 'ROOM_NOT_FOUND') {
+      clearRoomProfile(roomId);
+      removeRecentRoom(roomId);
+    }
+  }, [error?.code, roomId]);
+
+  const handleCompleteFocus = useCallback(() => {
+    send({ type: 'set_focus', action: 'complete' });
+    audioEngine.playGentleChime('reveal');
+    triggerHaptic([16, 40, 20]);
+    setFocusToast(
+      lang === 'zh'
+        ? '这一段静心陪伴完成啦，起身伸个懒腰吧'
+        : 'Quiet focus complete — stretch and take a breath'
+    );
+    window.setTimeout(() => setFocusToast(null), 4800);
+  }, [send, lang]);
+
+  const handleCopyInvite = async () => {
+    if (!snapshot) return;
+    const self = snapshot.members.find((m) => m.id === selfId);
+    const url = `${window.location.origin}/r/${snapshot.roomId}`;
+    const text = buildInviteMessage(lang, self?.nickname ?? 'Someone', url, snapshot.hasPasscode);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedInvite(true);
+      triggerHaptic(14);
+      window.setTimeout(() => setCopiedInvite(false), 2200);
+    } catch {
+      setSettingsTab('nook');
+      setShowInviteFallback(true);
+      setShowSettings(true);
+    }
+  };
+
+  if (status === 'error' && error?.code === 'ROOM_NOT_FOUND') {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center px-5 py-8 text-center">
+        <div className="nook-card rounded-[24px] p-6 sm:p-8 max-w-md w-full space-y-4">
+          <img src="/icon.svg" alt="TwoNook" className="w-12 h-12 rounded-2xl mx-auto" />
+          <h1 className="font-serif-editorial text-2xl font-semibold">
+            {t(lang, '这个角落已过期或不存在', 'This nook is no longer available')}
+          </h1>
+          <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+            {t(
+              lang,
+              `房号 #${roomId} 已超过 90 天静默期被温柔清理，或房号输入有误。你可以随时留一扇新的两人窗台。`,
+              `Room #${roomId} has expired after 90 quiet days or no longer exists. You can open a fresh nook in 3 seconds.`
+            )}
+          </p>
+          <button
+            type="button"
+            onClick={onBackHome}
+            className="inline-flex items-center justify-center gap-1.5 min-h-[48px] px-6 rounded-2xl text-sm font-semibold cursor-pointer"
+            style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+          >
+            <Home className="w-4 h-4" />
+            {t(lang, '返回首页留新角落', 'Back home & open a nook')}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!identity || (status === 'error' && error)) {
+    const errorMsg =
+      error?.code === 'PASSCODE_INVALID'
+        ? t(lang, '4 位口令不正确，请再确认一下哦', 'Incorrect 4-digit passcode')
+        : error?.code === 'PASSCODE_REQUIRED'
+        ? t(lang, '这个角落设有 4 位口令', 'This nook requires a 4-digit passcode')
+        : error?.code === 'ROOM_LOCKED'
+        ? t(lang, '这个角落已被锁定，暂不接受新成员', 'This nook is locked')
+        : error?.code === 'ROOM_FULL'
+        ? t(lang, '这个角落已经坐满 2 人啦', 'This nook already has two members')
+        : error?.message ?? null;
+
+    return (
+      <JoinRoomView
+        roomId={roomId}
+        lang={lang}
+        isDark={isDark}
+        initialError={errorMsg}
+        onToggleLang={onToggleLang}
+        onToggleTheme={onToggleTheme}
+        onBackHome={onBackHome}
+        onConfirmJoin={(nextId) => {
+          setIdentity(nextId);
+        }}
+      />
+    );
+  }
+
+  if (!snapshot || !selfId) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 px-5 text-center">
+        <img src="/icon.svg" alt="TwoNook" className="w-12 h-12 rounded-2xl animate-pulse" />
+        <p className="text-sm font-medium" style={{ color: 'var(--ink-soft)' }}>
+          {connectTimedOut
+            ? t(lang, '连接有点慢，可能网络不稳定或这个角落已过期', 'Taking longer than usual — check your connection or room link')
+            : t(lang, '正在点亮你们的窗台…', 'Connecting to your nook...')}
+        </p>
+        {connectTimedOut && (
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-5 rounded-full text-xs font-semibold cursor-pointer"
+              style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              {t(lang, '重试连接', 'Retry')}
+            </button>
+            <button
+              type="button"
+              onClick={onBackHome}
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-5 rounded-full text-xs font-semibold cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg-card)',
+                color: 'var(--ink-soft)',
+                border: '1px solid var(--border-warm)',
+              }}
+            >
+              <Home className="w-3.5 h-3.5" />
+              {t(lang, '返回首页', 'Back home')}
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const promptNeedsMyAnswer = Boolean(
+    snapshot.promptRound &&
+      !snapshot.promptRound.revealed &&
+      !snapshot.promptRound.submittedIds.includes(selfId)
+  );
+
+  const navTabs = [
+    { id: 'presence' as const, icon: CloudRain, zh: '无声陪伴', en: 'Presence', dot: false },
+    { id: 'prompt' as const, icon: Sparkles, zh: '默契翻牌', en: 'Prompts', dot: promptNeedsMyAnswer },
+    { id: 'doodle' as const, icon: Palette, zh: '同屏涂鸦', en: 'Doodle', dot: Boolean(remoteCursor) },
+  ];
+
+  return (
+    <div className="min-h-screen pb-24 sm:pb-12 relative">
+      {/* Bespoke Gentle Nudge Animations & Floating Toast Overlay */}
+      <div aria-live="polite">
+        {(ripples.length > 0 || unlockToast || arrivalToast || focusToast) && (
+          <div className="fixed inset-0 z-40 pointer-events-none flex items-center justify-center overflow-hidden">
+            {ripples.length > 0 && (
+              <NudgeStageOverlay
+                key={ripples[ripples.length - 1].id}
+                nudgeId={ripples[ripples.length - 1].nudgeId}
+                color={ripples[ripples.length - 1].color}
+                isDark={isDark}
+              />
+            )}
+
+            <div className="fixed top-16 inset-x-4 flex flex-col items-center gap-2">
+              {arrivalToast && (
+                <div
+                  role="status"
+                  className="px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold shadow-lg animate-float-toast"
+                  style={{
+                    backgroundColor: 'var(--terracotta-fill)',
+                    color: 'var(--on-terracotta)',
+                  }}
+                >
+                  {arrivalToast}
+                </div>
+              )}
+              {unlockToast && (
+                <div
+                  role="status"
+                  className="px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold shadow-lg animate-float-toast"
+                  style={{
+                    backgroundColor: 'var(--sage-fill)',
+                    color: 'var(--on-sage)',
+                  }}
+                >
+                  {unlockToast}
+                </div>
+              )}
+              {focusToast && (
+                <div
+                  role="status"
+                  className="px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold shadow-lg animate-float-toast"
+                  style={{
+                    backgroundColor: 'var(--sage-fill)',
+                    color: 'var(--on-sage)',
+                  }}
+                >
+                  {focusToast}
+                </div>
+              )}
+              {ripples.map((r) => (
+                <div
+                  key={`toast-${r.id}`}
+                  role="status"
+                  className="px-4 py-2.5 rounded-full text-xs sm:text-sm font-medium shadow-lg animate-float-toast backdrop-blur-md"
+                  style={{
+                    backgroundColor: isDark ? 'rgba(37,41,38,0.94)' : 'rgba(253,251,247,0.95)',
+                    color: 'var(--ink)',
+                    border: `1.5px solid ${r.color}`,
+                  }}
+                >
+                  {r.message}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Streamlined 4-Control Sticky Header (Roomy >=40px Tap Targets) */}
+      <header
+        className="sticky top-0 z-30 backdrop-blur-md"
+        style={{
+          backgroundColor: isDark ? 'rgba(28,31,29,0.86)' : 'rgba(246,241,232,0.86)',
+          borderBottom: '1px solid var(--border-warm)',
+        }}
+      >
+        <div className="max-w-2xl mx-auto px-3.5 sm:px-4 h-14 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={onBackHome}
+              aria-label={t(lang, '返回首页', 'Back to home')}
+              className="w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer transition-colors shrink-0"
+              style={{
+                backgroundColor: 'var(--bg-card)',
+                color: 'var(--ink-soft)',
+                border: '1px solid var(--border-warm)',
+              }}
+            >
+              <Home className="w-4 h-4" />
+            </button>
+
+            <NookSwitcher
+              lang={lang}
+              currentRoomId={snapshot.roomId}
+              currentTitle={
+                customLabel ||
+                (() => {
+                  const p = snapshot.members.find((m) => m.id !== selfId);
+                  return p
+                    ? t(lang, `与 ${p.nickname}`, `With ${p.nickname}`)
+                    : t(lang, '等待对方接受', 'Waiting for +1');
+                })()
+              }
+              isConnected={status === 'connected'}
+              onSelectRoom={onSwitchRoom}
+              onCreateNew={onBackHome}
+            />
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {snapshot.members.length < 2 ? (
+              <button
+                type="button"
+                onClick={handleCopyInvite}
+                className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-full text-xs font-semibold cursor-pointer transition-transform active:scale-95"
+                style={{
+                  backgroundColor: copiedInvite ? 'var(--sage-fill)' : 'var(--terracotta-fill)',
+                  color: copiedInvite ? 'var(--on-sage)' : 'var(--on-terracotta)',
+                }}
+              >
+                {copiedInvite ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
+                <span>{copiedInvite ? t(lang, '已复制', 'Copied') : t(lang, '邀请 TA', 'Invite')}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                aria-label={t(lang, '切换昼夜氛围', 'Toggle day and night theme')}
+                className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors"
+                style={{
+                  backgroundColor: 'var(--bg-card)',
+                  color: 'var(--ink-soft)',
+                  border: '1px solid var(--border-warm)',
+                }}
+              >
+                {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsTab('me');
+                setShowInviteFallback(false);
+                setShowSettings(true);
+              }}
+              aria-label={t(lang, '角落设置与语言主题', 'Nook settings, language and theme')}
+              className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg-card)',
+                color: 'var(--ink-soft)',
+                border: '1px solid var(--border-warm)',
+              }}
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Gentle Weak-Network Reconnecting Strip */}
+        {status === 'reconnecting' && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="text-center py-1.5 px-3 text-xs font-medium flex items-center justify-center gap-1.5"
+            style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}
+          >
+            <WifiOff className="w-3.5 h-3.5 animate-pulse" />
+            <span>
+              {t(lang, '信号微弱，正在悄悄重连你们的角落…', 'Weak signal — quietly reconnecting...')}
+            </span>
+          </div>
+        )}
+      </header>
+
+      {/* Main Single-Column Sanctuary */}
+      <main className="max-w-2xl mx-auto px-3.5 sm:px-4 pt-3.5 space-y-4">
+        {/* Shared Cozy Windowsill Hero Stage */}
+        <WindowsillStage
+          lang={lang}
+          warmthPoints={snapshot.warmthPoints}
+          members={snapshot.members}
+          selfId={selfId}
+          soundscape={snapshot.soundscape}
+          localMuted={localMuted}
+          isDark={isDark}
+          catWiggling={catWiggling}
+          catBubbleText={catBubbleText}
+          copiedInvite={copiedInvite}
+          onPetCat={() => send({ type: 'pet_cat' })}
+          onOpenKeepsakes={() => setShowKeepsakes(true)}
+          onSelectMood={(mood) => send({ type: 'set_mood', mood })}
+          onInvitePartner={handleCopyInvite}
+          onToggleMute={handleToggleMute}
+        />
+
+        {/* Global Autoplay Unlock Banner (Visible on ALL tabs!) */}
+        {snapshot.soundscape.active && needsAudioTap && !localMuted && (
+          <button
+            type="button"
+            onClick={handleUnlockAudio}
+            className="w-full min-h-[48px] flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl text-xs font-medium cursor-pointer transition-opacity hover:opacity-95"
+            style={{
+              backgroundColor: 'var(--sage-soft)',
+              color: 'var(--sage)',
+              border: '1px solid var(--sage)',
+            }}
+          >
+            <span className="flex items-center gap-2 text-left">
+              <Volume2 className="w-4 h-4 shrink-0" />
+              {t(
+                lang,
+                '对方点亮了窗外声音，轻点此处加入同听',
+                'Your partner turned on the soundscape — tap to listen along'
+              )}
+            </span>
+            <span
+              className="px-3 py-1 rounded-full text-xs font-semibold shrink-0"
+              style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+            >
+              {t(lang, '加入同听', 'Listen')}
+            </span>
+          </button>
+        )}
+
+        {/* Desktop Segmented Switcher (Hidden on mobile where Bottom Thumb-Dock takes over!) */}
+        <nav
+          aria-label={t(lang, '角落模块切换', 'Nook sections')}
+          className="hidden sm:grid grid-cols-3 gap-1.5 p-1.5 rounded-[18px]"
+          style={{
+            backgroundColor: 'var(--bg-muted)',
+            border: '1px solid var(--border-warm)',
+          }}
+        >
+          {navTabs.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                aria-current={active ? 'page' : undefined}
+                onClick={() => setActiveTab(tab.id)}
+                className="relative flex items-center justify-center gap-1.5 min-h-[42px] rounded-2xl text-sm font-semibold transition-all cursor-pointer"
+                style={{
+                  backgroundColor: active ? 'var(--bg-card)' : 'transparent',
+                  color: active ? 'var(--ink)' : 'var(--ink-soft)',
+                  boxShadow: active ? '0 2px 10px rgba(0,0,0,0.06)' : 'none',
+                }}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{t(lang, tab.zh, tab.en)}</span>
+                {tab.dot && (
+                  <span
+                    className="w-2 h-2 rounded-full"
+                    style={{ backgroundColor: 'var(--terracotta-fill)' }}
+                  />
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Keep all 3 panels mounted via CSS hidden so tab switching NEVER wipes drafts! */}
+        <div className={activeTab === 'presence' ? '' : 'hidden'}>
+          <QuietPresencePanel
+            lang={lang}
+            soundscape={snapshot.soundscape}
+            focus={snapshot.focus}
+            recentNudge={snapshot.recentNudge}
+            serverNow={snapshot.serverNow}
+            members={snapshot.members}
+            selfId={selfId}
+            localVolume={localVolume}
+            localMuted={localMuted}
+            onSendNudge={(nudgeId) => send({ type: 'send_nudge', nudgeId })}
+            onToggleSound={handleToggleSound}
+            onChangeVolume={(vol) => {
+              setLocalVolume(vol);
+              if (vol > 0 && localMuted) setLocalMuted(false);
+              audioEngine.setMuted(false);
+              audioEngine.setVolume(vol);
+            }}
+            onToggleMute={handleToggleMute}
+            onStartFocus={(durationSec, label) =>
+              send({ type: 'set_focus', action: 'start', durationSec, label })
+            }
+            onStopFocus={() => send({ type: 'set_focus', action: 'stop' })}
+            onCompleteFocus={handleCompleteFocus}
+          />
+        </div>
+
+        <div className={activeTab === 'prompt' ? '' : 'hidden'}>
+          <BlindPromptPanel
+            lang={lang}
+            roomVibe={snapshot.vibe}
+            promptRound={snapshot.promptRound}
+            promptHistory={snapshot.promptHistory}
+            members={snapshot.members}
+            selfId={selfId}
+            copiedInvite={copiedInvite}
+            onInvitePartner={handleCopyInvite}
+            onDrawPrompt={(packId, promptId, customQuestion) =>
+              send({ type: 'draw_prompt', packId, promptId, customQuestion })
+            }
+            onTypingChange={(isTyping) => send({ type: 'prompt_typing', isTyping })}
+            onSubmitAnswer={(roundId, answer) => send({ type: 'submit_prompt', roundId, answer })}
+            onReact={(roundId, targetMemberId, reaction) =>
+              send({ type: 'react_prompt', roundId, targetMemberId, reaction })
+            }
+            onOpenPolaroid={(p) => setPolaroidPreview(p)}
+          />
+        </div>
+
+        <div className={activeTab === 'doodle' ? '' : 'hidden'}>
+          <DoodleWallPanel
+            lang={lang}
+            isDark={isDark}
+            isVisible={activeTab === 'doodle'}
+            strokes={snapshot.doodleStrokes}
+            wallNotes={snapshot.wallNotes}
+            members={snapshot.members}
+            selfId={selfId}
+            remoteCursor={remoteCursor}
+            onStrokeStart={(stroke) => send({ type: 'stroke_start', stroke })}
+            onStrokeAppend={(strokeId, points) => send({ type: 'stroke_append', strokeId, points })}
+            onStrokeEnd={(strokeId) => send({ type: 'stroke_end', strokeId })}
+            onUndo={() => send({ type: 'doodle_undo' })}
+            onClear={() => send({ type: 'doodle_clear' })}
+            onPinNote={(caption) => send({ type: 'pin_note', caption })}
+            onDeleteNote={(noteId) => send({ type: 'delete_note', noteId })}
+            onOpenPolaroid={(p) => setPolaroidPreview(p)}
+          />
+        </div>
+      </main>
+
+      {/* Mobile Fixed One-Handed Bottom Thumb-Dock (with Safe Area Inset!) */}
+      <nav
+        aria-label={t(lang, '底部模块导航', 'Bottom navigation')}
+        className="sm:hidden fixed bottom-0 inset-x-0 z-30 backdrop-blur-md px-3 pt-2 safe-pb-dock"
+        style={{
+          backgroundColor: isDark ? 'rgba(28,31,29,0.92)' : 'rgba(253,251,247,0.92)',
+          borderTop: '1px solid var(--border-warm)',
+        }}
+      >
+        <div className="max-w-md mx-auto grid grid-cols-3 gap-1.5">
+          {navTabs.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                aria-current={active ? 'page' : undefined}
+                onClick={() => setActiveTab(tab.id)}
+                className="relative flex flex-col items-center justify-center gap-0.5 min-h-[48px] rounded-2xl text-xs font-semibold transition-all cursor-pointer active:scale-95"
+                style={{
+                  backgroundColor: active ? 'var(--sage-soft)' : 'transparent',
+                  color: active ? 'var(--sage)' : 'var(--ink-soft)',
+                }}
+              >
+                <div className="relative">
+                  <Icon className="w-5 h-5" />
+                  {tab.dot && (
+                    <span
+                      className="absolute -top-0.5 -right-1.5 w-2 h-2 rounded-full"
+                      style={{ backgroundColor: 'var(--terracotta-fill)' }}
+                    />
+                  )}
+                </div>
+                <span className="text-[11px]">{t(lang, tab.zh, tab.en)}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Accessible Modals */}
+      {showKeepsakes && (
+        <KeepsakesModal
+          lang={lang}
+          warmthPoints={snapshot.warmthPoints}
+          onClose={() => setShowKeepsakes(false)}
+        />
+      )}
+
+      {showSettings && (
+        <SettingsModal
+          lang={lang}
+          isDark={isDark}
+          snapshot={snapshot}
+          selfId={selfId}
+          customLabel={customLabel}
+          initialTab={settingsTab}
+          showInviteFallback={showInviteFallback}
+          onToggleLang={onToggleLang}
+          onToggleTheme={onToggleTheme}
+          onUpdateCustomLabel={(label) => {
+            setCustomLabel(label.trim());
+            updateRecentRoomLabel(snapshot.roomId, label);
+          }}
+          onUpdateProfile={(nickname, avatar) =>
+            send({ type: 'update_profile', nickname, avatar })
+          }
+          onUpdateSettings={(settings) =>
+            send({ type: 'update_room_settings', ...settings })
+          }
+          onForgetRoom={() => {
+            removeRecentRoom(snapshot.roomId);
+            clearRoomProfile(snapshot.roomId);
+            setShowSettings(false);
+            onBackHome();
+          }}
+          onClose={() => {
+            setShowSettings(false);
+            setShowInviteFallback(false);
+          }}
+        />
+      )}
+
+      {polaroidPreview && (
+        <PolaroidPreviewModal
+          lang={lang}
+          polaroid={polaroidPreview}
+          onClose={() => setPolaroidPreview(null)}
+        />
+      )}
+    </div>
+  );
+}

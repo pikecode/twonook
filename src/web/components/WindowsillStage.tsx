@@ -1,0 +1,670 @@
+import { useMemo, useState } from 'react';
+import { MOODS, t } from '@shared/i18n';
+import type { Lang, MoodId, RoomMember, SoundscapeState } from '@shared/protocol';
+import { getUnlockedStageIndex, WINDOWSILL_MILESTONES } from '@shared/windowsill';
+import { Check, Share2, Sparkles, SunMoon, Volume2, VolumeX } from 'lucide-react';
+import { AvatarIcon } from './AvatarIcon';
+
+export type SkyPeriod = 'dawn' | 'day' | 'dusk' | 'night';
+type SkyOverride = 'auto' | SkyPeriod;
+
+interface WindowsillStageProps {
+  lang: Lang;
+  warmthPoints: number;
+  members: RoomMember[];
+  selfId: string;
+  soundscape: SoundscapeState;
+  localMuted: boolean;
+  isDark: boolean;
+  catWiggling: boolean;
+  catBubbleText: string | null;
+  copiedInvite: boolean;
+  onPetCat: () => void;
+  onOpenKeepsakes: () => void;
+  onSelectMood: (mood: MoodId) => void;
+  onInvitePartner: () => void;
+  onToggleMute: () => void;
+}
+
+function detectSkyPeriod(isDark: boolean): SkyPeriod {
+  if (isDark) return 'night';
+  const hour = new Date().getHours();
+  if (hour >= 5 && hour < 9) return 'dawn';
+  if (hour >= 9 && hour < 17) return 'day';
+  if (hour >= 17 && hour < 20) return 'dusk';
+  return 'night';
+}
+
+const SKY_GRADIENTS: Record<SkyPeriod, [string, string, string]> = {
+  dawn: ['#E6CBB8', '#EEDAC6', '#C8D6CE'],
+  day: ['#BFD3CE', '#DAE5DE', '#F3EDE1'],
+  dusk: ['#6E7083', '#C98E76', '#EBC194'],
+  night: ['#1B242B', '#28363E', '#3A4A4D'],
+};
+
+const SKY_CYCLE: SkyOverride[] = ['auto', 'dawn', 'day', 'dusk', 'night'];
+
+const SKY_LABELS: Record<SkyOverride, { zh: string; en: string }> = {
+  auto: { zh: '随时间', en: 'Auto' },
+  dawn: { zh: '晨光', en: 'Dawn' },
+  day: { zh: '午后', en: 'Day' },
+  dusk: { zh: '晚霞', en: 'Dusk' },
+  night: { zh: '星空', en: 'Night' },
+};
+
+export function WindowsillStage({
+  lang,
+  warmthPoints,
+  members,
+  selfId,
+  soundscape,
+  localMuted,
+  isDark,
+  catWiggling,
+  catBubbleText,
+  copiedInvite,
+  onPetCat,
+  onOpenKeepsakes,
+  onSelectMood,
+  onInvitePartner,
+  onToggleMute,
+}: WindowsillStageProps) {
+  const [skyOverride, setSkyOverride] = useState<SkyOverride>('auto');
+
+  const skyPeriod = useMemo(
+    () => (skyOverride === 'auto' ? detectSkyPeriod(isDark) : skyOverride),
+    [skyOverride, isDark]
+  );
+  const [skyTop, skyMid, skyBot] = SKY_GRADIENTS[skyPeriod];
+
+  const unlockedStage = getUnlockedStageIndex(warmthPoints);
+  const currentMilestone = WINDOWSILL_MILESTONES[unlockedStage];
+
+  const isRaining = soundscape.active && soundscape.track === 'rain';
+  const isFireplace = soundscape.active && soundscape.track === 'fireplace';
+  const isWindy = soundscape.active && soundscape.track === 'wind';
+  const isPink = soundscape.active && soundscape.track === 'pink';
+  const isNightSky = skyPeriod === 'night' || skyPeriod === 'dusk';
+
+  const selfMember = members.find((m) => m.id === selfId) ?? null;
+  const partnerMember = members.find((m) => m.id !== selfId) ?? null;
+
+  const getMoodMeta = (mood: MoodId) => MOODS.find((m) => m.id === mood) ?? null;
+
+  const cycleSky = () => {
+    const idx = SKY_CYCLE.indexOf(skyOverride);
+    setSkyOverride(SKY_CYCLE[(idx + 1) % SKY_CYCLE.length]);
+  };
+
+  return (
+    <section className="nook-card rounded-[24px] overflow-hidden transition-colors duration-500">
+      {/* Top Illustrated SVG Windowsill */}
+      <div className="relative select-none">
+        <svg
+          viewBox="0 0 640 272"
+          className="w-full h-auto block"
+          role="img"
+          aria-label={t(lang, '两人共享的治愈窗台插画', 'Shared cozy windowsill illustration')}
+        >
+          <defs>
+            <linearGradient id="nookSkyGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={skyTop} />
+              <stop offset="55%" stopColor={skyMid} />
+              <stop offset="100%" stopColor={skyBot} />
+            </linearGradient>
+
+            <linearGradient id="nookWallGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={isDark ? '#2B302C' : '#F3ECE1'} />
+              <stop offset="100%" stopColor={isDark ? '#232724' : '#EAE0D2'} />
+            </linearGradient>
+
+            <linearGradient id="nookSillGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={isDark ? '#7B5A45' : '#C99875'} />
+              <stop offset="100%" stopColor={isDark ? '#5A4131' : '#A97856'} />
+            </linearGradient>
+
+            <linearGradient id="curtainLeft" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor={isDark ? '#3B413C' : '#E7DEC9'} />
+              <stop offset="100%" stopColor={isDark ? '#2F3530' : '#F5EFE3'} stopOpacity="0.88" />
+            </linearGradient>
+
+            <linearGradient id="curtainRight" x1="1" y1="0" x2="0" y2="0">
+              <stop offset="0%" stopColor={isDark ? '#3B413C' : '#E7DEC9'} />
+              <stop offset="100%" stopColor={isDark ? '#2F3530' : '#F5EFE3'} stopOpacity="0.88" />
+            </linearGradient>
+
+            <linearGradient id="sunBeamGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor={skyPeriod === 'dusk' ? '#F5B982' : '#FFF4D4'} stopOpacity="0.24" />
+              <stop offset="100%" stopColor="#FFF4D4" stopOpacity="0" />
+            </linearGradient>
+
+            <radialGradient id="lampHalo" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#F5C97B" stopOpacity="0.58" />
+              <stop offset="55%" stopColor="#E5B57D" stopOpacity="0.18" />
+              <stop offset="100%" stopColor="#E5B57D" stopOpacity="0" />
+            </radialGradient>
+
+            <radialGradient id="hearthGlow" cx="50%" cy="100%" r="70%">
+              <stop offset="0%" stopColor="#E59256" stopOpacity="0.42" />
+              <stop offset="100%" stopColor="#E59256" stopOpacity="0" />
+            </radialGradient>
+
+            <clipPath id="windowGlassClip">
+              <path d="M120 218 V110 C120 44 210 16 320 16 C430 16 520 44 520 110 V218 Z" />
+            </clipPath>
+          </defs>
+
+          <rect width="640" height="272" fill="url(#nookWallGrad)" />
+
+          <g opacity={isDark ? 0.08 : 0.14} stroke={isDark ? '#E5B57D' : '#8C7A68'} strokeWidth="1">
+            <line x1="88" y1="0" x2="88" y2="228" />
+            <line x1="552" y1="0" x2="552" y2="228" />
+          </g>
+
+          {/* Window Glass Background */}
+          <g clipPath="url(#windowGlassClip)">
+            <rect x="115" y="10" width="410" height="215" fill="url(#nookSkyGrad)" />
+
+            <path
+              d="M115 188 Q205 150 310 174 T525 166 L525 223 L115 223 Z"
+              fill={isNightSky ? '#233236' : '#8EA69B'}
+              opacity="0.55"
+            />
+            <path
+              d="M115 202 Q245 176 365 192 T525 186 L525 223 L115 223 Z"
+              fill={isNightSky ? '#1A2629' : '#6A8678'}
+              opacity="0.6"
+            />
+
+            {isNightSky && (
+              <g fill="#F4CF8E" opacity="0.72">
+                <rect x="176" y="194" width="3" height="4" rx="1" />
+                <rect x="183" y="196" width="2.5" height="3.5" rx="1" />
+                <rect x="278" y="190" width="3" height="4" rx="1" />
+                <rect x="406" y="194" width="3" height="4" rx="1" />
+                <rect x="414" y="191" width="2.5" height="3.5" rx="1" />
+                <rect x="454" y="197" width="3" height="4" rx="1" />
+              </g>
+            )}
+
+            {skyPeriod === 'night' ? (
+              <g>
+                <circle cx="428" cy="70" r="18" fill="#F2DFBA" />
+                <circle cx="436" cy="65" r="16" fill={skyTop} />
+                {[
+                  [188, 64, 1.8],
+                  [234, 46, 1.4],
+                  [286, 74, 1.6],
+                  [354, 50, 1.9],
+                  [472, 90, 1.4],
+                  [208, 100, 1.3],
+                  [388, 94, 1.2],
+                ].map(([cx, cy, r], i) => (
+                  <circle
+                    key={i}
+                    cx={cx}
+                    cy={cy}
+                    r={r}
+                    fill="#F8EBD0"
+                    opacity="0.85"
+                    className={i % 2 === 0 ? 'animate-pulse' : ''}
+                  />
+                ))}
+              </g>
+            ) : (
+              <g>
+                <circle
+                  cx={skyPeriod === 'dawn' ? 215 : skyPeriod === 'dusk' ? 430 : 412}
+                  cy={skyPeriod === 'day' ? 66 : 94}
+                  r="24"
+                  fill={skyPeriod === 'dusk' ? '#F3B881' : '#F8DFAC'}
+                  opacity="0.92"
+                />
+                <g fill="#FCF9F4" opacity={skyPeriod === 'dusk' ? 0.35 : 0.65}>
+                  <ellipse cx="220" cy="82" rx="34" ry="11" />
+                  <ellipse cx="242" cy="76" rx="22" ry="10" />
+                  <ellipse cx="366" cy="110" rx="28" ry="8" />
+                </g>
+              </g>
+            )}
+
+            {skyPeriod !== 'night' && !isRaining && (
+              <polygon points="335,18 485,18 345,220 185,220" fill="url(#sunBeamGrad)" />
+            )}
+
+            {isRaining && (
+              <g stroke={isDark ? '#C8DCE0' : '#FFFFFF'} strokeWidth="1.5" strokeLinecap="round">
+                {[150, 185, 220, 260, 295, 335, 375, 415, 455, 490].map((x, idx) => (
+                  <line
+                    key={x}
+                    x1={x}
+                    y1={18 + (idx % 3) * 18}
+                    x2={x - 6}
+                    y2={34 + (idx % 3) * 18}
+                    className="animate-rain"
+                    style={{ animationDelay: `${idx * 0.16}s` }}
+                  />
+                ))}
+              </g>
+            )}
+
+            {isWindy && (
+              <g>
+                {[
+                  { x: 160, y: 76, delay: '0s' },
+                  { x: 250, y: 110, delay: '2.2s' },
+                  { x: 340, y: 84, delay: '4.1s' },
+                ].map((leaf, idx) => (
+                  <ellipse
+                    key={idx}
+                    cx={leaf.x}
+                    cy={leaf.y}
+                    rx="5"
+                    ry="2.5"
+                    fill="#6E927E"
+                    className="animate-leaf-drift"
+                    style={{ animationDelay: leaf.delay }}
+                  />
+                ))}
+              </g>
+            )}
+
+            {/* Warm floating light motes when Pink Noise is active */}
+            {isPink && (
+              <g>
+                {[
+                  [204, 134, '0s'],
+                  [288, 108, '1.4s'],
+                  [356, 146, '2.6s'],
+                  [432, 118, '0.8s'],
+                ].map(([cx, cy, delay], i) => (
+                  <circle
+                    key={i}
+                    cx={cx as number}
+                    cy={cy as number}
+                    r="3.2"
+                    fill="#F8E2B0"
+                    className="animate-mote"
+                    style={{ animationDelay: delay as string }}
+                  />
+                ))}
+              </g>
+            )}
+
+            {/* Stage 6: Fireflies outside window */}
+            {unlockedStage >= 5 && (
+              <g>
+                {[
+                  [192, 144, '0s'],
+                  [278, 126, '1.1s'],
+                  [392, 140, '2.2s'],
+                  [456, 120, '0.6s'],
+                  [334, 156, '2.9s'],
+                ].map(([cx, cy, delay], i) => (
+                  <g key={i} className="animate-firefly" style={{ animationDelay: delay as string }}>
+                    <circle cx={cx as number} cy={cy as number} r="5.5" fill="#F5D78E" opacity="0.28" />
+                    <circle cx={cx as number} cy={cy as number} r="2.2" fill="#FFF3C4" />
+                  </g>
+                ))}
+              </g>
+            )}
+          </g>
+
+          {/* Window Arch Frame & Mullions */}
+          <path
+            d="M120 218 V110 C120 44 210 16 320 16 C430 16 520 44 520 110 V218"
+            fill="none"
+            stroke={isDark ? '#464C47' : '#D5C9B8'}
+            strokeWidth="12"
+          />
+          <path
+            d="M120 218 V110 C120 44 210 16 320 16 C430 16 520 44 520 110 V218"
+            fill="none"
+            stroke={isDark ? '#58615A' : '#8C7E6D'}
+            strokeWidth="2"
+          />
+          <line x1="320" y1="18" x2="320" y2="218" stroke={isDark ? '#4B524D' : '#CBBFAD'} strokeWidth="6" />
+          <line x1="122" y1="124" x2="518" y2="124" stroke={isDark ? '#4B524D' : '#CBBFAD'} strokeWidth="6" />
+
+          {/* Soft Linen Curtains */}
+          <path d="M0 0 H104 C98 72 86 144 66 224 H0 Z" fill="url(#curtainLeft)" opacity="0.72" />
+          <path d="M42 0 C38 78 30 148 22 224" stroke={isDark ? '#262B27' : '#D4C7B4'} strokeWidth="1.5" opacity="0.45" fill="none" />
+          <path d="M640 0 H536 C542 72 554 144 574 224 H640 Z" fill="url(#curtainRight)" opacity="0.72" />
+          <path d="M598 0 C602 78 610 148 618 224" stroke={isDark ? '#262B27' : '#D4C7B4'} strokeWidth="1.5" opacity="0.45" fill="none" />
+
+          {/* Stage 6: Delicate Glass Wind Chime */}
+          {unlockedStage >= 5 && (
+            <g className="animate-chime">
+              <line x1="205" y1="30" x2="205" y2="60" stroke="#9B8D7B" strokeWidth="1.4" />
+              <path
+                d="M195 64 C195 55 215 55 215 64 L217 75 H193 Z"
+                fill="rgba(220, 238, 234, 0.72)"
+                stroke="#7EA298"
+                strokeWidth="1.5"
+              />
+              <line x1="205" y1="75" x2="205" y2="94" stroke="#9B8D7B" strokeWidth="1.2" />
+              <rect x="200" y="94" width="10" height="22" rx="2" fill="#E9C79F" stroke="#C07A58" strokeWidth="1" />
+            </g>
+          )}
+
+          {isFireplace && <rect x="0" y="128" width="640" height="144" fill="url(#hearthGlow)" />}
+
+          {/* Stage 3: Warm Amber Lamp Ambient Halo */}
+          {unlockedStage >= 2 && (
+            <circle cx="496" cy="164" r="78" fill="url(#lampHalo)" className="animate-lamp" />
+          )}
+
+          {/* Wooden Windowsill Shelf */}
+          <rect x="44" y="216" width="552" height="24" rx="10" fill="url(#nookSillGrad)" />
+          <rect x="64" y="240" width="512" height="10" rx="4" fill={isDark ? '#1A1D1B' : '#C9BCA9'} opacity="0.45" />
+
+          {/* Stage 0 Warm Detail: Tiny Folded Paper Note beside the pot before mugs arrive */}
+          {unlockedStage < 3 && (
+            <g opacity="0.9">
+              <path d="M232 216 L248 202 L274 206 L262 216 Z" fill="#FCF9F4" stroke="#B7A995" strokeWidth="1.2" strokeLinejoin="round" />
+              <line x1="244" y1="210" x2="262" y2="211" stroke="#C07A58" strokeWidth="1.2" opacity="0.65" />
+            </g>
+          )}
+
+          {/* Stage 1 & 2: Terracotta Pot & Tender Green Sprout */}
+          <g>
+            <path d="M138 190 H182 L176 218 H144 Z" fill="#C07A58" stroke="#7E4B32" strokeWidth="1.6" strokeLinejoin="round" />
+            <rect x="134" y="184" width="52" height="8" rx="3.5" fill="#CE8A67" stroke="#7E4B32" strokeWidth="1.5" />
+            <ellipse cx="160" cy="184" rx="16" ry="3.5" fill="#6F5643" />
+
+            {unlockedStage >= 1 && (
+              <g>
+                <path d="M160 184 Q159 164 160 154" stroke="#4D6D5E" strokeWidth="2.8" strokeLinecap="round" fill="none" />
+                <path
+                  d="M160 164 C146 160 138 148 144 140 C154 140 162 150 160 164 Z"
+                  fill="#5B806E"
+                  stroke="#395246"
+                  strokeWidth="1.4"
+                />
+                <path
+                  d="M160 158 C174 153 182 141 176 133 C166 134 158 144 160 158 Z"
+                  fill="#759B88"
+                  stroke="#395246"
+                  strokeWidth="1.4"
+                />
+                {unlockedStage >= 3 && <circle cx="160" cy="142" r="3.5" fill="#F2D794" />}
+              </g>
+            )}
+          </g>
+
+          {/* Stage 4: Two Steaming Mugs */}
+          {unlockedStage >= 3 && (
+            <g>
+              <path d="M236 182 Q233 173 238 166" stroke={isDark ? '#E8DEC8' : '#FFFFFF'} strokeWidth="1.8" strokeLinecap="round" fill="none" className="animate-steam" />
+              <path d="M276 184 Q279 175 274 168" stroke={isDark ? '#E8DEC8' : '#FFFFFF'} strokeWidth="1.8" strokeLinecap="round" fill="none" className="animate-steam" style={{ animationDelay: '1.3s' }} />
+              <rect x="223" y="191" width="26" height="27" rx="5" fill="#6C8C7C" stroke="#3F574B" strokeWidth="1.6" />
+              <path d="M249 197 H254 C257 197 257 210 254 210 H249" fill="none" stroke="#3F574B" strokeWidth="1.6" />
+              <rect x="264" y="194" width="25" height="24" rx="5" fill="#FCF9F4" stroke="#8C7B6A" strokeWidth="1.6" />
+              <path d="M289 199 H294 C297 199 297 210 294 210 H289" fill="none" stroke="#8C7B6A" strokeWidth="1.6" />
+            </g>
+          )}
+
+          {/* Stage 5: Napping Sill Cat (Clickable!) */}
+          {unlockedStage >= 4 && (
+            <g
+              onClick={onPetCat}
+              className="cursor-pointer"
+              role="button"
+              tabIndex={0}
+              aria-label={t(lang, '摸摸打盹的小猫', 'Pet the napping sill cat')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onPetCat();
+                }
+              }}
+            >
+              <path
+                d="M342 212 C324 216 318 202 325 194"
+                fill="none"
+                stroke="#C99262"
+                strokeWidth="7"
+                strokeLinecap="round"
+                className={catWiggling ? 'animate-cat-wag' : ''}
+              />
+              <g className="animate-cat-breathe">
+                <ellipse cx="378" cy="204" rx="34" ry="18" fill="#DBA676" stroke="#6E4E34" strokeWidth="1.8" />
+                <path d="M366 188 Q369 194 365 199" stroke="#B67D4E" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+                <path d="M377 186 Q380 193 376 198" stroke="#B67D4E" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+                <circle cx="404" cy="199" r="15" fill="#E3B387" stroke="#6E4E34" strokeWidth="1.8" />
+                <path d="M394 188 L397 178 L404 185" fill="#E3B387" stroke="#6E4E34" strokeWidth="1.6" strokeLinejoin="round" />
+                <path d="M408 185 L415 179 L416 190" fill="#E3B387" stroke="#6E4E34" strokeWidth="1.6" strokeLinejoin="round" />
+                <path d="M397 199 Q400 202 403 199" stroke="#5A3F29" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+                <path d="M407 199 Q410 202 413 199" stroke="#5A3F29" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+              </g>
+              {/* Gentle subtle sparkle cue hinting the cat is tappable */}
+              <circle cx="422" cy="182" r="2.2" fill="#E5B57D" className="animate-pulse" />
+              {catWiggling && (
+                <text x="414" y="174" fontSize="14" fill="#C07A58" fontWeight="600">
+                  ♥
+                </text>
+              )}
+            </g>
+          )}
+
+          {/* Stage 3: Warm Amber Table Lamp */}
+          {unlockedStage >= 2 && (
+            <g>
+              <rect x="480" y="210" width="32" height="8" rx="4" fill="#635A52" />
+              <line x1="496" y1="182" x2="496" y2="210" stroke="#635A52" strokeWidth="4" strokeLinecap="round" />
+              <path
+                d="M474 183 L483 151 H509 L518 183 Z"
+                fill={isDark ? '#F2C98A' : '#E8BA7A'}
+                stroke="#8D673A"
+                strokeWidth="1.7"
+                strokeLinejoin="round"
+              />
+              <ellipse cx="496" cy="183" rx="22" ry="3.5" fill="#FCE5B8" opacity="0.85" />
+            </g>
+          )}
+        </svg>
+
+        {catBubbleText && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="absolute right-4 bottom-10 px-3 py-1.5 rounded-full text-xs font-medium shadow-md animate-float-toast pointer-events-none"
+            style={{
+              backgroundColor: 'var(--bg-card)',
+              color: 'var(--terracotta)',
+              border: '1px solid var(--border-warm)',
+            }}
+          >
+            {catBubbleText}
+          </div>
+        )}
+
+        {/* Top-left Quiet Keepsake Emblem (Zero XP numbers!) */}
+        <button
+          type="button"
+          onClick={onOpenKeepsakes}
+          className="absolute top-2.5 left-2.5 flex items-center gap-1.5 min-h-[36px] max-w-[44%] px-3 rounded-full text-xs font-medium backdrop-blur-md transition-transform active:scale-95 cursor-pointer"
+          style={{
+            backgroundColor: isDark ? 'rgba(28,31,29,0.78)' : 'rgba(253,251,247,0.88)',
+            color: 'var(--ink)',
+            border: '1px solid var(--border-warm)',
+          }}
+        >
+          <Sparkles className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--terracotta)' }} />
+          <span className="truncate">{t(lang, currentMilestone.title.zh, currentMilestone.title.en)}</span>
+        </button>
+
+        {/* Top-right Quick Audio Mute (when playing) + Sky Mood Pill */}
+        <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+          {soundscape.active && (
+            <button
+              type="button"
+              onClick={onToggleMute}
+              aria-label={localMuted ? t(lang, '取消本地静音', 'Unmute local sound') : t(lang, '本地静音', 'Mute local sound')}
+              className="flex min-h-[36px] px-2.5 rounded-full text-xs font-medium backdrop-blur-md items-center gap-1.5 cursor-pointer transition-transform active:scale-95"
+              style={{
+                backgroundColor: isDark ? 'rgba(28,31,29,0.78)' : 'rgba(253,251,247,0.88)',
+                color: localMuted ? 'var(--ink-faint)' : 'var(--sage)',
+                border: '1px solid var(--border-warm)',
+              }}
+            >
+              {localMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+              <span>
+                {soundscape.track === 'rain' && t(lang, '细雨', 'Rain')}
+                {soundscape.track === 'fireplace' && t(lang, '暖炉', 'Hearth')}
+                {soundscape.track === 'wind' && t(lang, '晚风', 'Breeze')}
+                {soundscape.track === 'pink' && t(lang, '粉噪', 'Pink')}
+              </span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={cycleSky}
+            title={t(lang, '轻点切换窗外天色', 'Switch window sky mood')}
+            aria-label={t(
+              lang,
+              `切换窗外天色（当前：${SKY_LABELS[skyOverride].zh}）`,
+              `Switch window sky mood (current: ${SKY_LABELS[skyOverride].en})`
+            )}
+            className="inline-flex items-center gap-1 min-h-[36px] px-2.5 rounded-full text-xs font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95"
+            style={{
+              backgroundColor: isDark ? 'rgba(28,31,29,0.78)' : 'rgba(253,251,247,0.88)',
+              color: 'var(--ink-soft)',
+              border: '1px solid var(--border-warm)',
+            }}
+          >
+            <SunMoon className="w-3.5 h-3.5 shrink-0" />
+            <span>{t(lang, SKY_LABELS[skyOverride].zh, SKY_LABELS[skyOverride].en)}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Presence Strip: Both Members + Quick Mood Selector */}
+      <div className="px-3.5 py-3 sm:px-5 space-y-2.5" style={{ borderTop: '1px solid var(--border-warm)' }}>
+        <div className="grid grid-cols-2 gap-2">
+          {/* Self Card */}
+          <div
+            className="flex items-center gap-2.5 p-2.5 rounded-2xl"
+            style={{ backgroundColor: 'var(--bg-muted)' }}
+          >
+            <div className="relative shrink-0">
+              <AvatarIcon avatar={selfMember?.avatar ?? 'cat'} size={36} />
+              <span
+                className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2"
+                style={{
+                  backgroundColor: '#4D8B66',
+                  '--tw-ring-color': 'var(--bg-muted)',
+                } as React.CSSProperties}
+              />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1">
+                <span className="text-sm font-semibold truncate">{selfMember?.nickname ?? 'You'}</span>
+                <span className="text-[11px] px-1.5 py-0.5 rounded-full" style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-soft)' }}>
+                  {t(lang, '我', 'Me')}
+                </span>
+              </div>
+              <p className="text-xs truncate" style={{ color: 'var(--ink-soft)' }}>
+                {selfMember && getMoodMeta(selfMember.mood)
+                  ? `${getMoodMeta(selfMember.mood)!.emoji} ${t(lang, getMoodMeta(selfMember.mood)!.zh, getMoodMeta(selfMember.mood)!.en)}`
+                  : t(lang, '在窗台待着', 'In the nook')}
+              </p>
+            </div>
+          </div>
+
+          {/* Partner Card */}
+          {partnerMember ? (
+            <div
+              className="flex items-center gap-2.5 p-2.5 rounded-2xl"
+              style={{ backgroundColor: 'var(--bg-muted)' }}
+            >
+              <div className="relative shrink-0">
+                <AvatarIcon avatar={partnerMember.avatar} size={36} />
+                <span
+                  className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2"
+                  style={{
+                    backgroundColor: partnerMember.online ? 'var(--terracotta-fill)' : '#8E8A82',
+                    '--tw-ring-color': 'var(--bg-muted)',
+                  } as React.CSSProperties}
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <span className="text-sm font-semibold truncate block">{partnerMember.nickname}</span>
+                <p className="text-xs truncate" style={{ color: 'var(--ink-soft)' }}>
+                  {partnerMember.online
+                    ? getMoodMeta(partnerMember.mood)
+                      ? `${getMoodMeta(partnerMember.mood)!.emoji} ${t(lang, getMoodMeta(partnerMember.mood)!.zh, getMoodMeta(partnerMember.mood)!.en)}`
+                      : t(lang, '此刻也在角落里', 'Here with you')
+                    : t(lang, '暂时离开 · 留盏灯等 TA', 'Away · lamp stays on')}
+                </p>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={onInvitePartner}
+              className="flex items-center gap-2.5 p-2.5 rounded-2xl text-left cursor-pointer transition-all active:scale-[0.98]"
+              style={{
+                backgroundColor: copiedInvite ? 'var(--sage-soft)' : 'var(--terracotta-soft)',
+                border: `1.5px dashed ${copiedInvite ? 'var(--sage)' : 'var(--terracotta)'}`,
+              }}
+            >
+              <div
+                className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+                style={{
+                  backgroundColor: copiedInvite ? 'var(--sage-fill)' : 'var(--terracotta-fill)',
+                  color: copiedInvite ? 'var(--on-sage)' : 'var(--on-terracotta)',
+                }}
+              >
+                {copiedInvite ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
+              </div>
+              <div className="min-w-0">
+                <p
+                  className="text-xs font-semibold truncate"
+                  style={{ color: copiedInvite ? 'var(--sage)' : 'var(--terracotta)' }}
+                >
+                  {copiedInvite
+                    ? t(lang, '已复制 · 等待 TA 接受…', 'Copied · waiting...')
+                    : t(lang, '点此邀请 TA 入座', 'Tap to invite +1')}
+                </p>
+                <p className="text-[11px] truncate" style={{ color: 'var(--ink-soft)' }}>
+                  {t(lang, 'TA 推门进来立刻提醒你', 'Live alert on arrival')}
+                </p>
+              </div>
+            </button>
+          )}
+        </div>
+
+        {/* Light Mood Bubble Chips (4 passive states in one balanced row — zero orphan wrap) */}
+        <div
+          role="group"
+          aria-label={t(lang, '此刻状态', 'Current mood')}
+          className="grid grid-cols-4 gap-1.5"
+        >
+          {MOODS.map((m) => {
+            const active = selfMember?.mood === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onSelectMood(active ? 'none' : m.id)}
+                className="min-h-[36px] px-1.5 sm:px-2.5 rounded-full text-[11px] sm:text-xs flex items-center justify-center gap-1 transition-all cursor-pointer active:scale-95 truncate"
+                style={{
+                  backgroundColor: active ? 'var(--sage-soft)' : 'transparent',
+                  color: active ? 'var(--sage)' : 'var(--ink-soft)',
+                  border: `1px solid ${active ? 'var(--sage)' : 'var(--border-warm)'}`,
+                  fontWeight: active ? 600 : 400,
+                }}
+              >
+                <span aria-hidden="true">{m.emoji}</span>
+                <span className="truncate">{t(lang, m.zh, m.en)}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}

@@ -1,0 +1,18 @@
+{
+  "name": "TwoNook · 两个人的安静角落",
+  "short_name": "TwoNook",
+  "description": "A quiet nook for two — listen to rain, nudge gently, play blind prompts, doodle together, and grow a cozy windowsill.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F7F3EC",
+  "theme_color": "#4D6D5E",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

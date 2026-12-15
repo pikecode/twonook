@@ -1,0 +1,454 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import { NUDGES, SOUND_TRACKS, t } from '@shared/i18n';
+import type {
+  FocusState,
+  Lang,
+  NudgeEvent,
+  NudgeId,
+  RoomMember,
+  SoundscapeState,
+  SoundTrackId,
+} from '@shared/protocol';
+import {
+  ChevronDown,
+  ChevronUp,
+  CloudRain,
+  Flame,
+  Play,
+  Radio,
+  Square,
+  Timer,
+  Volume2,
+  VolumeX,
+  Wind,
+} from 'lucide-react';
+import { NudgeButtonIcon } from './NudgeAnimations';
+
+interface QuietPresencePanelProps {
+  lang: Lang;
+  soundscape: SoundscapeState;
+  focus: FocusState;
+  recentNudge: NudgeEvent | null;
+  serverNow?: number;
+  members: RoomMember[];
+  selfId: string;
+  localVolume: number;
+  localMuted: boolean;
+  onSendNudge: (nudgeId: NudgeId) => void;
+  onToggleSound: (track: SoundTrackId, active: boolean) => void;
+  onChangeVolume: (vol: number) => void;
+  onToggleMute: () => void;
+  onStartFocus: (durationSec: number, label: string) => void;
+  onStopFocus: () => void;
+  onCompleteFocus: () => void;
+}
+
+const TRACK_ICONS: Record<SoundTrackId, typeof CloudRain> = {
+  rain: CloudRain,
+  fireplace: Flame,
+  wind: Wind,
+  pink: Radio,
+};
+
+function formatSeconds(sec: number): string {
+  const safe = Math.max(0, Math.floor(sec));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function formatRelativeAgo(lang: Lang, createdAt: number): string {
+  const mins = Math.max(0, Math.floor((Date.now() - createdAt) / 60000));
+  if (mins < 2) return t(lang, '刚刚', 'just now');
+  if (mins < 60) return lang === 'zh' ? `${mins} 分钟前` : `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  return lang === 'zh' ? `${hrs} 小时前` : `${hrs}h ago`;
+}
+
+export function QuietPresencePanel({
+  lang,
+  soundscape,
+  focus,
+  recentNudge,
+  serverNow,
+  members,
+  selfId,
+  localVolume,
+  localMuted,
+  onSendNudge,
+  onToggleSound,
+  onChangeVolume,
+  onToggleMute,
+  onStartFocus,
+  onStopFocus,
+  onCompleteFocus,
+}: QuietPresencePanelProps) {
+  const [selectedMins, setSelectedMins] = useState<number>(25);
+  const [focusLabel, setFocusLabel] = useState<string>('');
+  const [focusExpanded, setFocusExpanded] = useState<boolean>(false);
+  const [completedMins, setCompletedMins] = useState<number | null>(null);
+  const [remainingSec, setRemainingSec] = useState<number>(0);
+  const [recentTappedNudge, setRecentTappedNudge] = useState<NudgeId | null>(null);
+  const completedRef = useRef(false);
+  const clockOffsetRef = useRef(0);
+  const focusLabelId = useId();
+
+  useEffect(() => {
+    if (typeof serverNow === 'number' && Number.isFinite(serverNow)) {
+      clockOffsetRef.current = serverNow - Date.now();
+    }
+  }, [serverNow]);
+
+  useEffect(() => {
+    if (!focus.active || !focus.endsAt) {
+      setRemainingSec(0);
+      completedRef.current = false;
+      return;
+    }
+
+    const update = () => {
+      const alignedNow = Date.now() + clockOffsetRef.current;
+      const diff = Math.ceil((focus.endsAt! - alignedNow) / 1000);
+      if (diff <= 0) {
+        setRemainingSec(0);
+        if (!completedRef.current) {
+          completedRef.current = true;
+          setCompletedMins(Math.max(1, Math.round(focus.durationSec / 60)));
+          onCompleteFocus();
+        }
+      } else {
+        setRemainingSec(diff);
+      }
+    };
+
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [focus.active, focus.endsAt, focus.durationSec, onCompleteFocus]);
+
+  const soundStarter = soundscape.startedBy
+    ? members.find((m) => m.id === soundscape.startedBy)
+    : null;
+  const focusStarter = focus.startedBy
+    ? members.find((m) => m.id === focus.startedBy)
+    : null;
+
+  const handleNudge = (id: NudgeId) => {
+    setRecentTappedNudge(id);
+    onSendNudge(id);
+    window.setTimeout(() => setRecentTappedNudge(null), 650);
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* 1. Light, Airy Gentle Nudge Strip (No Heavy Nested Card Wrapper!) */}
+      <section aria-label={t(lang, '指尖微碰', 'Gentle Nudge')} className="space-y-2 px-0.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="font-serif-editorial text-base font-semibold">
+            {t(lang, '指尖微碰', 'Gentle Nudge')}
+          </h2>
+          <span className="text-xs" style={{ color: 'var(--ink-faint)' }}>
+            {t(lang, '轻点送出一幕小动画', 'Send a soft animation')}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {NUDGES.map((item) => {
+            const active = recentTappedNudge === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleNudge(item.id)}
+                className="min-h-[48px] rounded-2xl px-3 py-2 text-left transition-all cursor-pointer active:scale-[0.97] flex items-center gap-2.5"
+                style={{
+                  backgroundColor: 'var(--bg-card)',
+                  border: `1px solid ${active ? item.color : 'var(--border-warm)'}`,
+                }}
+              >
+                <NudgeButtonIcon nudgeId={item.id} active={active} />
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold truncate">{t(lang, item.zh, item.en)}</div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Subtle recent partner nudge whisper (< 24h) so offline ripples never vanish unseen */}
+        {recentNudge &&
+          recentNudge.fromId !== selfId &&
+          Date.now() - recentNudge.createdAt < 24 * 3600 * 1000 &&
+          (() => {
+            const meta = NUDGES.find((n) => n.id === recentNudge.nudgeId);
+            if (!meta) return null;
+            return (
+              <p className="text-xs px-1 flex items-center gap-1.5" style={{ color: 'var(--ink-soft)' }}>
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: meta.color }}
+                  aria-hidden="true"
+                />
+                <span>
+                  {lang === 'zh'
+                    ? `${recentNudge.fromName} ${formatRelativeAgo(lang, recentNudge.createdAt)}轻点了「${meta.zh}」`
+                    : `${recentNudge.fromName} sent “${meta.en}” ${formatRelativeAgo(lang, recentNudge.createdAt)}`}
+                </span>
+              </p>
+            );
+          })()}
+      </section>
+
+      {/* 2. Synced Soundscape (Primary Quiet Card — Volume Slider Appears Only When Active!) */}
+      <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3.5">
+        <div>
+          <h2 className="font-serif-editorial text-lg font-semibold flex items-center gap-2">
+            <CloudRain className="w-4 h-4" style={{ color: 'var(--sage)' }} />
+            {t(lang, '同听一场雨', 'Synced Soundscape')}
+          </h2>
+          <p className="text-xs mt-0.5" style={{ color: 'var(--ink-soft)' }}>
+            {soundscape.active && soundStarter
+              ? t(
+                  lang,
+                  `${soundStarter.id === selfId ? '你' : soundStarter.nickname} 开启了窗外声音 · 双方可独立调音量`,
+                  `${soundStarter.id === selfId ? 'You' : soundStarter.nickname} started the ambience · adjust your volume anytime`
+                )
+              : t(
+                  lang,
+                  '任一方点亮声音，两扇窗外同步变天',
+                  'Either of you can turn on rain or fire — both windows respond together'
+                )}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          {SOUND_TRACKS.map((track) => {
+            const Icon = TRACK_ICONS[track.id];
+            const isCurrent = soundscape.active && soundscape.track === track.id;
+            return (
+              <button
+                key={track.id}
+                type="button"
+                aria-pressed={isCurrent}
+                onClick={() => onToggleSound(track.id, !isCurrent)}
+                className="flex items-start gap-3 p-3 min-h-[68px] rounded-2xl text-left transition-all cursor-pointer active:scale-[0.98]"
+                style={{
+                  backgroundColor: isCurrent ? 'var(--sage-soft)' : 'var(--bg-muted)',
+                  border: `1.5px solid ${isCurrent ? 'var(--sage)' : 'transparent'}`,
+                }}
+              >
+                <div
+                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: isCurrent ? 'var(--sage-fill)' : 'var(--bg-card)',
+                    color: isCurrent ? 'var(--on-sage)' : 'var(--sage)',
+                  }}
+                >
+                  <Icon className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-sm font-semibold truncate">{t(lang, track.zh, track.en)}</span>
+                    {isCurrent && (
+                      <span className="text-[11px] font-semibold shrink-0" style={{ color: 'var(--sage)' }}>
+                        {t(lang, '播放中', 'ON')}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs mt-0.5 line-clamp-1" style={{ color: 'var(--ink-soft)' }}>
+                    {t(lang, track.descZh, track.descEn)}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Progressive disclosure: only show volume control when ambience is active */}
+        {soundscape.active && (
+          <div
+            className="flex items-center gap-3 px-3 py-2 rounded-2xl"
+            style={{ backgroundColor: 'var(--bg-muted)' }}
+          >
+            <button
+              type="button"
+              onClick={onToggleMute}
+              className="w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer transition-colors shrink-0"
+              style={{ backgroundColor: 'var(--bg-card)', color: localMuted ? 'var(--ink-faint)' : 'var(--sage)' }}
+              aria-label={localMuted ? t(lang, '取消本地静音', 'Unmute locally') : t(lang, '本地静音', 'Mute locally')}
+            >
+              {localMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+            <div className="flex-1 flex items-center gap-2.5">
+              <span className="text-xs shrink-0" style={{ color: 'var(--ink-soft)' }}>
+                {t(lang, '本地音量', 'My volume')}
+              </span>
+              <input
+                type="range"
+                aria-label={t(lang, '调节本地音量', 'Adjust local volume')}
+                min={0}
+                max={100}
+                value={localMuted ? 0 : Math.round(localVolume * 100)}
+                onChange={(e) => onChangeVolume(Number(e.target.value) / 100)}
+                style={{ accentColor: 'var(--sage)' }}
+                className="w-full cursor-pointer"
+              />
+            </div>
+            <span className="text-xs tabular-nums w-9 text-right" style={{ color: 'var(--ink-soft)' }}>
+              {localMuted ? '0%' : `${Math.round(localVolume * 100)}%`}
+            </span>
+          </div>
+        )}
+      </section>
+
+      {/* 3. Calm Collapsible Co-Focus Companion Timer (With Gentle Completion Closure!) */}
+      <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3">
+        {focus.active ? (
+          <div className="text-center space-y-3 py-1">
+            <div className="text-xs font-medium" style={{ color: 'var(--sage)' }}>
+              {focusStarter
+                ? focusStarter.id === selfId
+                  ? t(lang, '你开启了一段静心陪伴', 'You started a quiet session')
+                  : t(lang, `${focusStarter.nickname} 正在专心做手头小事`, `${focusStarter.nickname} is in quiet focus`)
+                : t(lang, '静心陪伴中', 'In quiet company')}
+              {focus.label ? ` · ${focus.label}` : ''}
+            </div>
+
+            <div className="font-serif-editorial text-4xl sm:text-5xl font-semibold tracking-tight tabular-nums">
+              {formatSeconds(remainingSec)}
+            </div>
+
+            <div className="flex items-center justify-center pt-1">
+              <button
+                type="button"
+                onClick={onStopFocus}
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-5 rounded-full text-xs font-semibold cursor-pointer transition-opacity hover:opacity-85"
+                style={{
+                  backgroundColor: 'var(--bg-muted)',
+                  color: 'var(--ink-soft)',
+                  border: '1px solid var(--border-warm)',
+                }}
+              >
+                <Square className="w-3.5 h-3.5" />
+                {t(lang, '轻轻结束', 'End gently')}
+              </button>
+            </div>
+          </div>
+        ) : completedMins !== null ? (
+          <div
+            className="rounded-2xl p-4 text-center space-y-3"
+            style={{ backgroundColor: 'var(--sage-soft)' }}
+          >
+            <p className="font-serif-editorial text-base font-semibold" style={{ color: 'var(--sage)' }}>
+              {t(
+                lang,
+                `刚刚一起安静走过了 ${completedMins} 分钟 🌿`,
+                `You shared ${completedMins} quiet minutes together 🌿`
+              )}
+            </p>
+            <p className="text-xs" style={{ color: 'var(--ink-soft)' }}>
+              {t(lang, '辛苦啦，伸个懒腰喝口温水吧', 'Well done — stretch your shoulders and take a sip of water')}
+            </p>
+            <button
+              type="button"
+              onClick={() => setCompletedMins(null)}
+              className="min-h-[40px] px-4 rounded-full text-xs font-semibold cursor-pointer"
+              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--sage)' }}
+            >
+              {t(lang, '收下这份安静', 'Keep this calm')}
+            </button>
+          </div>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => setFocusExpanded((v) => !v)}
+              aria-expanded={focusExpanded}
+              className="w-full flex items-center justify-between gap-2 text-left min-h-[36px] cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Timer className="w-4 h-4 shrink-0" style={{ color: 'var(--amber)' }} />
+                <div className="min-w-0">
+                  <div className="font-serif-editorial text-base font-semibold">
+                    {t(lang, '同屏静心陪伴钟', 'Quiet Co-Focus')}
+                  </div>
+                  <p className="text-xs truncate" style={{ color: 'var(--ink-soft)' }}>
+                    {t(lang, '各自做手头小事，一起安静走完 15 / 25 / 45 分钟', 'Sit together for 15, 25, or 45 quiet minutes')}
+                  </p>
+                </div>
+              </div>
+              <span
+                className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+                style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
+              >
+                {focusExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </span>
+            </button>
+
+            {focusExpanded && (
+              <div className="space-y-3 pt-1">
+                <div className="flex items-center gap-2">
+                  {[15, 25, 45].map((mins) => {
+                    const active = selectedMins === mins;
+                    return (
+                      <button
+                        key={mins}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setSelectedMins(mins)}
+                        className="flex-1 min-h-[44px] rounded-xl text-sm font-medium transition-all cursor-pointer"
+                        style={{
+                          backgroundColor: active ? 'var(--sage-fill)' : 'var(--bg-muted)',
+                          color: active ? 'var(--on-sage)' : 'var(--ink)',
+                          border: `1px solid ${active ? 'var(--sage-fill)' : 'var(--border-warm)'}`,
+                        }}
+                      >
+                        {mins} {t(lang, '分钟', 'min')}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <label htmlFor={focusLabelId} className="sr-only">
+                    {t(lang, '手头小事', 'What you are working on')}
+                  </label>
+                  <input
+                    id={focusLabelId}
+                    type="text"
+                    maxLength={40}
+                    value={focusLabel}
+                    onChange={(e) => setFocusLabel(e.target.value)}
+                    placeholder={t(
+                      lang,
+                      '手头小事（选填：看书 / 写方案 / 放空）',
+                      'Optional note (reading, journaling, resting)'
+                    )}
+                    className="flex-1 min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm"
+                    style={{
+                      backgroundColor: 'var(--bg-muted)',
+                      color: 'var(--ink)',
+                      border: '1px solid var(--border-warm)',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCompletedMins(null);
+                      onStartFocus(selectedMins * 60, focusLabel);
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-5 rounded-xl text-sm font-semibold cursor-pointer transition-transform active:scale-95 shrink-0"
+                    style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                  >
+                    <Play className="w-4 h-4" />
+                    {t(lang, '一起安静一会', 'Start together')}
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
