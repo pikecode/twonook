@@ -19,7 +19,7 @@ import {
   saveRoomProfile,
   type RecentRoom,
 } from '@web/lib/storage';
-import { ArrowRight, Globe, KeyRound, Moon, Pencil, Sun, X } from 'lucide-react';
+import { ArrowRight, Globe, KeyRound, MessageSquareHeart, Moon, Pencil, Sun, X } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
 import { FeedbackModal } from './FeedbackModal';
 import { LandingWindowsillHero } from './LandingWindowsillHero';
@@ -628,16 +628,20 @@ export function LandingView({
         </dl>
       </main>
 
-      <footer className="py-5 px-4 text-center text-xs flex items-center justify-center gap-2 flex-wrap" style={{ color: 'var(--ink-faint)' }}>
+      <footer className="py-5 px-4 text-center text-xs flex flex-col sm:flex-row items-center justify-center gap-2.5" style={{ color: 'var(--ink-faint)' }}>
         <span>TwoNook · {t(lang, '无焦虑打卡 · 温柔陪伴', 'No streaks, no guilt — just quiet company')}</span>
-        <span aria-hidden="true">·</span>
         <button
           type="button"
           onClick={() => setShowFeedback(true)}
-          className="underline underline-offset-4 cursor-pointer min-h-[32px] px-1 transition-colors"
-          style={{ color: 'var(--sage)' }}
+          className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 rounded-full text-xs font-semibold cursor-pointer transition-transform active:scale-95"
+          style={{
+            backgroundColor: 'var(--bg-card)',
+            color: 'var(--sage)',
+            border: '1px solid var(--border-warm)',
+          }}
         >
-          {t(lang, '提点小建议', 'Send feedback')}
+          <MessageSquareHeart className="w-3.5 h-3.5" style={{ color: 'var(--terracotta)' }} />
+          {t(lang, '给 TwoNook 提点建议', 'Send feedback')}
         </button>
       </footer>
 
