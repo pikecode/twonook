@@ -76,6 +76,9 @@
 - 系统设计与全栈架构：[docs/03-system-architecture.md](03-system-architecture.md)
 - 本地开发、发布与运维：[docs/04-deployment-and-ops.md](04-deployment-and-ops.md)
 - 系统扩展手册与演进路线：[docs/05-extension-and-roadmap.md](05-extension-and-roadmap.md)
+- 视觉与交互设计系统：[docs/06-design-system.md](06-design-system.md)
+- 核心架构决策与避坑清单：[docs/07-adrs-and-pitfalls.md](07-adrs-and-pitfalls.md)
+- 换机冷启动与 AI 协作模板：[docs/08-new-machine-guide.md](08-new-machine-guide.md)
 
 后续优先事项：
 
