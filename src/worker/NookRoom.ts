@@ -596,6 +596,50 @@ export class NookRoom extends DurableObject {
       return Response.json(res);
     }
 
+    // Reclaim an existing seat when switching browsers / clearing cache
+    if (url.pathname === '/internal/reclaim' && request.method === 'POST') {
+      const meta = this.getMeta();
+      if (!meta) {
+        return Response.json({ ok: false, code: 'ROOM_NOT_FOUND', message: 'Room not found' }, { status: 404 });
+      }
+      let body: { nickname?: string; passcode?: string };
+      try {
+        body = (await request.json()) as { nickname?: string; passcode?: string };
+      } catch {
+        return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Invalid JSON' }, { status: 400 });
+      }
+      if (meta.passcodeHash) {
+        const provided = clampText(body.passcode, 4);
+        if (!provided) {
+          return Response.json({ ok: false, code: 'PASSCODE_REQUIRED', message: 'Passcode required' }, { status: 403 });
+        }
+        const providedHash = await hashPasscode(provided);
+        if (providedHash !== meta.passcodeHash) {
+          return Response.json({ ok: false, code: 'PASSCODE_INVALID', message: 'Incorrect 4-digit passcode' }, { status: 403 });
+        }
+      } else if (meta.locked) {
+        return Response.json(
+          { ok: false, code: 'ROOM_LOCKED', message: 'This nook is locked; use your personal return link' },
+          { status: 403 }
+        );
+      }
+
+      const targetName = clampText(body.nickname, 24).toLowerCase();
+      if (!targetName) {
+        return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Please pick your nickname' }, { status: 400 });
+      }
+      const matched = this.getMembers().find((m) => m.nickname.trim().toLowerCase() === targetName);
+      if (!matched) {
+        return Response.json({ ok: false, code: 'MEMBER_NOT_FOUND', message: 'No matching seat found' }, { status: 404 });
+      }
+      return Response.json({
+        ok: true,
+        memberId: matched.id,
+        nickname: matched.nickname,
+        avatar: matched.avatar,
+      });
+    }
+
     // HTTPS Fallback: Join room and immediately return snapshot (works on HTTP/2 even if wss:// is blocked!)
     if (url.pathname === '/internal/join' && request.method === 'POST') {
       const meta = this.getMeta();
