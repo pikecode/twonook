@@ -218,6 +218,84 @@ export interface WhisperNote {
   createdAt: number;
 }
 
+export interface QuizRoundState {
+  roundId: string;
+  quizId: string;
+  startedBy: string;
+  createdAt: number;
+  /** Member IDs who finished all 5 picks (never leaks picks before both finish). */
+  submittedIds: string[];
+  answers: Record<string, string[]>;
+  revealed: boolean;
+  revealedAt: number | null;
+}
+
+export interface PictionaryGuess {
+  id: string;
+  authorId: string;
+  authorName: string;
+  text: string;
+  correct: boolean;
+  createdAt: number;
+}
+
+export interface PictionaryState {
+  roundId: string;
+  active: boolean;
+  drawerId: string;
+  wordId: string;
+  /** Strictly masked server-side for the guesser until solved/revealed! */
+  wordZh?: string;
+  wordEn?: string;
+  categoryZh: string;
+  categoryEn: string;
+  wordLengthZh: number;
+  hintRevealed: boolean;
+  firstCharZh?: string;
+  firstCharEn?: string;
+  solved: boolean;
+  solvedBy?: string;
+  solvedByName?: string;
+  guesses: PictionaryGuess[];
+  streakCount: number;
+  createdAt: number;
+}
+
+export interface GomokuState {
+  gameId: string;
+  /** 11x11 board = 121 cells: 0 empty, 1 player1 (sage), 2 player2 (terracotta) */
+  board: number[];
+  player1Id: string;
+  player2Id: string | null;
+  turn: 1 | 2;
+  lastMove: number | null;
+  /** 0 ongoing, 1 player1 won, 2 player2 won, 3 draw */
+  winner: 0 | 1 | 2 | 3;
+  winningLine: number[];
+  moveCount: number;
+  scores: Record<string, number>;
+  updatedAt: number;
+}
+
+export type CatAccessoryId = 'none' | 'scarf' | 'bow' | 'glasses' | 'santa';
+
+export interface CatCompanionState {
+  name: string;
+  accessory: CatAccessoryId;
+  treatCount: number;
+  lastAction?: {
+    type: 'feed' | 'pet' | 'dress' | 'rename';
+    byId: string;
+    byName: string;
+    at: number;
+  };
+}
+
+export interface DailyFortuneState {
+  dateKey: string;
+  drawnByIds: string[];
+}
+
 export interface RoomSnapshot {
   roomId: string;
   vibe: RelationshipVibe;
@@ -244,6 +322,11 @@ export interface RoomSnapshot {
   recentNudge: NudgeEvent | null;
   recentCatPet?: CatPetEvent | null;
   recentSillPoke?: SillPokeEvent | null;
+  quizRound?: QuizRoundState | null;
+  pictionary?: PictionaryState | null;
+  gomoku?: GomokuState | null;
+  catCompanion?: CatCompanionState;
+  dailyFortune?: DailyFortuneState;
 }
 
 export interface CreateRoomRequest {
@@ -452,6 +535,49 @@ export type ClientMessage =
     }
   | {
       type: 'release_partner_seat';
+    }
+  | {
+      type: 'start_quiz';
+      quizId: string;
+    }
+  | {
+      type: 'submit_quiz';
+      roundId: string;
+      picks: string[];
+    }
+  | {
+      type: 'pictionary_start';
+      wordId?: string;
+      clearCanvas?: boolean;
+    }
+  | {
+      type: 'pictionary_guess';
+      roundId: string;
+      text: string;
+    }
+  | {
+      type: 'pictionary_hint';
+      roundId: string;
+    }
+  | {
+      type: 'pictionary_stop';
+    }
+  | {
+      type: 'gomoku_move';
+      index: number;
+    }
+  | {
+      type: 'gomoku_reset';
+      swapFirst?: boolean;
+    }
+  | {
+      type: 'cat_interact';
+      action: 'feed' | 'pet' | 'dress' | 'rename';
+      accessory?: CatAccessoryId;
+      name?: string;
+    }
+  | {
+      type: 'draw_daily_fortune';
     }
   | {
       type: 'ping';

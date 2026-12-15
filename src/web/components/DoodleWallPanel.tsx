@@ -4,7 +4,9 @@ import type {
   DoodlePoint,
   DoodleStroke,
   DoodleTemplateId,
+  GomokuState,
   Lang,
+  PictionaryState,
   RoomMember,
   WallNote,
 } from '@shared/protocol';
@@ -13,8 +15,24 @@ import {
   generateDoodlePostcard,
   renderStrokesToCanvas,
 } from '@web/lib/polaroidExport';
-import { Download, Eraser, Palette, Pin, Sparkles, Trash2, Undo2 } from 'lucide-react';
+import { triggerHaptic } from '@web/lib/storage';
+import {
+  Download,
+  Eraser,
+  Grid3x3,
+  HelpCircle,
+  Palette,
+  Pin,
+  RefreshCw,
+  Send,
+  Sparkles,
+  Trash2,
+  Undo2,
+} from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
+import { GomokuPanel } from './GomokuPanel';
+
+export type PlaySubMode = 'free' | 'pictionary' | 'gomoku';
 
 export interface RemoteCursorState {
   x: number;
@@ -27,9 +45,13 @@ interface DoodleWallPanelProps {
   lang: Lang;
   isDark: boolean;
   isVisible: boolean;
+  subMode?: PlaySubMode;
+  onChangeSubMode?: (mode: PlaySubMode) => void;
   strokes: DoodleStroke[];
   template: DoodleTemplateId;
   wallNotes: WallNote[];
+  pictionary: PictionaryState | null;
+  gomoku: GomokuState | null;
   members: RoomMember[];
   selfId: string;
   remoteCursor: RemoteCursorState | null;
@@ -42,6 +64,12 @@ interface DoodleWallPanelProps {
   onPinNote: (caption: string) => void;
   onDeleteNote: (noteId: string) => void;
   onOpenPolaroid: (polaroid: ExportedPolaroid) => void;
+  onPictionaryStart: (clearCanvas?: boolean) => void;
+  onPictionaryGuess: (roundId: string, text: string) => void;
+  onPictionaryHint: (roundId: string) => void;
+  onPictionaryStop: () => void;
+  onGomokuMove: (index: number) => void;
+  onGomokuReset: (swapFirst?: boolean) => void;
 }
 
 const BRUSH_SIZES = [
@@ -165,9 +193,13 @@ export function DoodleWallPanel({
   lang,
   isDark,
   isVisible,
+  subMode,
+  onChangeSubMode,
   strokes,
   template,
   wallNotes,
+  pictionary,
+  gomoku,
   members,
   selfId,
   remoteCursor,
@@ -180,7 +212,32 @@ export function DoodleWallPanel({
   onPinNote,
   onDeleteNote,
   onOpenPolaroid,
+  onPictionaryStart,
+  onPictionaryGuess,
+  onPictionaryHint,
+  onPictionaryStop,
+  onGomokuMove,
+  onGomokuReset,
 }: DoodleWallPanelProps) {
+  const [internalMode, setInternalMode] = useState<PlaySubMode>('free');
+  const activeMode = subMode ?? internalMode;
+  const setMode = (next: PlaySubMode) => {
+    setInternalMode(next);
+    onChangeSubMode?.(next);
+  };
+  const [guessDraft, setGuessDraft] = useState('');
+  const guessInputId = useId();
+  const isPicActive = Boolean(pictionary?.active);
+  const amDrawer = Boolean(isPicActive && pictionary?.drawerId === selfId);
+  const drawerMember = pictionary ? members.find((m) => m.id === pictionary.drawerId) : null;
+  const gomokuMyTurn = Boolean(
+    gomoku &&
+      gomoku.winner === 0 &&
+      gomoku.moveCount > 0 &&
+      ((gomoku.turn === 1 && gomoku.player1Id === selfId) ||
+        (gomoku.turn === 2 &&
+          (gomoku.player2Id === selfId || (!gomoku.player2Id && gomoku.player1Id !== selfId))))
+  );
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [color, setColor] = useState<string>(DOODLE_COLORS[0].hex);
   const [brushWidth, setBrushWidth] = useState<number>(5);
@@ -379,78 +436,345 @@ export function DoodleWallPanel({
 
   return (
     <div className="space-y-4">
-      <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3.5">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <h2 className="font-serif-editorial text-lg font-semibold flex items-center gap-2">
-              <Palette className="w-4 h-4" style={{ color: 'var(--sage)' }} />
-              {t(lang, '同屏接力画板', 'Co-op Doodle Canvas')}
-            </h2>
-            <p className="text-xs mt-0.5" style={{ color: 'var(--ink-soft)' }}>
-              {t(
-                lang,
-                '落笔实时同步 · 选个模板玩井字棋或接力画画',
-                'Live synced strokes — pick a template or sketch together'
+      {/* 3-Mode Interactive Play Switcher: Free Canvas / Pictionary / Cozy Gomoku */}
+      <div
+        role="tablist"
+        aria-label={t(lang, '互动玩法切换', 'Play modes')}
+        className="grid grid-cols-3 gap-1 p-1 rounded-2xl"
+        style={{ backgroundColor: 'var(--bg-muted)', border: '1px solid var(--border-warm)' }}
+      >
+        {(
+          [
+            { id: 'free' as const, zh: '自由画板', en: 'Canvas', icon: Palette, dot: false },
+            { id: 'pictionary' as const, zh: '你画我猜', en: 'Draw & Guess', icon: Sparkles, dot: Boolean(isPicActive && !pictionary?.solved && !amDrawer) },
+            { id: 'gomoku' as const, zh: '五子棋', en: 'Gomoku', icon: Grid3x3, dot: gomokuMyTurn },
+          ]
+        ).map((m) => {
+          const Icon = m.icon;
+          const active = activeMode === m.id;
+          return (
+            <button
+              key={m.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setMode(m.id)}
+              className="relative min-h-[38px] px-1.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition-all"
+              style={{
+                backgroundColor: active ? 'var(--bg-card)' : 'transparent',
+                color: active ? 'var(--sage)' : 'var(--ink-soft)',
+                boxShadow: active ? '0 1px 6px rgba(0,0,0,0.06)' : 'none',
+              }}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{t(lang, m.zh, m.en)}</span>
+              {m.dot && (
+                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: 'var(--terracotta-fill)' }} />
               )}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleShuffleIdea}
-            className="inline-flex items-center gap-1 min-h-[34px] px-2.5 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer transition-transform active:scale-95"
-            style={{
-              backgroundColor: 'var(--terracotta-soft)',
-              color: 'var(--terracotta)',
-            }}
-          >
-            <Sparkles className="w-3 h-3" />
-            {t(lang, '换个画题', 'Idea')}
-          </button>
-        </div>
+            </button>
+          );
+        })}
+      </div>
 
-        {/* Synced Template Switcher + Inspiration Prompt */}
-        <div className="space-y-2">
-          <div className="grid grid-cols-4 gap-1.5">
-            {DOODLE_TEMPLATES.map((tpl) => {
-              const active = template === tpl.id;
-              return (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => onChangeTemplate(tpl.id)}
-                  className="min-h-[34px] px-2 rounded-xl text-[11px] font-semibold cursor-pointer transition-all truncate"
-                  style={{
-                    backgroundColor: active ? 'var(--sage-soft)' : 'var(--bg-muted)',
-                    color: active ? 'var(--sage)' : 'var(--ink-soft)',
-                    border: `1px solid ${active ? 'var(--sage)' : 'transparent'}`,
-                  }}
-                >
-                  {t(lang, tpl.zh, tpl.en)}
-                </button>
-              );
-            })}
-          </div>
-          <div
-            className="px-3 py-1.5 rounded-xl text-[11px] flex items-center justify-between gap-2"
-            style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
-          >
-            <span className="truncate">
-              <strong style={{ color: 'var(--ink)' }}>{t(lang, '今日灵感：', 'Idea: ')}</strong>
-              {t(lang, activeIdea.zh, activeIdea.en)}
-            </span>
-            {activeIdea.suggestedTemplate && activeIdea.suggestedTemplate !== template && (
-              <button
-                type="button"
-                onClick={() => onChangeTemplate(activeIdea.suggestedTemplate!)}
-                className="text-[11px] font-semibold underline underline-offset-2 shrink-0 cursor-pointer"
-                style={{ color: 'var(--sage)' }}
-              >
-                {t(lang, '套用模板', 'Use')}
-              </button>
+      {activeMode === 'gomoku' ? (
+        <GomokuPanel
+          lang={lang}
+          gomoku={gomoku}
+          members={members}
+          selfId={selfId}
+          onMove={onGomokuMove}
+          onReset={onGomokuReset}
+        />
+      ) : (
+        <>
+          {/* Pictionary Live Round HUD when in Draw & Guess mode */}
+          {activeMode === 'pictionary' && (
+            <section className="nook-card rounded-[20px] p-4 space-y-3">
+              {!isPicActive ? (
+                <div className="text-center space-y-2.5 py-1">
+                  <div className="font-serif-editorial text-lg font-semibold">
+                    {t(lang, '双人你画我猜', 'Co-op Draw & Guess')}
+                  </div>
+                  <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                    {t(
+                      lang,
+                      '系统随机出有趣词条（含圣诞限定、美食与日常），一方画、另一方看着实时笔触抢答！',
+                      'Random fun words (holiday, food, cute animals) — one sketches live, the other guesses!'
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic(14);
+                      onPictionaryStart(true);
+                    }}
+                    className="w-full min-h-[44px] rounded-xl text-xs font-semibold cursor-pointer"
+                    style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+                  >
+                    {t(lang, '由我抽词来画（TA 来猜） →', 'Draw a Word & Start →')}
+                  </button>
+                </div>
+              ) : pictionary?.solved ? (
+                <div className="space-y-3 text-center">
+                  <div
+                    className="rounded-2xl p-3.5 space-y-1"
+                    style={{ backgroundColor: 'var(--sage-soft)', border: '1px solid var(--sage)' }}
+                  >
+                    <div className="text-xs font-semibold" style={{ color: 'var(--sage)' }}>
+                      {t(lang, `🎉 猜中啦！连胜 ${pictionary.streakCount} 轮`, `🎉 Guessed it! Streak ${pictionary.streakCount}`)}
+                    </div>
+                    <div className="font-serif-editorial text-xl font-bold">
+                      {lang === 'zh' ? pictionary.wordZh : pictionary.wordEn}
+                    </div>
+                    <div className="text-xs" style={{ color: 'var(--ink-soft)' }}>
+                      {t(
+                        lang,
+                        `${pictionary.solvedByName ?? '对方'} 一眼看穿了你的灵魂画技！`,
+                        `${pictionary.solvedByName ?? 'Partner'} nailed your masterpiece!`
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic(12);
+                        onPictionaryStart(true);
+                      }}
+                      className="flex-1 min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer"
+                      style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+                    >
+                      {t(lang, '换我抽词画下一题 →', 'My turn to draw next →')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onPictionaryStop}
+                      className="min-h-[42px] px-3.5 rounded-xl text-xs font-medium cursor-pointer"
+                      style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
+                    >
+                      {t(lang, '结束', 'End')}
+                    </button>
+                  </div>
+                </div>
+              ) : amDrawer ? (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full"
+                      style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}
+                    >
+                      {t(lang, '你是画手 · 别把字直接写出来哦', 'You are drawing')}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onPictionaryStart(true)}
+                        className="inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-full text-[11px] font-semibold cursor-pointer"
+                        style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink)' }}
+                      >
+                        <RefreshCw className="w-3 h-3" />
+                        {t(lang, '换词', 'Skip')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onPictionaryStop}
+                        className="min-h-[30px] px-2.5 rounded-full text-[11px] font-medium cursor-pointer"
+                        style={{ color: 'var(--ink-faint)' }}
+                      >
+                        {t(lang, '退出', 'Stop')}
+                      </button>
+                    </div>
+                  </div>
+                  <div
+                    className="rounded-2xl px-4 py-3 flex items-center justify-between gap-2"
+                    style={{ backgroundColor: 'var(--sage-soft)', border: '1px solid var(--sage)' }}
+                  >
+                    <div>
+                      <div className="text-[11px]" style={{ color: 'var(--sage)' }}>
+                        {t(lang, `题目（${pictionary?.categoryZh} · ${pictionary?.wordLengthZh} 个字）`, `Word (${pictionary?.categoryEn})`)}
+                      </div>
+                      <div className="font-serif-editorial text-2xl font-bold mt-0.5">
+                        {lang === 'zh' ? pictionary?.wordZh : pictionary?.wordEn}
+                      </div>
+                    </div>
+                    {!pictionary?.hintRevealed && pictionary && (
+                      <button
+                        type="button"
+                        onClick={() => onPictionaryHint(pictionary.roundId)}
+                        className="min-h-[34px] px-3 rounded-xl text-[11px] font-semibold cursor-pointer shrink-0"
+                        style={{ backgroundColor: 'var(--bg-card)', color: 'var(--sage)' }}
+                      >
+                        {t(lang, '给 TA 露首字', 'Give hint')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold" style={{ color: 'var(--terracotta)' }}>
+                      {t(
+                        lang,
+                        `${drawerMember?.nickname ?? '对方'} 正在画 · 提示：${pictionary?.categoryZh}（${pictionary?.wordLengthZh} 个字）`,
+                        `${drawerMember?.nickname ?? 'Partner'} is drawing · Hint: ${pictionary?.categoryEn}`
+                      )}
+                    </span>
+                    {!pictionary?.hintRevealed && pictionary && (
+                      <button
+                        type="button"
+                        onClick={() => onPictionaryHint(pictionary.roundId)}
+                        className="inline-flex items-center gap-1 min-h-[28px] px-2.5 rounded-full text-[11px] font-semibold cursor-pointer shrink-0"
+                        style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
+                      >
+                        <HelpCircle className="w-3 h-3" />
+                        {t(lang, '求首字', 'Hint')}
+                      </button>
+                    )}
+                  </div>
+                  {pictionary?.hintRevealed && (
+                    <p className="text-xs font-semibold" style={{ color: 'var(--sage)' }}>
+                      {t(
+                        lang,
+                        `✨ 首字提示：「${pictionary.firstCharZh}…」`,
+                        `✨ Starts with: "${pictionary.firstCharEn}..."`
+                      )}
+                    </p>
+                  )}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!pictionary || !guessDraft.trim()) return;
+                      onPictionaryGuess(pictionary.roundId, guessDraft.trim());
+                      setGuessDraft('');
+                    }}
+                    className="flex gap-2"
+                  >
+                    <label htmlFor={guessInputId} className="sr-only">
+                      {t(lang, '输入你猜的词', 'Type your guess')}
+                    </label>
+                    <input
+                      id={guessInputId}
+                      type="text"
+                      maxLength={32}
+                      value={guessDraft}
+                      onChange={(e) => setGuessDraft(e.target.value)}
+                      placeholder={t(lang, '看下方画板，输入你猜的答案…', 'Watch the canvas and type your guess...')}
+                      className="flex-1 min-w-0 min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm"
+                      style={{
+                        backgroundColor: 'var(--bg-muted)',
+                        color: 'var(--ink)',
+                        border: '1px solid var(--border-warm)',
+                      }}
+                    />
+                    <button
+                      type="submit"
+                      disabled={!guessDraft.trim()}
+                      className="min-h-[44px] px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45 shrink-0"
+                      style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      {t(lang, '猜!', 'Guess')}
+                    </button>
+                  </form>
+                </div>
+              )}
+
+              {/* Live Guess Bubbles Feed */}
+              {pictionary && pictionary.guesses.length > 0 && (
+                <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                  {pictionary.guesses.slice(-6).map((g) => (
+                    <span
+                      key={g.id}
+                      className="text-[11px] px-2.5 py-1 rounded-full"
+                      style={{
+                        backgroundColor: g.correct ? 'var(--sage-soft)' : 'var(--bg-muted)',
+                        color: g.correct ? 'var(--sage)' : 'var(--ink-soft)',
+                      }}
+                    >
+                      {g.authorName}：{g.text} {g.correct ? '✓' : ''}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3.5">
+            {activeMode === 'free' && (
+              <>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h2 className="font-serif-editorial text-lg font-semibold flex items-center gap-2">
+                      <Palette className="w-4 h-4" style={{ color: 'var(--sage)' }} />
+                      {t(lang, '同屏接力画板', 'Co-op Doodle Canvas')}
+                    </h2>
+                    <p className="text-xs mt-0.5" style={{ color: 'var(--ink-soft)' }}>
+                      {t(
+                        lang,
+                        '落笔实时同步 · 自由涂鸦或四格接力画画',
+                        'Live synced strokes — sketch freely together'
+                      )}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleShuffleIdea}
+                    className="inline-flex items-center gap-1 min-h-[34px] px-2.5 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer transition-transform active:scale-95"
+                    style={{
+                      backgroundColor: 'var(--terracotta-soft)',
+                      color: 'var(--terracotta)',
+                    }}
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    {t(lang, '换个画题', 'Idea')}
+                  </button>
+                </div>
+
+                {/* Synced Template Switcher + Inspiration Prompt */}
+                <div className="space-y-2">
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {DOODLE_TEMPLATES.map((tpl) => {
+                      const active = template === tpl.id;
+                      return (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => onChangeTemplate(tpl.id)}
+                          className="min-h-[34px] px-2 rounded-xl text-[11px] font-semibold cursor-pointer transition-all truncate"
+                          style={{
+                            backgroundColor: active ? 'var(--sage-soft)' : 'var(--bg-muted)',
+                            color: active ? 'var(--sage)' : 'var(--ink-soft)',
+                            border: `1px solid ${active ? 'var(--sage)' : 'transparent'}`,
+                          }}
+                        >
+                          {t(lang, tpl.zh, tpl.en)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div
+                    className="px-3 py-1.5 rounded-xl text-[11px] flex items-center justify-between gap-2"
+                    style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
+                  >
+                    <span className="truncate">
+                      <strong style={{ color: 'var(--ink)' }}>{t(lang, '今日灵感：', 'Idea: ')}</strong>
+                      {t(lang, activeIdea.zh, activeIdea.en)}
+                    </span>
+                    {activeIdea.suggestedTemplate && activeIdea.suggestedTemplate !== template && (
+                      <button
+                        type="button"
+                        onClick={() => onChangeTemplate(activeIdea.suggestedTemplate!)}
+                        className="text-[11px] font-semibold underline underline-offset-2 shrink-0 cursor-pointer"
+                        style={{ color: 'var(--sage)' }}
+                      >
+                        {t(lang, '套用模板', 'Use')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </>
             )}
-          </div>
-        </div>
 
         {/* Drawing Canvas (CSS Dot-Grid Paper + Template Underlay Behind Transparent Canvas!) */}
         <div
@@ -778,6 +1102,8 @@ export function DoodleWallPanel({
           </div>
         )}
       </section>
+        </>
+      )}
     </div>
   );
 }

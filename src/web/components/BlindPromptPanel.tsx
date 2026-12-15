@@ -7,23 +7,33 @@ import type {
   PromptHistoryItem,
   PromptPackId,
   PromptRoundState,
+  QuizRoundState,
   ReactionId,
   RelationshipVibe,
   RoomMember,
 } from '@shared/protocol';
 import { type ExportedPolaroid, generatePromptPolaroid } from '@web/lib/polaroidExport';
-import { Check, Download, Edit3, Lock, PenLine, RefreshCw, Send, Share2, Sparkles } from 'lucide-react';
+import { Check, Download, Edit3, Lock, PenLine, RefreshCw, Send, Share2, Sparkles, Zap } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
+import { SyncQuizPanel } from './SyncQuizPanel';
+
+export type PromptSubMode = 'quiz' | 'single';
 
 interface BlindPromptPanelProps {
   lang: Lang;
+  roomId: string;
   roomVibe: RelationshipVibe;
+  subMode?: PromptSubMode;
+  onChangeSubMode?: (mode: PromptSubMode) => void;
+  quizRound: QuizRoundState | null;
   promptRound: PromptRoundState | null;
   promptHistory: PromptHistoryItem[];
   members: RoomMember[];
   selfId: string;
   copiedInvite: boolean;
   onInvitePartner: () => void;
+  onStartQuiz: (quizId: string) => void;
+  onSubmitQuiz: (roundId: string, picks: string[]) => void;
   onDrawPrompt: (packId: PromptPackId, promptId: string, customQuestion?: string) => void;
   onTypingChange: (isTyping: boolean) => void;
   onSubmitAnswer: (roundId: string, answer: string) => void;
@@ -40,19 +50,39 @@ function defaultPackForVibe(vibe: RelationshipVibe): Exclude<PromptPackId, 'cust
 
 export function BlindPromptPanel({
   lang,
+  roomId,
   roomVibe,
+  subMode,
+  onChangeSubMode,
+  quizRound,
   promptRound,
   promptHistory,
   members,
   selfId,
   copiedInvite,
   onInvitePartner,
+  onStartQuiz,
+  onSubmitQuiz,
   onDrawPrompt,
   onTypingChange,
   onSubmitAnswer,
   onReact,
   onOpenPolaroid,
 }: BlindPromptPanelProps) {
+  const [internalMode, setInternalMode] = useState<PromptSubMode>(() =>
+    quizRound && !quizRound.revealed ? 'quiz' : 'quiz'
+  );
+  const activeMode = subMode ?? internalMode;
+  const setMode = (next: PromptSubMode) => {
+    setInternalMode(next);
+    onChangeSubMode?.(next);
+  };
+  const quizNeedsMe = Boolean(
+    quizRound && !quizRound.revealed && !quizRound.submittedIds.includes(selfId)
+  );
+  const singleNeedsMe = Boolean(
+    promptRound && !promptRound.revealed && !promptRound.submittedIds.includes(selfId)
+  );
   const [selectedPack, setSelectedPack] = useState<Exclude<PromptPackId, 'custom'>>(() =>
     promptRound?.packId && promptRound.packId !== 'custom'
       ? promptRound.packId
@@ -307,8 +337,67 @@ export function BlindPromptPanel({
 
   return (
     <div className="space-y-4">
-      {/* Pack Selector + Custom Prompt Toggle (Zero KPI Badge) */}
-      <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3">
+      {/* Dual Mode Switcher: 30s 5-Round Sync Quiz vs Classic Single Blind Prompt */}
+      <div
+        role="tablist"
+        aria-label={t(lang, '翻牌模式', 'Prompt mode')}
+        className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl"
+        style={{ backgroundColor: 'var(--bg-muted)', border: '1px solid var(--border-warm)' }}
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeMode === 'quiz'}
+          onClick={() => setMode('quiz')}
+          className="relative min-h-[40px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+          style={{
+            backgroundColor: activeMode === 'quiz' ? 'var(--bg-card)' : 'transparent',
+            color: activeMode === 'quiz' ? 'var(--terracotta)' : 'var(--ink-soft)',
+            boxShadow: activeMode === 'quiz' ? '0 1px 6px rgba(0,0,0,0.06)' : 'none',
+          }}
+        >
+          <Zap className="w-3.5 h-3.5" />
+          <span>{t(lang, '30 秒默契 5 连测', '30s 5-Round Sync')}</span>
+          {quizNeedsMe && (
+            <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: 'var(--terracotta-fill)' }} />
+          )}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeMode === 'single'}
+          onClick={() => setMode('single')}
+          className="relative min-h-[40px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+          style={{
+            backgroundColor: activeMode === 'single' ? 'var(--bg-card)' : 'transparent',
+            color: activeMode === 'single' ? 'var(--sage)' : 'var(--ink-soft)',
+            boxShadow: activeMode === 'single' ? '0 1px 6px rgba(0,0,0,0.06)' : 'none',
+          }}
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          <span>{t(lang, '单题盲盒翻牌', 'Classic Blind Flip')}</span>
+          {singleNeedsMe && (
+            <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: 'var(--terracotta-fill)' }} />
+          )}
+        </button>
+      </div>
+
+      {activeMode === 'quiz' ? (
+        <SyncQuizPanel
+          lang={lang}
+          roomId={roomId}
+          quizRound={quizRound}
+          members={members}
+          selfId={selfId}
+          onStartQuiz={onStartQuiz}
+          onSubmitQuiz={onSubmitQuiz}
+          onOpenPolaroid={onOpenPolaroid}
+          onInvitePartner={onInvitePartner}
+        />
+      ) : (
+        <>
+          {/* Pack Selector + Custom Prompt Toggle (Zero KPI Badge) */}
+          <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3">
         <div>
           <h2 className="font-serif-editorial text-lg font-semibold flex items-center gap-2">
             <Sparkles className="w-4 h-4" style={{ color: 'var(--terracotta)' }} />
@@ -926,6 +1015,8 @@ export function BlindPromptPanel({
             </div>
           )}
         </section>
+      )}
+        </>
       )}
     </div>
   );

@@ -1106,3 +1106,163 @@ export async function generateVaultBackupCard(
     title: input.lang === 'zh' ? 'TwoNook 云端备份卡（请勿转发）' : 'TwoNook Backup Card (Private)',
   };
 }
+
+export interface QuizReportPolaroidInput {
+  lang: Lang;
+  quizTitle: string;
+  quizEmoji: string;
+  matchBadge: string;
+  verdictTitle: string;
+  verdictSubtitle: string;
+  memberA: { nickname: string; avatar: AvatarId };
+  memberB: { nickname: string; avatar: AvatarId };
+  items: Array<{
+    question: string;
+    pickA: string;
+    pickB: string;
+    matched: boolean;
+  }>;
+}
+
+/**
+ * Generates a 1080×1440 (3:4) shareable 5-Round Sync Quiz report Polaroid PNG.
+ */
+export function generateQuizReportPolaroid(input: QuizReportPolaroidInput): ExportedPolaroid | null {
+  const canvas = document.createElement('canvas');
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  drawPaperBackdrop(ctx);
+
+  // Header pill: Quiz Pack Title
+  ctx.textAlign = 'center';
+  ctx.font = `600 25px ${SANS_FONT}`;
+  const headerText = `${input.quizEmoji} ${input.quizTitle}`;
+  const pillW = Math.min(WIDTH - 160, ctx.measureText(headerText).width + 72);
+  drawRoundedRect(ctx, (WIDTH - pillW) / 2, 108, pillW, 56, 28);
+  ctx.fillStyle = '#E6EEE9';
+  ctx.fill();
+  ctx.fillStyle = '#3D5B4D';
+  ctx.fillText(headerText, WIDTH / 2, 145);
+
+  // Score + Verdict
+  ctx.fillStyle = '#9D5536';
+  ctx.font = `700 72px ${SERIF_FONT}`;
+  ctx.fillText(input.matchBadge, WIDTH / 2, 250);
+
+  ctx.fillStyle = '#1F2220';
+  ctx.font = `600 42px ${SERIF_FONT}`;
+  ctx.fillText(input.verdictTitle, WIDTH / 2, 312);
+
+  ctx.fillStyle = '#57534B';
+  ctx.font = `500 23px ${SANS_FONT}`;
+  const subLines = wrapLines(ctx, input.verdictSubtitle, WIDTH - 200, 2);
+  subLines.forEach((line, i) => {
+    ctx.fillText(line, WIDTH / 2, 356 + i * 32);
+  });
+
+  // Member Header Bar
+  const barY = 418;
+  drawRoundedRect(ctx, 100, barY, WIDTH - 200, 68, 34);
+  ctx.fillStyle = '#F2EBE0';
+  ctx.fill();
+
+  drawAvatarBadge(ctx, 146, barY + 34, input.memberA.avatar, '#3D5B4D');
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#1F2220';
+  ctx.font = `600 24px ${SANS_FONT}`;
+  ctx.fillText(input.memberA.nickname.slice(0, 12), 184, barY + 42);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#9D5536';
+  ctx.font = `600 22px ${SANS_FONT}`;
+  ctx.fillText('×', WIDTH / 2, barY + 42);
+
+  drawAvatarBadge(ctx, WIDTH - 146, barY + 34, input.memberB.avatar, '#9D5536');
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#1F2220';
+  ctx.font = `600 24px ${SANS_FONT}`;
+  ctx.fillText(input.memberB.nickname.slice(0, 12), WIDTH - 184, barY + 42);
+
+  // 5 Comparison Rows
+  let curY = 510;
+  const rowH = 148;
+  const rowGap = 16;
+
+  input.items.slice(0, 5).forEach((item, idx) => {
+    drawRoundedRect(ctx, 96, curY, WIDTH - 192, rowH, 24);
+    ctx.fillStyle = item.matched ? '#EBF3EE' : '#FAF6EF';
+    ctx.fill();
+    ctx.strokeStyle = item.matched ? 'rgba(61, 91, 77, 0.35)' : 'rgba(58, 66, 60, 0.12)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Question line
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#1F2220';
+    ctx.font = `600 23px ${SANS_FONT}`;
+    const qPrefix = `${idx + 1}. ${item.question}`;
+    const qLine = wrapLines(ctx, qPrefix, WIDTH - 350, 1)[0] ?? qPrefix;
+    ctx.fillText(qLine, 124, curY + 42);
+
+    // Match pill on right
+    ctx.textAlign = 'right';
+    ctx.fillStyle = item.matched ? '#3D5B4D' : '#8F642B';
+    ctx.font = `600 20px ${SANS_FONT}`;
+    ctx.fillText(
+      item.matched
+        ? input.lang === 'zh'
+          ? '✨ 同频'
+          : '✨ Match'
+        : input.lang === 'zh'
+        ? '各有想法'
+        : 'Contrast',
+      WIDTH - 124,
+      curY + 42
+    );
+
+    // Two side-by-side pick chips
+    const chipW = (WIDTH - 264) / 2;
+    const chipY = curY + 62;
+
+    drawRoundedRect(ctx, 122, chipY, chipW, 64, 16);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#3D5B4D';
+    ctx.font = `600 18px ${SANS_FONT}`;
+    ctx.fillText(input.memberA.nickname.slice(0, 8), 138, chipY + 25);
+    ctx.fillStyle = '#1F2220';
+    ctx.font = `500 20px ${SANS_FONT}`;
+    const pA = wrapLines(ctx, item.pickA, chipW - 32, 1)[0] ?? item.pickA;
+    ctx.fillText(pA, 138, chipY + 52);
+
+    const rightX = 122 + chipW + 20;
+    drawRoundedRect(ctx, rightX, chipY, chipW, 64, 16);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.fillStyle = '#9D5536';
+    ctx.font = `600 18px ${SANS_FONT}`;
+    ctx.fillText(input.memberB.nickname.slice(0, 8), rightX + 16, chipY + 25);
+    ctx.fillStyle = '#1F2220';
+    ctx.font = `500 20px ${SANS_FONT}`;
+    const pB = wrapLines(ctx, item.pickB, chipW - 32, 1)[0] ?? item.pickB;
+    ctx.fillText(pB, rightX + 16, chipY + 52);
+
+    curY += rowH + rowGap;
+  });
+
+  const dateStr = new Date().toLocaleDateString(
+    input.lang === 'zh' ? 'zh-CN' : 'en-US',
+    { year: 'numeric', month: 'short', day: 'numeric' }
+  );
+  drawFooter(ctx, dateStr, input.lang);
+
+  return {
+    dataUrl: canvas.toDataURL('image/png'),
+    filename: `twonook-sync-quiz-${Date.now().toString(36)}.png`,
+    title: input.lang === 'zh' ? 'TwoNook 默契 5 连测战报' : 'TwoNook 5-Round Sync Report',
+  };
+}

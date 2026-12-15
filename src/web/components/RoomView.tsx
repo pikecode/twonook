@@ -50,13 +50,18 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { BlindPromptPanel } from './BlindPromptPanel';
-import { DoodleWallPanel, type RemoteCursorState } from './DoodleWallPanel';
+import { BlindPromptPanel, type PromptSubMode } from './BlindPromptPanel';
+import { DoodleWallPanel, type PlaySubMode, type RemoteCursorState } from './DoodleWallPanel';
 import { JoinRoomView } from './JoinRoomView';
 import { NookSwitcher } from './NookSwitcher';
 import { NudgeStageOverlay } from './NudgeAnimations';
+import { PlayHubStrip } from './PlayHubStrip';
 import { QuietPresencePanel } from './QuietPresencePanel';
 import { WindowsillStage } from './WindowsillStage';
+
+const CatCompanionModal = lazy(() =>
+  import('./CatCompanionModal').then((m) => ({ default: m.CatCompanionModal }))
+);
 
 const FeedbackModal = lazy(() =>
   import('./FeedbackModal').then((m) => ({ default: m.FeedbackModal }))
@@ -133,6 +138,9 @@ export function RoomView({
   } | null>(() => resolveInitialIdentity(roomId));
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('presence');
+  const [promptSubMode, setPromptSubMode] = useState<PromptSubMode>('quiz');
+  const [playSubMode, setPlaySubMode] = useState<PlaySubMode>('free');
+  const [showCatModal, setShowCatModal] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [showKeepsakes, setShowKeepsakes] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -175,6 +183,10 @@ export function RoomView({
   const [needsAudioTap, setNeedsAudioTap] = useState(false);
 
   const prevRevealedRoundRef = useRef<string | null>(null);
+  const prevQuizRevealedRef = useRef<string | null>(null);
+  const prevPictionarySolvedRef = useRef<string | null>(null);
+  const prevGomokuWinKeyRef = useRef<string | null>(null);
+  const prevCatActionAtRef = useRef<number | null>(null);
   const prevStageRef = useRef<number | null>(null);
   const prevPartnerPresentRef = useRef<boolean | null>(null);
   const prevPartnerOnlineRef = useRef<boolean | null>(null);
@@ -677,6 +689,65 @@ export function RoomView({
   }, [snapshot?.promptRound?.roundId, snapshot?.promptRound?.revealed]);
 
   useEffect(() => {
+    const qr = snapshot?.quizRound;
+    if (qr?.revealed && prevQuizRevealedRef.current !== qr.roundId) {
+      prevQuizRevealedRef.current = qr.roundId;
+      audioEngine.playGentleChime('reveal');
+      triggerHaptic([20, 45, 25]);
+    }
+  }, [snapshot?.quizRound?.roundId, snapshot?.quizRound?.revealed]);
+
+  useEffect(() => {
+    const pic = snapshot?.pictionary;
+    if (pic?.solved && prevPictionarySolvedRef.current !== pic.roundId) {
+      prevPictionarySolvedRef.current = pic.roundId;
+      audioEngine.playGentleChime('reveal');
+      triggerHaptic([18, 40, 22]);
+    }
+  }, [snapshot?.pictionary?.roundId, snapshot?.pictionary?.solved]);
+
+  useEffect(() => {
+    const g = snapshot?.gomoku;
+    if (!g) return;
+    const winKey = g.winner !== 0 ? `${g.gameId}:${g.winner}:${g.moveCount}` : null;
+    if (winKey && prevGomokuWinKeyRef.current !== winKey) {
+      prevGomokuWinKeyRef.current = winKey;
+      audioEngine.playGentleChime('reveal');
+      triggerHaptic([20, 40, 24]);
+    }
+  }, [snapshot?.gomoku?.gameId, snapshot?.gomoku?.winner, snapshot?.gomoku?.moveCount]);
+
+  useEffect(() => {
+    const cat = snapshot?.catCompanion;
+    const act = cat?.lastAction;
+    if (!cat || !act) return;
+    if (prevCatActionAtRef.current === null) {
+      prevCatActionAtRef.current = act.at;
+      return;
+    }
+    if (act.at === prevCatActionAtRef.current) return;
+    prevCatActionAtRef.current = act.at;
+    const isSelf = act.byId === selfIdRef.current;
+    if (!isSelf) {
+      setPartnerLocalActiveAt(Date.now() + serverClockOffsetRef.current);
+      setCatWiggling(true);
+      audioEngine.playGentleChime('purr');
+      const catName = cat.name || t(lang, '年糕', 'Mochi');
+      const bubble =
+        act.type === 'feed'
+          ? t(lang, `${act.byName} 给「${catName}」喂了条小鱼干 🐟`, `${act.byName} fed ${catName} a treat 🐟`)
+          : act.type === 'dress'
+          ? t(lang, `${act.byName} 给「${catName}」换了身小装扮 ✨`, `${act.byName} dressed up ${catName} ✨`)
+          : act.type === 'rename'
+          ? t(lang, `${act.byName} 给小猫取名叫「${catName}」`, `${act.byName} named the cat “${catName}”`)
+          : t(lang, `${act.byName} 顺手撸了撸「${catName}」· 呼噜~`, `${act.byName} petted ${catName} · purr~`);
+      setCatBubbleText(bubble);
+      window.setTimeout(() => setCatWiggling(false), 1400);
+      window.setTimeout(() => setCatBubbleText(null), 3400);
+    }
+  }, [snapshot?.catCompanion, lang]);
+
+  useEffect(() => {
     const sound = snapshot?.soundscape;
     if (!sound || !sound.active) {
       audioEngine.stop();
@@ -906,15 +977,35 @@ export function RoomView({
   }
 
   const promptNeedsMyAnswer = Boolean(
-    snapshot.promptRound &&
+    (snapshot.promptRound &&
       !snapshot.promptRound.revealed &&
-      !snapshot.promptRound.submittedIds.includes(selfId)
+      !snapshot.promptRound.submittedIds.includes(selfId)) ||
+      (snapshot.quizRound &&
+        !snapshot.quizRound.revealed &&
+        !snapshot.quizRound.submittedIds.includes(selfId))
+  );
+
+  const playNeedsMyAction = Boolean(
+    (snapshot.pictionary?.active &&
+      !snapshot.pictionary.solved &&
+      snapshot.pictionary.drawerId !== selfId) ||
+      (snapshot.gomoku &&
+        snapshot.gomoku.winner === 0 &&
+        snapshot.gomoku.moveCount > 0 &&
+        ((snapshot.gomoku.player1Id === selfId && snapshot.gomoku.turn === 1) ||
+          (snapshot.gomoku.player1Id !== selfId && snapshot.gomoku.turn === 2)))
   );
 
   const navTabs = [
     { id: 'presence' as const, icon: CloudRain, zh: '无声陪伴', en: 'Presence', dot: hasUnseenLiveWhisper },
     { id: 'prompt' as const, icon: Sparkles, zh: '默契翻牌', en: 'Prompts', dot: promptNeedsMyAnswer },
-    { id: 'doodle' as const, icon: Palette, zh: '同屏涂鸦', en: 'Doodle', dot: Boolean(remoteCursor) || hasUnseenWallNote },
+    {
+      id: 'doodle' as const,
+      icon: Palette,
+      zh: '涂鸦游乐',
+      en: 'Play & Draw',
+      dot: Boolean(remoteCursor) || hasUnseenWallNote || playNeedsMyAction,
+    },
   ];
 
   return (
@@ -1144,8 +1235,10 @@ export function RoomView({
           partnerDrawing={Boolean(remoteCursor)}
           catWiggling={catWiggling}
           catBubbleText={catBubbleText}
+          catCompanion={snapshot.catCompanion}
           copiedInvite={copiedInvite}
           onPetCat={() => send({ type: 'pet_cat' })}
+          onOpenCatModal={() => setShowCatModal(true)}
           onPokeSill={(target) => send({ type: 'poke_sill', target })}
           onChangeWindowScene={(scene) => send({ type: 'set_window_scene', scene })}
           onToggleFestive={(festiveTheme) => send({ type: 'set_festive_theme', festiveTheme })}
@@ -1320,7 +1413,30 @@ export function RoomView({
         </nav>
 
         {/* Keep all 3 panels mounted via CSS hidden so tab switching NEVER wipes drafts! */}
-        <div className={activeTab === 'presence' ? '' : 'hidden'}>
+        <div className={activeTab === 'presence' ? 'space-y-4' : 'hidden'}>
+          <PlayHubStrip
+            lang={lang}
+            roomId={snapshot.roomId}
+            selfId={selfId}
+            members={snapshot.members}
+            quizRound={snapshot.quizRound ?? null}
+            pictionary={snapshot.pictionary ?? null}
+            gomoku={snapshot.gomoku ?? null}
+            dailyFortune={snapshot.dailyFortune ?? null}
+            onLaunchQuiz={() => {
+              setPromptSubMode('quiz');
+              handleSwitchTab('prompt');
+            }}
+            onLaunchPictionary={() => {
+              setPlaySubMode('pictionary');
+              handleSwitchTab('doodle');
+            }}
+            onLaunchGomoku={() => {
+              setPlaySubMode('gomoku');
+              handleSwitchTab('doodle');
+            }}
+            onDrawDailyFortune={() => send({ type: 'draw_daily_fortune' })}
+          />
           <QuietPresencePanel
             lang={lang}
             soundscape={snapshot.soundscape}
@@ -1364,13 +1480,19 @@ export function RoomView({
         <div className={activeTab === 'prompt' ? '' : 'hidden'}>
           <BlindPromptPanel
             lang={lang}
+            roomId={snapshot.roomId}
             roomVibe={snapshot.vibe}
+            subMode={promptSubMode}
+            onChangeSubMode={setPromptSubMode}
+            quizRound={snapshot.quizRound ?? null}
             promptRound={snapshot.promptRound}
             promptHistory={snapshot.promptHistory}
             members={snapshot.members}
             selfId={selfId}
             copiedInvite={copiedInvite}
             onInvitePartner={handleOpenInvite}
+            onStartQuiz={(quizId) => send({ type: 'start_quiz', quizId })}
+            onSubmitQuiz={(roundId, picks) => send({ type: 'submit_quiz', roundId, picks })}
             onDrawPrompt={(packId, promptId, customQuestion) =>
               send({ type: 'draw_prompt', packId, promptId, customQuestion })
             }
@@ -1388,9 +1510,13 @@ export function RoomView({
             lang={lang}
             isDark={isDark}
             isVisible={activeTab === 'doodle'}
+            subMode={playSubMode}
+            onChangeSubMode={setPlaySubMode}
             strokes={snapshot.doodleStrokes}
             template={snapshot.doodleTemplate ?? 'blank'}
             wallNotes={snapshot.wallNotes}
+            pictionary={snapshot.pictionary ?? null}
+            gomoku={snapshot.gomoku ?? null}
             members={snapshot.members}
             selfId={selfId}
             remoteCursor={remoteCursor}
@@ -1403,6 +1529,12 @@ export function RoomView({
             onPinNote={(caption) => send({ type: 'pin_note', caption })}
             onDeleteNote={(noteId) => send({ type: 'delete_note', noteId })}
             onOpenPolaroid={(p) => setPolaroidPreview(p)}
+            onPictionaryStart={(clearCanvas) => send({ type: 'pictionary_start', clearCanvas })}
+            onPictionaryGuess={(roundId, text) => send({ type: 'pictionary_guess', roundId, text })}
+            onPictionaryHint={(roundId) => send({ type: 'pictionary_hint', roundId })}
+            onPictionaryStop={() => send({ type: 'pictionary_stop' })}
+            onGomokuMove={(index) => send({ type: 'gomoku_move', index })}
+            onGomokuReset={(swapFirst) => send({ type: 'gomoku_reset', swapFirst })}
           />
         </div>
 
@@ -1490,6 +1622,29 @@ export function RoomView({
             lang={lang}
             warmthPoints={snapshot.warmthPoints}
             onClose={() => setShowKeepsakes(false)}
+          />
+        )}
+
+        {showCatModal && (
+          <CatCompanionModal
+            lang={lang}
+            cat={
+              snapshot.catCompanion ?? {
+                name: lang === 'zh' ? '年糕' : 'Mochi',
+                accessory: 'none',
+                treatCount: 0,
+              }
+            }
+            selfId={selfId}
+            onInteract={(action, payload) =>
+              send({
+                type: 'cat_interact',
+                action,
+                accessory: payload?.accessory,
+                name: payload?.name,
+              })
+            }
+            onClose={() => setShowCatModal(false)}
           />
         )}
 

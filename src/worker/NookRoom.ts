@@ -1,21 +1,27 @@
 import { DurableObject } from 'cloudflare:workers';
 import type {
   AvatarId,
+  CatAccessoryId,
+  CatCompanionState,
   CatPetEvent,
   ClientMessage,
+  DailyFortuneState,
   DoodleStroke,
   DoodleTemplateId,
   FeedbackCategory,
   FeedbackItem,
   FestiveThemeId,
   FocusState,
+  GomokuState,
   HallwayIntent,
   HallwayWindow,
   MoodId,
   NudgeEvent,
+  PictionaryState,
   PromptHistoryItem,
   PromptPackId,
   PromptRoundState,
+  QuizRoundState,
   RelationshipVibe,
   RoomMember,
   RoomMetaResponse,
@@ -31,6 +37,13 @@ import type {
   WhisperNote,
   WindowSceneId,
 } from '../shared/protocol';
+import { getTodayKey } from '../shared/dailyContent';
+import {
+  getPictionaryWordById,
+  isGuessCorrect,
+  pickRandomPictionaryWord,
+} from '../shared/pictionaryWords';
+import { getQuizPackById } from '../shared/quizzes';
 import { WARMTH_REWARDS } from '../shared/windowsill';
 
 interface RoomMetaStored {
@@ -55,6 +68,35 @@ interface WsAttachment {
 }
 
 const VALID_AVATARS = new Set<AvatarId>(['cat', 'rabbit', 'bear', 'cloud', 'star', 'teacup']);
+const VALID_CAT_ACCESSORIES = new Set<CatAccessoryId>(['none', 'scarf', 'bow', 'glasses', 'santa']);
+const GOMOKU_SIZE = 11;
+
+function detectGomokuWin(board: number[], lastIdx: number, stone: 1 | 2): number[] {
+  const r0 = Math.floor(lastIdx / GOMOKU_SIZE);
+  const c0 = lastIdx % GOMOKU_SIZE;
+  const dirs = [
+    [0, 1],
+    [1, 0],
+    [1, 1],
+    [1, -1],
+  ];
+  for (const [dr, dc] of dirs) {
+    const line: number[] = [lastIdx];
+    for (const sign of [-1, 1]) {
+      let r = r0 + dr * sign;
+      let c = c0 + dc * sign;
+      while (r >= 0 && r < GOMOKU_SIZE && c >= 0 && c < GOMOKU_SIZE) {
+        const idx = r * GOMOKU_SIZE + c;
+        if (board[idx] !== stone) break;
+        line.push(idx);
+        r += dr * sign;
+        c += dc * sign;
+      }
+    }
+    if (line.length >= 5) return line.sort((a, b) => a - b);
+  }
+  return [];
+}
 const VALID_VIBES = new Set<RelationshipVibe>(['couple', 'besties', 'study', 'justus']);
 const VALID_MOODS = new Set<MoodId>(['busy', 'slacking', 'rain', 'sleepy', 'none']);
 const VALID_TRACKS = new Set<SoundTrackId>([
@@ -484,6 +526,55 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       }
     }
 
+    // Strictly mask 5-round quiz picks before both members finish!
+    const rawQuiz = this.getKV<QuizRoundState>('quiz_round');
+    let quizRound: QuizRoundState | null = null;
+    if (rawQuiz) {
+      if (rawQuiz.revealed) {
+        quizRound = rawQuiz;
+      } else {
+        const ownQuiz: Record<string, string[]> = {};
+        if (rawQuiz.answers[viewerId]) {
+          ownQuiz[viewerId] = rawQuiz.answers[viewerId];
+        }
+        quizRound = {
+          ...rawQuiz,
+          answers: ownQuiz,
+        };
+      }
+    }
+
+    // Strictly mask Pictionary secret word from the guesser until solved!
+    const rawPic = this.getKV<PictionaryState>('pictionary');
+    let pictionary: PictionaryState | null = null;
+    if (rawPic) {
+      const canSeeWord = rawPic.drawerId === viewerId || rawPic.solved || !rawPic.active;
+      pictionary = {
+        ...rawPic,
+        wordZh: canSeeWord ? rawPic.wordZh : undefined,
+        wordEn: canSeeWord ? rawPic.wordEn : undefined,
+        firstCharZh: canSeeWord || rawPic.hintRevealed ? rawPic.firstCharZh : undefined,
+        firstCharEn: canSeeWord || rawPic.hintRevealed ? rawPic.firstCharEn : undefined,
+      };
+    }
+
+    const gomoku = this.getKV<GomokuState>('gomoku');
+
+    const storedCat = this.getKV<CatCompanionState>('cat_companion');
+    const defaultCatAccessory: CatAccessoryId = new Date(now).getUTCMonth() === 11 ? 'santa' : 'none';
+    const catCompanion: CatCompanionState = storedCat ?? {
+      name: '年糕',
+      accessory: defaultCatAccessory,
+      treatCount: 0,
+    };
+
+    const todayKey = getTodayKey(now);
+    const storedFortune = this.getKV<DailyFortuneState>('daily_fortune');
+    const dailyFortune: DailyFortuneState =
+      storedFortune && storedFortune.dateKey === todayKey
+        ? storedFortune
+        : { dateKey: todayKey, drawnByIds: [] };
+
     return {
       roomId: meta.roomId,
       vibe: meta.vibe,
@@ -515,6 +606,11 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       recentNudge: this.getRecentNudge(),
       recentCatPet: this.getRecentCatPet(),
       recentSillPoke: this.getRecentSillPoke(),
+      quizRound,
+      pictionary,
+      gomoku,
+      catCompanion,
+      dailyFortune,
     };
   }
 
@@ -1103,13 +1199,33 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         members.length >= 2 &&
         members.some((m) => m.online && (!viewerId || m.id !== viewerId));
       const round = this.getPromptRound();
-      const hasPendingPrompt = Boolean(round && !round.revealed && round.submittedIds.length > 0);
+      const quiz = this.getKV<QuizRoundState>('quiz_round');
+      const gomoku = this.getKV<GomokuState>('gomoku');
+      const hasPendingPrompt = Boolean(
+        (round && !round.revealed && round.submittedIds.length > 0) ||
+          (quiz && !quiz.revealed && quiz.submittedIds.length > 0)
+      );
+      const gomokuMyTurn = Boolean(
+        isMemberViewer &&
+          gomoku &&
+          gomoku.winner === 0 &&
+          gomoku.moveCount > 0 &&
+          ((gomoku.turn === 1 && gomoku.player1Id === viewerId) ||
+            (gomoku.turn === 2 &&
+              (gomoku.player2Id === viewerId ||
+                (!gomoku.player2Id && gomoku.player1Id !== viewerId))))
+      );
       const promptWaitingOnMe = Boolean(
         isMemberViewer &&
-          round &&
-          !round.revealed &&
-          round.submittedIds.length > 0 &&
-          !round.submittedIds.includes(viewerId)
+          ((round &&
+            !round.revealed &&
+            round.submittedIds.length > 0 &&
+            !round.submittedIds.includes(viewerId)) ||
+            (quiz &&
+              !quiz.revealed &&
+              quiz.submittedIds.length > 0 &&
+              !quiz.submittedIds.includes(viewerId)) ||
+            gomokuMyTurn)
       );
       const now = Date.now();
       const capsules = isMemberViewer ? this.getTimeCapsulesFor(viewerId, now) : [];
@@ -2089,6 +2205,269 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         }
         this.stateSeq++;
         this.broadcastSnapshots();
+        break;
+      }
+
+      case 'start_quiz': {
+        const pack = getQuizPackById(msg.quizId);
+        if (!pack) break;
+        const nextQuiz: QuizRoundState = {
+          roundId: crypto.randomUUID().slice(0, 10),
+          quizId: pack.id,
+          startedBy: memberId,
+          createdAt: now,
+          submittedIds: [],
+          answers: {},
+          revealed: false,
+          revealedAt: null,
+        };
+        this.setKV('quiz_round', nextQuiz);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'submit_quiz': {
+        const quiz = this.getKV<QuizRoundState>('quiz_round');
+        if (!quiz || quiz.roundId !== msg.roundId) break;
+        const pack = getQuizPackById(quiz.quizId);
+        if (!pack) break;
+        const cleanPicks = Array.isArray(msg.picks)
+          ? msg.picks.slice(0, pack.questions.length).map((p) => clampText(p, 8))
+          : [];
+        if (cleanPicks.length < pack.questions.length || cleanPicks.some((p) => !p)) break;
+
+        quiz.answers[memberId] = cleanPicks;
+        if (!quiz.submittedIds.includes(memberId)) {
+          quiz.submittedIds.push(memberId);
+        }
+        const members = this.getMembers();
+        const bothDone =
+          members.length >= 2 && members.every((m) => quiz.submittedIds.includes(m.id));
+        if (bothDone && !quiz.revealed) {
+          quiz.revealed = true;
+          quiz.revealedAt = now;
+          this.addWarmth(WARMTH_REWARDS.prompt);
+        }
+        this.setKV('quiz_round', quiz);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'pictionary_start': {
+        const prev = this.getKV<PictionaryState>('pictionary');
+        const picked =
+          (msg.wordId && getPictionaryWordById(msg.wordId)) ||
+          pickRandomPictionaryWord(prev?.wordId);
+        if (msg.clearCanvas !== false) {
+          this.activeStrokes.clear();
+          this.sql.exec('DELETE FROM doodle_strokes');
+        }
+        const nextPic: PictionaryState = {
+          roundId: crypto.randomUUID().slice(0, 10),
+          active: true,
+          drawerId: memberId,
+          wordId: picked.id,
+          wordZh: picked.zh,
+          wordEn: picked.en,
+          categoryZh: picked.categoryZh,
+          categoryEn: picked.categoryEn,
+          wordLengthZh: Array.from(picked.zh).length,
+          hintRevealed: false,
+          firstCharZh: Array.from(picked.zh)[0] ?? '',
+          firstCharEn: picked.en.slice(0, 1).toUpperCase(),
+          solved: false,
+          guesses: [],
+          streakCount: prev?.solved ? (prev.streakCount ?? 0) : 0,
+          createdAt: now,
+        };
+        this.setKV('pictionary', nextPic);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'pictionary_hint': {
+        const pic = this.getKV<PictionaryState>('pictionary');
+        if (!pic || !pic.active || pic.roundId !== msg.roundId || pic.solved) break;
+        pic.hintRevealed = true;
+        this.setKV('pictionary', pic);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'pictionary_guess': {
+        const pic = this.getKV<PictionaryState>('pictionary');
+        if (!pic || !pic.active || pic.roundId !== msg.roundId || pic.solved) break;
+        if (pic.drawerId === memberId) break; // drawer cannot guess own word
+        const text = clampText(msg.text, 32);
+        if (!text) break;
+        const word = getPictionaryWordById(pic.wordId);
+        if (!word) break;
+        const sender = this.getMembers().find((m) => m.id === memberId);
+        const correct = isGuessCorrect(text, word);
+        const guess = {
+          id: crypto.randomUUID().slice(0, 8),
+          authorId: memberId,
+          authorName: sender?.nickname ?? 'Guest',
+          text,
+          correct,
+          createdAt: now,
+        };
+        pic.guesses = [...pic.guesses.slice(-14), guess];
+        if (correct) {
+          pic.solved = true;
+          pic.solvedBy = memberId;
+          pic.solvedByName = sender?.nickname ?? 'Guest';
+          pic.streakCount = (pic.streakCount ?? 0) + 1;
+          this.addWarmth(WARMTH_REWARDS.note);
+        }
+        this.setKV('pictionary', pic);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'pictionary_stop': {
+        const pic = this.getKV<PictionaryState>('pictionary');
+        if (pic) {
+          pic.active = false;
+          this.setKV('pictionary', pic);
+          this.broadcastSnapshots();
+        }
+        break;
+      }
+
+      case 'gomoku_move': {
+        const idx = msg.index;
+        if (!Number.isInteger(idx) || idx < 0 || idx >= GOMOKU_SIZE * GOMOKU_SIZE) break;
+        const members = this.getMembers();
+        let game = this.getKV<GomokuState>('gomoku');
+        if (!game) {
+          const other = members.find((m) => m.id !== memberId);
+          game = {
+            gameId: crypto.randomUUID().slice(0, 8),
+            board: Array(GOMOKU_SIZE * GOMOKU_SIZE).fill(0),
+            player1Id: memberId,
+            player2Id: other?.id ?? null,
+            turn: 1,
+            lastMove: null,
+            winner: 0,
+            winningLine: [],
+            moveCount: 0,
+            scores: {},
+            updatedAt: now,
+          };
+        }
+        if (game.winner !== 0) break;
+        if (game.board[idx] !== 0) break;
+
+        // Auto-seat 2nd member if player2Id was empty when host made move 1
+        if (!game.player2Id && memberId !== game.player1Id) {
+          game.player2Id = memberId;
+        }
+        const myStone: 1 | 2 | null =
+          memberId === game.player1Id
+            ? 1
+            : memberId === game.player2Id
+            ? 2
+            : null;
+        if (!myStone || myStone !== game.turn) break;
+
+        game.board[idx] = myStone;
+        game.lastMove = idx;
+        game.moveCount += 1;
+        game.updatedAt = now;
+
+        const winLine = detectGomokuWin(game.board, idx, myStone);
+        if (winLine.length >= 5) {
+          game.winner = myStone;
+          game.winningLine = winLine;
+          game.scores = {
+            ...(game.scores ?? {}),
+            [memberId]: ((game.scores ?? {})[memberId] ?? 0) + 1,
+          };
+          this.addWarmth(WARMTH_REWARDS.prompt);
+        } else if (game.moveCount >= GOMOKU_SIZE * GOMOKU_SIZE) {
+          game.winner = 3;
+        } else {
+          game.turn = myStone === 1 ? 2 : 1;
+        }
+        this.setKV('gomoku', game);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'gomoku_reset': {
+        const prev = this.getKV<GomokuState>('gomoku');
+        const members = this.getMembers();
+        const p1 =
+          msg.swapFirst && prev?.player2Id
+            ? prev.player2Id
+            : prev?.player1Id && members.some((m) => m.id === prev.player1Id)
+            ? prev.player1Id
+            : memberId;
+        const p2 = members.find((m) => m.id !== p1)?.id ?? null;
+        const fresh: GomokuState = {
+          gameId: crypto.randomUUID().slice(0, 8),
+          board: Array(GOMOKU_SIZE * GOMOKU_SIZE).fill(0),
+          player1Id: p1,
+          player2Id: p2,
+          turn: 1,
+          lastMove: null,
+          winner: 0,
+          winningLine: [],
+          moveCount: 0,
+          scores: prev?.scores ?? {},
+          updatedAt: now,
+        };
+        this.setKV('gomoku', fresh);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'cat_interact': {
+        const sender = this.getMembers().find((m) => m.id === memberId);
+        const defaultAcc: CatAccessoryId = new Date(now).getUTCMonth() === 11 ? 'santa' : 'none';
+        const cur: CatCompanionState = this.getKV<CatCompanionState>('cat_companion') ?? {
+          name: '年糕',
+          accessory: defaultAcc,
+          treatCount: 0,
+        };
+        if (msg.action === 'feed') {
+          cur.treatCount = (cur.treatCount ?? 0) + 1;
+          this.addWarmth(WARMTH_REWARDS.nudge);
+        } else if (msg.action === 'dress' && msg.accessory && VALID_CAT_ACCESSORIES.has(msg.accessory)) {
+          cur.accessory = msg.accessory;
+        } else if (msg.action === 'rename') {
+          const cleanName = clampText(msg.name, 12);
+          if (cleanName) cur.name = cleanName;
+        }
+        cur.lastAction = {
+          type: msg.action,
+          byId: memberId,
+          byName: sender?.nickname ?? 'Guest',
+          at: now,
+        };
+        this.setKV('cat_companion', cur);
+        if (msg.action === 'pet' || msg.action === 'feed') {
+          catPetted = { byId: memberId, byName: sender?.nickname ?? 'Guest', at: now };
+          this.setKV('recent_cat_pet', catPetted);
+          this.broadcastToAll({ type: 'cat_petted', ...catPetted });
+        }
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'draw_daily_fortune': {
+        const todayKey = getTodayKey(now);
+        const stored = this.getKV<DailyFortuneState>('daily_fortune');
+        const cur: DailyFortuneState =
+          stored && stored.dateKey === todayKey
+            ? stored
+            : { dateKey: todayKey, drawnByIds: [] };
+        if (!cur.drawnByIds.includes(memberId)) {
+          cur.drawnByIds.push(memberId);
+          this.setKV('daily_fortune', cur);
+          this.broadcastSnapshots();
+        }
         break;
       }
     }

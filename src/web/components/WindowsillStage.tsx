@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { MOODS, t } from '@shared/i18n';
 import type {
+  CatCompanionState,
   FestiveThemeId,
   Lang,
   MoodId,
@@ -44,8 +45,10 @@ interface WindowsillStageProps {
   partnerDrawing?: boolean;
   catWiggling: boolean;
   catBubbleText: string | null;
+  catCompanion?: CatCompanionState;
   copiedInvite: boolean;
   onPetCat: () => void;
+  onOpenCatModal?: () => void;
   onPokeSill: (target: SillPokeTarget) => void;
   onChangeWindowScene: (scene: WindowSceneId) => void;
   onToggleFestive: (next: FestiveThemeId) => void;
@@ -136,8 +139,10 @@ export function WindowsillStage({
   partnerDrawing = false,
   catWiggling,
   catBubbleText,
+  catCompanion,
   copiedInvite,
   onPetCat,
+  onOpenCatModal,
   onPokeSill,
   onChangeWindowScene,
   onToggleFestive,
@@ -888,48 +893,116 @@ export function WindowsillStage({
             </g>
           )}
 
-          {/* Stage 5: Napping Sill Cat (Clickable!) */}
-          {unlockedStage >= 4 && (
-            <g
-              onClick={onPetCat}
-              className="cursor-pointer focus:outline-none"
-              role="button"
-              tabIndex={0}
-              aria-label={t(lang, '摸摸打盹的小猫', 'Pet the napping sill cat')}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onPetCat();
-                }
-              }}
-            >
-              <path
-                d="M342 212 C324 216 318 202 325 194"
-                fill="none"
-                stroke="#C99262"
-                strokeWidth="7"
-                strokeLinecap="round"
-                className={catWiggling ? 'animate-cat-wag' : ''}
-              />
-              <g className="animate-cat-breathe">
-                <ellipse cx="378" cy="204" rx="34" ry="18" fill="#DBA676" stroke="#6E4E34" strokeWidth="1.8" />
-                <path d="M366 188 Q369 194 365 199" stroke="#B67D4E" strokeWidth="2.4" strokeLinecap="round" fill="none" />
-                <path d="M377 186 Q380 193 376 198" stroke="#B67D4E" strokeWidth="2.4" strokeLinecap="round" fill="none" />
-                <circle cx="404" cy="199" r="15" fill="#E3B387" stroke="#6E4E34" strokeWidth="1.8" />
-                <path d="M394 188 L397 178 L404 185" fill="#E3B387" stroke="#6E4E34" strokeWidth="1.6" strokeLinejoin="round" />
-                <path d="M408 185 L415 179 L416 190" fill="#E3B387" stroke="#6E4E34" strokeWidth="1.6" strokeLinejoin="round" />
-                <path d="M397 199 Q400 202 403 199" stroke="#5A3F29" strokeWidth="1.6" strokeLinecap="round" fill="none" />
-                <path d="M407 199 Q410 202 413 199" stroke="#5A3F29" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+          {/* Living Shared Sill Cat (Always present from Day 1 — tap to feed, pet, dress up & rename!) */}
+          {(() => {
+            const catName = catCompanion?.name || (lang === 'zh' ? '年糕' : 'Mochi');
+            const catAcc = catCompanion?.accessory ?? 'none';
+            const handleTapCat = () => {
+              if (onOpenCatModal) {
+                onOpenCatModal();
+              } else {
+                onPetCat();
+              }
+            };
+            return (
+              <g
+                onClick={handleTapCat}
+                className="cursor-pointer focus:outline-none"
+                role="button"
+                tabIndex={0}
+                aria-label={t(
+                  lang,
+                  `轻点窗台小猫「${catName}」：喂小鱼干、换装或改名`,
+                  `Tap sill cat ${catName}: feed, dress up, or rename`
+                )}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleTapCat();
+                  }
+                }}
+              >
+                <path
+                  d="M342 212 C324 216 318 202 325 194"
+                  fill="none"
+                  stroke="#C99262"
+                  strokeWidth="7"
+                  strokeLinecap="round"
+                  className={catWiggling ? 'animate-cat-wag' : ''}
+                />
+                <g className="animate-cat-breathe">
+                  <ellipse cx="378" cy="204" rx="34" ry="18" fill="#DBA676" stroke="#6E4E34" strokeWidth="1.8" />
+                  <path d="M366 188 Q369 194 365 199" stroke="#B67D4E" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+                  <path d="M377 186 Q380 193 376 198" stroke="#B67D4E" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+
+                  {/* Synced Neck Accessories */}
+                  {catAcc === 'scarf' && (
+                    <g>
+                      <path
+                        d="M389 207 Q402 213 414 206"
+                        fill="none"
+                        stroke="#C05640"
+                        strokeWidth="5.8"
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d="M406 209 L409 220"
+                        stroke="#A64632"
+                        strokeWidth="4.6"
+                        strokeLinecap="round"
+                      />
+                    </g>
+                  )}
+                  {catAcc === 'bow' && (
+                    <g transform="translate(401, 211)">
+                      <polygon points="-6.5,-3 0,0 -6.5,3" fill="#4F705D" stroke="#2F4639" strokeWidth="1" />
+                      <polygon points="6.5,-3 0,0 6.5,3" fill="#4F705D" stroke="#2F4639" strokeWidth="1" />
+                      <circle cx="0" cy="0" r="2" fill="#E3B387" stroke="#2F4639" strokeWidth="0.9" />
+                    </g>
+                  )}
+
+                  {/* Head */}
+                  <circle cx="404" cy="199" r="15" fill="#E3B387" stroke="#6E4E34" strokeWidth="1.8" />
+                  <path d="M394 188 L397 178 L404 185" fill="#E3B387" stroke="#6E4E34" strokeWidth="1.6" strokeLinejoin="round" />
+                  <path d="M408 185 L415 179 L416 190" fill="#E3B387" stroke="#6E4E34" strokeWidth="1.6" strokeLinejoin="round" />
+                  <path d="M397 199 Q400 202 403 199" stroke="#5A3F29" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+                  <path d="M407 199 Q410 202 413 199" stroke="#5A3F29" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+
+                  {/* Synced Santa Hat */}
+                  {catAcc === 'santa' && (
+                    <g>
+                      <path
+                        d="M394 185 C398 171 412 169 419 180 L413 186 Z"
+                        fill="#C64B3A"
+                        stroke="#7D2D22"
+                        strokeWidth="1.3"
+                        strokeLinejoin="round"
+                      />
+                      <rect x="393" y="183" width="22" height="4.8" rx="2.4" fill="#FAF6EE" stroke="#D7CCB8" strokeWidth="1" />
+                      <circle cx="421" cy="180" r="2.8" fill="#FAF6EE" stroke="#D7CCB8" strokeWidth="1" />
+                    </g>
+                  )}
+
+                  {/* Synced Sunglasses */}
+                  {catAcc === 'glasses' && (
+                    <g>
+                      <rect x="394.5" y="194.5" width="9.5" height="6.2" rx="2.5" fill="#2A2C2A" stroke="#181918" strokeWidth="1" />
+                      <rect x="406" y="194.5" width="9.5" height="6.2" rx="2.5" fill="#2A2C2A" stroke="#181918" strokeWidth="1" />
+                      <line x1="404" y1="197" x2="406" y2="197" stroke="#181918" strokeWidth="1.2" />
+                    </g>
+                  )}
+                </g>
+
+                {/* Gentle subtle sparkle cue hinting the cat is tappable */}
+                <circle cx="424" cy="180" r="2.3" fill="#E5B57D" className="animate-pulse" />
+                {catWiggling && (
+                  <text x="415" y="172" fontSize="14" fill="#C07A58" fontWeight="600">
+                    ♥
+                  </text>
+                )}
               </g>
-              {/* Gentle subtle sparkle cue hinting the cat is tappable */}
-              <circle cx="422" cy="182" r="2.2" fill="#E5B57D" className="animate-pulse" />
-              {catWiggling && (
-                <text x="414" y="174" fontSize="14" fill="#C07A58" fontWeight="600">
-                  ♥
-                </text>
-              )}
-            </g>
-          )}
+            );
+          })()}
 
           {/* Stage 7: Amber Aroma Candle (Clickable — releases soft cedar & tea scent bubble!) */}
           {unlockedStage >= 6 && (
