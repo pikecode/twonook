@@ -816,7 +816,7 @@ export function BlindPromptPanel({
                     style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
                   >
                     <Download className="w-4 h-4" />
-                    {t(lang, '生成双人拍立得', 'Save Polaroid')}
+                    {t(lang, '存图 / 分享拍立得', 'Save / Share Polaroid')}
                   </button>
 
                   <button

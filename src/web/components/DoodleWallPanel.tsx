@@ -661,7 +661,7 @@ export function DoodleWallPanel({
               }}
             >
               <Download className="w-3.5 h-3.5" />
-              {t(lang, '保存明信片', 'Save Postcard')}
+              {t(lang, '存图 / 分享明信片', 'Save / Share')}
             </button>
           </div>
 
