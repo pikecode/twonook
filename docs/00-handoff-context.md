@@ -72,7 +72,7 @@
       - **4 位个人专属座位码 + 禁止顶掉在线座位**：SQLite `members` 表零停机热迁移新增 `seat_code`（仅对本人快照可见，老房间自动懒补发），满员页「找回座位」升级为「4 位个人座位码（推荐，锁定/同名均可用）」+「点选离线座位（在线座位严格拦截 `409 SEAT_CURRENTLY_ONLINE`，离线座位按 `seatIndex` 区分同名并强制勾选本人身份确认）」。
       - **原地释放误占空位**：`RoomModals.tsx` 新增 `release_partner_seat`（仅对方离线时可用，两步确认），支持原地释放误占的第 2 个重复座位并 100% 保留原有窗台成长、留言与翻牌历史。
     - **免注册云端角落簿 & 体验精简（v1.12）**：
-      - **云端角落簿（防微信清缓存 & 跨设备一键找回）**：新增 `POST /api/vault/create` 与 `POST /api/vault/sync`（路由至 `SHA-256` 哈希命名的独立 Durable Object `__vault_<hash>`，180 天滚动续期、零明文密钥落盘、原子级按 `roomId` 合并多端列表不覆盖）；新增懒加载弹窗 `NookVaultModal.tsx`（首页卡片、空列表入口与房内 `NookSwitcher` 均直达），支持生成 8 位专属恢复码（`XXXX-XXXX`）与一键恢复链接 `https://twonook.com/?sync=XXXX-XXXX`（存微信收藏即可随时 1 秒恢复全部 1 对 1 角落及各自座位身份，绑定后新角落自动增量同步）。
+      - **云端角落簿（防微信清缓存 & 跨设备一键找回）**：新增 `POST /api/vault/{create,sync,bind-alias,restore-alias}`（路由至 `SHA-256` 哈希命名的独立 Durable Object `__vault_<hash>` 与 `__vault_alias_<hash>`，180 天滚动续期、加盐哈希存密码、连错 5 次锁定 15 分钟防爆破、原子级按 `roomId` 合并多端列表不覆盖）；懒加载弹窗 `NookVaultModal.tsx` 支持**自定好记的「专属名 + 4~6 位数字密码」**、**8 位备用恢复码**、**一键恢复链接（`?sync=XXXX-XXXX`）**以及 **1080×1440 相册二维码备份卡 PNG**（不印明文密码，微信长按存相册随时扫码找回）。
       - **界面减负与域名统一**：移除「叠一层声音」冗余按钮回归单选清爽体验；将 `www.twonook.com` 301 自动跳转至 `twonook.com` 防止缓存分家；本机与云端角落上限扩容至 `30` 个。
   - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 11 项身份安全断言 + 5 项云端角落簿合并同步断言全部通过，代码已推送至 `git@github.com:pikecode/twonook.git` 并部署至 `https://twonook.com`。
 

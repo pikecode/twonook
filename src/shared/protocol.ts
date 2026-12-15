@@ -70,10 +70,19 @@ export interface VaultRoomEntry {
 export interface VaultSyncResponse {
   ok: boolean;
   code?: string;
+  alias?: string;
   rooms?: VaultRoomEntry[];
   updatedAt?: number;
   error?: string;
-  errorCode?: 'VAULT_NOT_FOUND' | 'INVALID_CODE';
+  errorCode?:
+    | 'VAULT_NOT_FOUND'
+    | 'INVALID_CODE'
+    | 'INVALID_ALIAS'
+    | 'INVALID_PIN'
+    | 'ALIAS_TAKEN'
+    | 'ALIAS_NOT_FOUND'
+    | 'PIN_INVALID'
+    | 'RATE_LIMITED';
 }
 
 export interface RoomMember {

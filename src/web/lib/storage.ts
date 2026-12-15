@@ -19,6 +19,7 @@ const ROOM_PROFILE_PREFIX = 'twonook:room-profile:v1:';
 const ROOM_SEEN_PREFIX = 'twonook:room-seen:v1:';
 const RECENT_ROOMS_KEY = 'twonook:recent-rooms:v1';
 const VAULT_CODE_KEY = 'twonook:vault-code:v1';
+const VAULT_ALIAS_KEY = 'twonook:vault-alias:v1';
 const LANG_KEY = 'twonook:lang:v1';
 const THEME_KEY = 'twonook:theme:v1';
 
@@ -283,6 +284,24 @@ export function saveVaultCode(code: string): void {
 export function clearVaultCode(): void {
   try {
     localStorage.removeItem(VAULT_CODE_KEY);
+    localStorage.removeItem(VAULT_ALIAS_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function loadVaultAlias(): string | null {
+  try {
+    const raw = localStorage.getItem(VAULT_ALIAS_KEY)?.trim();
+    return raw && raw.length >= 2 ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveVaultAlias(alias: string): void {
+  try {
+    localStorage.setItem(VAULT_ALIAS_KEY, alias.trim());
   } catch {
     // ignore
   }
@@ -390,6 +409,49 @@ export async function syncCloudVault(
   const data = (await res.json().catch(() => ({ ok: false, error: 'Network error' }))) as VaultSyncResponse;
   if (res.ok && data.ok && data.code) {
     saveVaultCode(data.code);
+    if (Array.isArray(data.rooms)) {
+      applyVaultEntriesLocally(data.rooms);
+    }
+  }
+  return data;
+}
+
+export async function bindCloudVaultAlias(alias: string, pin: string): Promise<VaultSyncResponse> {
+  const res = await fetch('/api/vault/bind-alias', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      alias: alias.trim(),
+      pin: pin.trim(),
+      code: loadVaultCode() ?? undefined,
+      rooms: collectLocalVaultEntries(),
+    }),
+  });
+  const data = (await res.json().catch(() => ({ ok: false, error: 'Network error' }))) as VaultSyncResponse;
+  if (res.ok && data.ok && data.code) {
+    saveVaultCode(data.code);
+    if (data.alias) saveVaultAlias(data.alias);
+    if (Array.isArray(data.rooms)) {
+      applyVaultEntriesLocally(data.rooms);
+    }
+  }
+  return data;
+}
+
+export async function restoreCloudVaultByAlias(alias: string, pin: string): Promise<VaultSyncResponse> {
+  const res = await fetch('/api/vault/restore-alias', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      alias: alias.trim(),
+      pin: pin.trim(),
+      rooms: collectLocalVaultEntries(),
+    }),
+  });
+  const data = (await res.json().catch(() => ({ ok: false, error: 'Network error' }))) as VaultSyncResponse;
+  if (res.ok && data.ok && data.code) {
+    saveVaultCode(data.code);
+    if (data.alias) saveVaultAlias(data.alias);
     if (Array.isArray(data.rooms)) {
       applyVaultEntriesLocally(data.rooms);
     }
