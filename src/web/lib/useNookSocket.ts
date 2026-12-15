@@ -62,6 +62,7 @@ export function useNookSocket({
   const fatalErrorRef = useRef(false);
   const lastNudgeIdRef = useRef<string | null>(null);
   const lastCatPetAtRef = useRef<number | null>(null);
+  const lastRevRef = useRef<string | null>(null);
   const strokeTransportRef = useRef<Map<string, 'ws' | 'http'>>(new Map());
   const pendingHttpStrokesRef = useRef<Map<string, DoodleStroke>>(new Map());
 
@@ -84,6 +85,7 @@ export function useNookSocket({
   identityRef.current = identity;
 
   const applySnapshot = useCallback((next: RoomSnapshot, viewerId: string, fromPoll = false) => {
+    lastRevRef.current = next.rev ?? null;
     setSelfId(viewerId);
     setSnapshot(next);
     setError(null);
@@ -294,8 +296,9 @@ export function useNookSocket({
       const id = identityRef.current;
       if (cancelled || fatalErrorRef.current || wsReadyRef.current || !id || document.hidden) return;
       try {
+        const sinceQuery = lastRevRef.current ? `&since=${encodeURIComponent(lastRevRef.current)}` : '';
         const res = await fetch(
-          `/api/rooms/${encodeURIComponent(roomId)}/snapshot?memberId=${encodeURIComponent(id.memberId)}`
+          `/api/rooms/${encodeURIComponent(roomId)}/snapshot?memberId=${encodeURIComponent(id.memberId)}${sinceQuery}`
         );
         if (cancelled || wsReadyRef.current || fatalErrorRef.current) return;
         if (res.status === 404) {
@@ -309,9 +312,17 @@ export function useNookSocket({
         if (!res.ok) throw new Error('Poll failed');
         const data = (await res.json()) as {
           ok?: boolean;
+          unchanged?: boolean;
+          rev?: string;
           snapshot?: RoomSnapshot;
           selfId?: string;
         };
+        if (data.ok && data.unchanged) {
+          httpHealthyRef.current = true;
+          if (data.rev) lastRevRef.current = data.rev;
+          setStatus('connected');
+          return;
+        }
         if (data.ok && data.snapshot && data.selfId) {
           httpHealthyRef.current = true;
           applySnapshot(data.snapshot, data.selfId, true);

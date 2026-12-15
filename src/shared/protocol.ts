@@ -135,6 +135,7 @@ export interface RoomSnapshot {
   roomId: string;
   vibe: RelationshipVibe;
   createdAt: number;
+  rev?: string;
   serverNow?: number;
   hasPasscode: boolean;
   locked: boolean;

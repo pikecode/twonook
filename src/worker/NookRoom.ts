@@ -65,6 +65,7 @@ export class NookRoom extends DurableObject {
   private sql: SqlStorage;
   private activeStrokes = new Map<string, DoodleStroke>();
   private httpHeartbeats = new Map<string, number>();
+  private stateSeq = Math.floor(Date.now() % 1_000_000_000);
 
   constructor(ctx: DurableObjectState, env: Record<string, unknown>) {
     super(ctx, env);
@@ -292,9 +293,22 @@ export class NookRoom extends DurableObject {
       .filter((x): x is WhisperNote => x !== null);
   }
 
+  private computeRev(members: RoomMember[], focus: FocusState): string {
+    const onlineKey = members
+      .filter((m) => m.online)
+      .map((m) => m.id)
+      .sort()
+      .join(',');
+    return `${this.stateSeq}:${onlineKey}:${focus.active ? 1 : 0}`;
+  }
+
   private buildSnapshotFor(viewerId: string): RoomSnapshot | null {
     const meta = this.getMeta();
     if (!meta) return null;
+
+    const members = this.getMembers();
+    const focus = this.getFocus();
+    const rev = this.computeRev(members, focus);
 
     const rawRound = this.getPromptRound();
     let promptRound: PromptRoundState | null = null;
@@ -318,13 +332,14 @@ export class NookRoom extends DurableObject {
       roomId: meta.roomId,
       vibe: meta.vibe,
       createdAt: meta.createdAt,
+      rev,
       serverNow: Date.now(),
       hasPasscode: Boolean(meta.passcodeHash),
       locked: meta.locked,
       warmthPoints: meta.warmthPoints,
-      members: this.getMembers(),
+      members,
       soundscape: this.getSoundscape(),
-      focus: this.getFocus(),
+      focus,
       promptRound,
       promptHistory: this.getPromptHistory(),
       doodleStrokes: this.getDoodleStrokes(),
@@ -621,7 +636,15 @@ export class NookRoom extends DurableObject {
       const now = Date.now();
       this.httpHeartbeats.set(memberId, now);
       if (now - prevSeen >= 8500) {
+        this.stateSeq++;
         this.broadcastSnapshots();
+      }
+      const members = this.getMembers();
+      const focus = this.getFocus();
+      const currentRev = this.computeRev(members, focus);
+      const since = clampText(url.searchParams.get('since'), 120);
+      if (since && since === currentRev) {
+        return Response.json({ ok: true, unchanged: true, rev: currentRev, serverNow: now });
       }
       const snapshot = this.buildSnapshotFor(memberId);
       return Response.json({ ok: true, snapshot, selfId: memberId });
@@ -725,6 +748,7 @@ export class NookRoom extends DurableObject {
     ws?: WebSocket
   ): Promise<{ nudgeEvent?: NudgeEvent; catPetted?: { byId: string; byName: string; at: number } }> {
     const now = Date.now();
+    this.stateSeq++;
     this.sql.exec('UPDATE members SET last_seen_at = ? WHERE id = ?', now, memberId);
     void this.touchActivityAndScheduleCleanup();
     let nudgeEvent: NudgeEvent | undefined;
@@ -1291,6 +1315,7 @@ export class NookRoom extends DurableObject {
       );
     }
 
+    this.stateSeq++;
     return { ok: true, memberId };
   }
 
@@ -1305,6 +1330,7 @@ export class NookRoom extends DurableObject {
         }
       }
       ws.serializeAttachment({ memberId: null } satisfies WsAttachment);
+      this.stateSeq++;
       this.broadcastSnapshots();
     }
   }
