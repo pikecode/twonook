@@ -5,6 +5,7 @@ import { WINDOWSILL_MILESTONES } from '@shared/windowsill';
 import {
   Check,
   Copy,
+  Flag,
   Globe,
   Link2,
   Lock,
@@ -137,6 +138,8 @@ export function SettingsModal({
   const [reclaimManualCopy, setReclaimManualCopy] = useState(false);
   const [savedProfile, setSavedProfile] = useState(false);
   const [confirmForget, setConfirmForget] = useState(false);
+  const [confirmReport, setConfirmReport] = useState(false);
+  const [reporting, setReporting] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
 
   const labelId = useId();
@@ -610,6 +613,74 @@ export function SettingsModal({
                 >
                   {passcodeFeedback.text}
                 </p>
+              )}
+            </div>
+
+            {/* Safe Stranger Guardrail: Report & Leave */}
+            <div className="pt-2" style={{ borderTop: '1px solid var(--border-warm)' }}>
+              {!confirmReport ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmReport(true)}
+                  className="w-full min-h-[42px] rounded-xl text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  style={{ color: 'var(--ink-faint)' }}
+                >
+                  <Flag className="w-3.5 h-3.5" />
+                  {t(lang, '遇到骚扰或不当内容？举报并离开', 'Uncomfortable? Report & leave gently')}
+                </button>
+              ) : (
+                <div
+                  className="rounded-2xl p-3 space-y-2.5"
+                  style={{ backgroundColor: 'var(--terracotta-soft)', border: '1px solid var(--terracotta)' }}
+                >
+                  <p className="text-xs leading-relaxed" style={{ color: 'var(--ink)' }}>
+                    {t(
+                      lang,
+                      '确认向管理员举报这个角落并立刻离开吗？我们会在后台核查并清理，同时为你清除本机记录。',
+                      'Report this nook to the maker and leave right away? Your local history for this room will be cleared.'
+                    )}
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmReport(false)}
+                      className="flex-1 min-h-[40px] rounded-xl text-xs font-semibold cursor-pointer"
+                      style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-soft)' }}
+                    >
+                      {t(lang, '取消', 'Cancel')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={reporting}
+                      onClick={async () => {
+                        setReporting(true);
+                        try {
+                          await fetch('/api/feedback', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              category: 'bug',
+                              content: `[举报角落 #${snapshot.roomId}] 成员：${snapshot.members
+                                .map((m) => m.nickname)
+                                .join(' & ')}`,
+                              page: 'room',
+                              lang,
+                            }),
+                          });
+                        } catch {
+                          // still exit cleanly
+                        } finally {
+                          setReporting(false);
+                          onForgetRoom();
+                        }
+                      }}
+                      className="flex-1 min-h-[40px] rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-50"
+                      style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+                    >
+                      {reporting ? t(lang, '正在提交…', 'Reporting...') : t(lang, '确认举报并离开', 'Report & leave')}
+                    </button>
+                  </div>
+                </div>
               )}
             </div>
           </div>

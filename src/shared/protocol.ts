@@ -16,6 +16,19 @@ export type ReactionId = 'heart' | 'leaf' | 'sparkle' | 'laugh';
 
 export type FeedbackCategory = 'idea' | 'bug' | 'love';
 
+export type HallwayIntent = 'prompt' | 'rain' | 'doodle' | 'quiet';
+
+export interface HallwayWindow {
+  roomId: string;
+  hostName: string;
+  hostAvatar: AvatarId;
+  intent: HallwayIntent;
+  teaser: string;
+  promptQuestion?: string;
+  soundTrack?: SoundTrackId;
+  createdAt: number;
+}
+
 export interface FeedbackItem {
   id: string;
   category: FeedbackCategory;
@@ -139,6 +152,7 @@ export interface RoomSnapshot {
   serverNow?: number;
   hasPasscode: boolean;
   locked: boolean;
+  isPublicHallway?: boolean;
   warmthPoints: number;
   members: RoomMember[];
   soundscape: SoundscapeState;
@@ -292,6 +306,7 @@ export type ClientMessage =
       locked?: boolean;
       vibe?: RelationshipVibe;
       passcode?: string;
+      unlistHallway?: boolean;
     }
   | {
       type: 'ping';

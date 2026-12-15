@@ -53,11 +53,14 @@
     - **自建用户意见反馈与私密收件箱**：复用独立 Durable Object 单例（`__feedback_inbox__` SQLite）实现零外部依赖意见收集（`POST /api/feedback`、`GET/DELETE /api/feedback`）；首页底部、房间页底部卡片条与房间设置均提供 `FeedbackModal` 入口（分类/文字/可选联系方式，自动附带设备环境如 `iOS · 微信`）；作者可通过 `https://twonook.com/admin/feedback` 凭 `FEEDBACK_ADMIN_KEY` 私密查看、筛选与归档所有用户反馈。
     - **高转化分享套件（v1.6）**：新增 `InviteShareModal.tsx`（智能感知当前房间盲答/涂鸦/雨声/纸条状态推荐悬念开场白 + 4 套去广告化口语模板 + 一键复制文案/纯链接/系统原生转发）与 `generateInviteCard`（动态按需加载 `qrcode` 生成 `1080×1440` 手绘二维码纸质邀请函 PNG）；新增 `1200×630` 真 PNG 分享封面 `public/og-card.png` 并在 `index.ts` 通过 Cloudflare `HTMLRewriter` 为 `/r/:roomId` 动态注入房主昵称与当前悬念 OG 标题；同步上线 HTTP/2 轮询复合版本号 `rev` 免重传优化（无变更响应仅 ~91 字节）。
     - **iOS Safari 音频唤醒修复 & 窗台扩充至 10 阶**：彻底修复 iOS Safari `interrupted` 状态下点击「加入同听」无响应的 Bug（同步手势唤醒 + `resume()` 500ms 防挂起 + `onstatechange` 实时消隐横幅）；保留原有 6 阶门槛只增不减，新增 4 件手绘治愈窗台小物——**琥珀小香薰**（可点击飘香语）、**迷你黑胶唱机**、**软绒毛线球**、**双人拍立得相框与流星夜空**；并在满员页新增轻量的「我是房间里的成员，选名字（+ 4 位口令验证）找回座位」能力（`POST /api/rooms/:id/reclaim`）。
+    - **首屏性能优化 & 亮灯窗台走廊（异步偶遇，v1.7）**：
+      - **极速加载**：`/r/:roomId` 仅对分享预览爬虫触发 DO 查询与动态 OG 注入，真实手机浏览器零额外等待直出静态 HTML；前端路由与重弹窗全量 `React.lazy` 按需分包，首页主包降至 `89.3 KB` gzip。
+      - **亮灯窗台走廊（异步偶遇）**：新增单例 Durable Object 走廊索引 `__hallway_registry__`（SQLite 24h 自动过期、上限 24 扇窗）与 `GET/POST /api/hallway`；用户可在首页通过 `HallwaySection.tsx` / `LightWindowModal.tsx` 点亮一扇窗（4 种意图：盲答等翻牌 / 一起听雨专注 / 画了一半等你接笔 / 留句悄悄话），他人点击「推门偶遇」即原子级转为 1 对 1 专属私密角落并自动从走廊下架；内置 `src/shared/safety.ts` 公开文本风控（拦截外链/微信QQ/手机号/骚扰引流）、房内一键「撤下」等待条及设置页「举报并离开」安全兜底。
   - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 本地 `wrangler dev` 端到端 API 断言测试 + `impeccable` 多屏截图审查全部通过，代码已纳入 Git 并同步至 `https://github.com/pikecode/twonook.git`。
 
 ## 3. 当前状态与下一步计划
 
-目前处于 **MVP v1.5 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）：
+目前处于 **MVP v1.7 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）：
 
 1. **手机双端真实体验验证（`https://twonook.com`）**：
    - 微信内置浏览器与 iOS Safari 实测：3 秒进房、Web Audio 细雨/炉火播放、指尖微碰水波纹、盲答同时翻牌预览拍立得长按保存、同屏涂鸦笔尖光点、PWA 添加到主屏幕。
