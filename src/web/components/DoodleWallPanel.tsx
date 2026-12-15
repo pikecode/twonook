@@ -353,11 +353,11 @@ export function DoodleWallPanel({
           )}
         </div>
 
-        {/* Roomy Touch-Friendly Brush Toolbar (Destructive Clear Separated & 2-Step!) */}
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            {/* Colors + Eraser (40px tap targets) */}
-            <div className="flex items-center gap-1">
+        {/* Compact 2-Row Touch-Friendly Brush Toolbar (Destructive Clear Separated & 2-Step!) */}
+        <div className="space-y-2">
+          {/* Row 1: 5 Colors + Eraser */}
+          <div className="flex items-center justify-between gap-1">
+            <div className="flex items-center gap-0.5 sm:gap-1">
               {DOODLE_COLORS.map((c) => {
                 const active = !isEraser && color === c.hex;
                 return (
@@ -382,25 +382,28 @@ export function DoodleWallPanel({
                   </button>
                 );
               })}
-
-              <button
-                type="button"
-                onClick={() => setIsEraser((v) => !v)}
-                aria-label={t(lang, '橡皮擦', 'Eraser')}
-                aria-pressed={isEraser}
-                className="w-10 h-10 rounded-xl flex items-center justify-center ml-1 cursor-pointer transition-colors"
-                style={{
-                  backgroundColor: isEraser ? 'var(--terracotta-soft)' : 'var(--bg-muted)',
-                  color: isEraser ? 'var(--terracotta)' : 'var(--ink-soft)',
-                  border: `1px solid ${isEraser ? 'var(--terracotta)' : 'var(--border-warm)'}`,
-                }}
-              >
-                <Eraser className="w-4 h-4" />
-              </button>
             </div>
 
-            {/* Sizes */}
-            <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setIsEraser((v) => !v)}
+              aria-label={t(lang, '橡皮擦', 'Eraser')}
+              aria-pressed={isEraser}
+              className="min-h-[40px] px-3 rounded-xl inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer transition-colors shrink-0"
+              style={{
+                backgroundColor: isEraser ? 'var(--terracotta-soft)' : 'var(--bg-muted)',
+                color: isEraser ? 'var(--terracotta)' : 'var(--ink-soft)',
+                border: `1px solid ${isEraser ? 'var(--terracotta)' : 'var(--border-warm)'}`,
+              }}
+            >
+              <Eraser className="w-4 h-4" />
+              <span>{t(lang, '橡皮', 'Erase')}</span>
+            </button>
+          </div>
+
+          {/* Row 2: Brush Sizes + Undo & Two-Step Clear */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1">
               {BRUSH_SIZES.map((s) => {
                 const active = brushWidth === s.width;
                 const label = t(lang, s.zh, s.en);
@@ -411,7 +414,7 @@ export function DoodleWallPanel({
                     aria-label={t(lang, `笔触粗细：${s.zh}`, `Brush size ${s.en}`)}
                     aria-pressed={active}
                     onClick={() => setBrushWidth(s.width)}
-                    className="w-10 h-10 rounded-xl text-xs font-semibold cursor-pointer"
+                    className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl text-xs font-semibold cursor-pointer"
                     style={{
                       backgroundColor: active ? 'var(--sage-fill)' : 'var(--bg-muted)',
                       color: active ? 'var(--on-sage)' : 'var(--ink-soft)',
@@ -422,39 +425,38 @@ export function DoodleWallPanel({
                 );
               })}
             </div>
-          </div>
 
-          {/* Undo & Separated Two-Step Clear */}
-          <div className="flex items-center justify-between gap-2 pt-0.5">
-            <button
-              type="button"
-              onClick={handleUndo}
-              disabled={!hasOwnStroke}
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl text-xs font-medium cursor-pointer disabled:opacity-45"
-              style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
-            >
-              <Undo2 className="w-3.5 h-3.5" />
-              {t(lang, '撤销上一笔', 'Undo stroke')}
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={!hasOwnStroke}
+                className="inline-flex items-center gap-1 min-h-[38px] sm:min-h-[40px] px-3 rounded-xl text-xs font-medium cursor-pointer disabled:opacity-45"
+                style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+                {t(lang, '撤销', 'Undo')}
+              </button>
 
-            <button
-              type="button"
-              onClick={handleRequestClear}
-              disabled={localStrokes.length === 0}
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors disabled:opacity-45"
-              style={{
-                backgroundColor: confirmClear ? 'var(--terracotta-fill)' : 'var(--bg-muted)',
-                color: confirmClear ? 'var(--on-terracotta)' : 'var(--ink-soft)',
-              }}
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              {confirmClear ? t(lang, '再点确认清空', 'Tap again to clear') : t(lang, '清空画板', 'Clear')}
-            </button>
+              <button
+                type="button"
+                onClick={handleRequestClear}
+                disabled={localStrokes.length === 0}
+                className="inline-flex items-center gap-1 min-h-[38px] sm:min-h-[40px] px-3 rounded-xl text-xs font-semibold cursor-pointer transition-colors disabled:opacity-45"
+                style={{
+                  backgroundColor: confirmClear ? 'var(--terracotta-fill)' : 'var(--bg-muted)',
+                  color: confirmClear ? 'var(--on-terracotta)' : 'var(--ink-soft)',
+                }}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {confirmClear ? t(lang, '确认清空', 'Confirm?') : t(lang, '清空', 'Clear')}
+              </button>
+            </div>
           </div>
         </div>
 
         {/* Caption + Pin & Save Postcard */}
-        <div className="space-y-2.5 pt-1">
+        <div className="space-y-2.5 pt-0.5">
           <label htmlFor={captionId} className="sr-only">
             {t(lang, '给这张画配一句小字条', 'Caption for your drawing')}
           </label>
@@ -464,11 +466,7 @@ export function DoodleWallPanel({
             maxLength={120}
             value={caption}
             onChange={(e) => setCaption(e.target.value)}
-            placeholder={t(
-              lang,
-              '给这张画配一句小字条（选填：今晚月色很好）',
-              'Add a short caption for your postcard or note wall (optional)'
-            )}
+            placeholder={t(lang, '给这张画配一句小字条（选填）', 'Add a short caption (optional)')}
             className="w-full min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm"
             style={{
               backgroundColor: 'var(--bg-muted)',

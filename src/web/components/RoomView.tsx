@@ -19,6 +19,7 @@ import {
   loadRoomProfile,
   loadRoomSeenState,
   markNudgeSeen,
+  markWallNoteSeen,
   markWhisperSeen,
   recordRecentRoom,
   removeRecentRoom,
@@ -116,6 +117,7 @@ export function RoomView({
   const [arrivalToast, setArrivalToast] = useState<string | null>(null);
   const [focusToast, setFocusToast] = useState<string | null>(null);
   const [hasUnseenLiveWhisper, setHasUnseenLiveWhisper] = useState(false);
+  const [hasUnseenWallNote, setHasUnseenWallNote] = useState(false);
   const [connectTimedOut, setConnectTimedOut] = useState(false);
   const [customLabel, setCustomLabel] = useState<string>(
     () => loadRecentRooms().find((r) => r.roomId === roomId.toLowerCase())?.customLabel ?? ''
@@ -133,8 +135,11 @@ export function RoomView({
   const prevPartnerPresentRef = useRef<boolean | null>(null);
   const prevPartnerOnlineRef = useRef<boolean | null>(null);
   const replayedMissedNudgeRef = useRef(false);
+  const missedReplayTimerRef = useRef<number | null>(null);
   const prevLatestWhisperIdRef = useRef<string | null | undefined>(undefined);
+  const prevLatestWallNoteIdRef = useRef<string | null | undefined>(undefined);
   const seenWhisperBaselineRef = useRef<number>(loadRoomSeenState(roomId).lastWhisperAt ?? 0);
+  const seenWallNoteBaselineRef = useRef<number>(loadRoomSeenState(roomId).lastWallNoteAt ?? 0);
   const activeTabRef = useRef<ActiveTab>('presence');
   const remoteCursorTimerRef = useRef<number | null>(null);
   const remoteStrokeAuthorRef = useRef<Map<string, { name: string; color: string }>>(new Map());
@@ -349,7 +354,8 @@ export function RoomView({
     prevPartnerOnlineRef.current = partnerOnline;
   }, [snapshot?.members, selfId, lang]);
 
-  // Auto-replay one missed partner nudge animation (within 72h) when returning to the nook
+  // Auto-replay one missed partner nudge animation (within 72h) when returning to the nook.
+  // Timer lives in missedReplayTimerRef (cleaned on unmount only) so WS upgrade snapshot never cancels it!
   useEffect(() => {
     if (replayedMissedNudgeRef.current || !snapshot || !selfId) return;
     replayedMissedNudgeRef.current = true;
@@ -364,7 +370,8 @@ export function RoomView({
     if (!meta) return;
     markNudgeSeen(roomId, missed.id);
 
-    const timer = window.setTimeout(() => {
+    missedReplayTimerRef.current = window.setTimeout(() => {
+      missedReplayTimerRef.current = null;
       triggerHaptic([14, 35, 14]);
       const msg =
         lang === 'zh'
@@ -381,9 +388,48 @@ export function RoomView({
         setRipples((prev) => prev.filter((r) => r.id !== ripple.id));
       }, 3800);
     }, 450);
-
-    return () => window.clearTimeout(timer);
   }, [snapshot, selfId, roomId, lang]);
+
+  // Track unseen pinned wall notes (both offline & live while on another tab)
+  useEffect(() => {
+    if (!snapshot || !selfId) return;
+    const latest = snapshot.wallNotes?.[0] ?? null;
+
+    if (prevLatestWallNoteIdRef.current === undefined) {
+      prevLatestWallNoteIdRef.current = latest?.id ?? null;
+      if (latest && latest.authorId !== selfId && latest.createdAt > seenWallNoteBaselineRef.current) {
+        if (activeTabRef.current === 'doodle') {
+          markWallNoteSeen(roomId, latest.createdAt);
+        } else {
+          setHasUnseenWallNote(true);
+        }
+      }
+      return;
+    }
+
+    if (latest && latest.id !== prevLatestWallNoteIdRef.current) {
+      prevLatestWallNoteIdRef.current = latest.id;
+      if (latest.authorId !== selfId) {
+        if (activeTabRef.current === 'doodle') {
+          markWallNoteSeen(roomId, latest.createdAt);
+        } else {
+          setHasUnseenWallNote(true);
+        }
+      } else {
+        markWallNoteSeen(roomId, latest.createdAt);
+      }
+    }
+  }, [snapshot?.wallNotes, selfId, roomId]);
+
+  useEffect(() => {
+    if (activeTab === 'doodle') {
+      setHasUnseenWallNote(false);
+      const latest = snapshot?.wallNotes?.[0];
+      if (latest) {
+        markWallNoteSeen(roomId, latest.createdAt);
+      }
+    }
+  }, [activeTab, snapshot?.wallNotes, roomId]);
 
   // Notify on live incoming partner whispers & update local seen watermark when on Presence tab
   useEffect(() => {
@@ -451,7 +497,7 @@ export function RoomView({
             ? `窗台悄悄长出了新风景：${unlocked.title.zh}`
             : `Something new bloomed on your sill: ${unlocked.title.en}`
         );
-        window.setTimeout(() => setUnlockToast(null), 4500);
+        window.setTimeout(() => setUnlockToast(null), 6500);
       }
     }
   }, [snapshot?.warmthPoints, lang]);
@@ -489,7 +535,14 @@ export function RoomView({
     return () => {
       audioEngine.stop();
       if (remoteCursorTimerRef.current) window.clearTimeout(remoteCursorTimerRef.current);
+      if (missedReplayTimerRef.current) window.clearTimeout(missedReplayTimerRef.current);
     };
+  }, []);
+
+  const handleSwitchTab = useCallback((next: ActiveTab) => {
+    setRipples([]);
+    setActiveTab(next);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   const handleToggleSound = (track: SoundTrackId, active: boolean) => {
@@ -662,7 +715,7 @@ export function RoomView({
   const navTabs = [
     { id: 'presence' as const, icon: CloudRain, zh: '无声陪伴', en: 'Presence', dot: hasUnseenLiveWhisper },
     { id: 'prompt' as const, icon: Sparkles, zh: '默契翻牌', en: 'Prompts', dot: promptNeedsMyAnswer },
-    { id: 'doodle' as const, icon: Palette, zh: '同屏涂鸦', en: 'Doodle', dot: Boolean(remoteCursor) },
+    { id: 'doodle' as const, icon: Palette, zh: '同屏涂鸦', en: 'Doodle', dot: Boolean(remoteCursor) || hasUnseenWallNote },
   ];
 
   return (
@@ -694,16 +747,24 @@ export function RoomView({
                 </div>
               )}
               {unlockToast && (
-                <div
+                <button
+                  type="button"
                   role="status"
-                  className="px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold shadow-lg animate-float-toast"
+                  onClick={() => {
+                    setUnlockToast(null);
+                    handleSwitchTab('presence');
+                  }}
+                  className="pointer-events-auto cursor-pointer px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold shadow-lg animate-float-toast inline-flex items-center gap-2 transition-transform active:scale-95"
                   style={{
                     backgroundColor: 'var(--sage-fill)',
                     color: 'var(--on-sage)',
                   }}
                 >
-                  {unlockToast}
-                </div>
+                  <span>{unlockToast}</span>
+                  <span className="underline underline-offset-2 opacity-90 shrink-0">
+                    {t(lang, '去看看 →', 'View →')}
+                  </span>
+                </button>
               )}
               {focusToast && (
                 <div
@@ -846,7 +907,7 @@ export function RoomView({
 
       {/* Main Single-Column Sanctuary */}
       <main className="max-w-2xl mx-auto px-3.5 sm:px-4 pt-3.5 space-y-4">
-        {/* Shared Cozy Windowsill Hero Stage */}
+        {/* Shared Cozy Windowsill Hero Stage (Compact Strip on Prompts & Doodle so cards sit above the fold!) */}
         <WindowsillStage
           lang={lang}
           warmthPoints={snapshot.warmthPoints}
@@ -855,6 +916,7 @@ export function RoomView({
           soundscape={snapshot.soundscape}
           localMuted={localMuted}
           isDark={isDark}
+          compact={activeTab !== 'presence'}
           catWiggling={catWiggling}
           catBubbleText={catBubbleText}
           copiedInvite={copiedInvite}
@@ -863,6 +925,7 @@ export function RoomView({
           onSelectMood={(mood) => send({ type: 'set_mood', mood })}
           onInvitePartner={handleCopyInvite}
           onToggleMute={handleToggleMute}
+          onExpandSill={() => handleSwitchTab('presence')}
         />
 
         {/* Global Autoplay Unlock Banner (Visible on ALL tabs!) */}
@@ -911,7 +974,7 @@ export function RoomView({
                 key={tab.id}
                 type="button"
                 aria-current={active ? 'page' : undefined}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => handleSwitchTab(tab.id)}
                 className="relative flex items-center justify-center gap-1.5 min-h-[42px] rounded-2xl text-sm font-semibold transition-all cursor-pointer"
                 style={{
                   backgroundColor: active ? 'var(--bg-card)' : 'transparent',
@@ -949,6 +1012,7 @@ export function RoomView({
             onSendNudge={(nudgeId) => send({ type: 'send_nudge', nudgeId })}
             onSendWhisper={(text) => send({ type: 'send_whisper', text })}
             onDeleteWhisper={(whisperId) => send({ type: 'delete_whisper', whisperId })}
+            onToggleWhisperLike={(whisperId) => send({ type: 'toggle_whisper_like', whisperId })}
             onToggleSound={handleToggleSound}
             onChangeVolume={(vol) => {
               setLocalVolume(vol);
@@ -1027,7 +1091,7 @@ export function RoomView({
                 key={tab.id}
                 type="button"
                 aria-current={active ? 'page' : undefined}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => handleSwitchTab(tab.id)}
                 className="relative flex flex-col items-center justify-center gap-0.5 min-h-[48px] rounded-2xl text-xs font-semibold transition-all cursor-pointer active:scale-95"
                 style={{
                   backgroundColor: active ? 'var(--sage-soft)' : 'transparent',
