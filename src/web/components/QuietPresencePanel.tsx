@@ -15,6 +15,7 @@ import {
   ChevronUp,
   CloudRain,
   Flame,
+  Heart,
   Play,
   Radio,
   Send,
@@ -44,6 +45,7 @@ interface QuietPresencePanelProps {
   onSendNudge: (nudgeId: NudgeId) => void;
   onSendWhisper: (text: string) => void;
   onDeleteWhisper: (whisperId: string) => void;
+  onToggleWhisperLike: (whisperId: string) => void;
   onToggleSound: (track: SoundTrackId, active: boolean) => void;
   onChangeVolume: (vol: number) => void;
   onToggleMute: () => void;
@@ -95,6 +97,7 @@ export function QuietPresencePanel({
   onSendNudge,
   onSendWhisper,
   onDeleteWhisper,
+  onToggleWhisperLike,
   onToggleSound,
   onChangeVolume,
   onToggleMute,
@@ -261,6 +264,8 @@ export function QuietPresencePanel({
             {visibleWhispers.map((w) => {
               const isSelf = w.authorId === selfId;
               const isFreshFromPartner = !isSelf && w.createdAt > seenWhisperBaseline;
+              const likedByMe = Boolean(w.likedBy?.includes(selfId));
+              const likedByPartner = Boolean(w.likedBy?.some((id) => id !== w.authorId));
               return (
                 <div
                   key={w.id}
@@ -285,10 +290,19 @@ export function QuietPresencePanel({
                           {t(lang, '新留言', 'New')}
                         </span>
                       )}
+                      {isSelf && likedByPartner && (
+                        <span
+                          className="inline-flex items-center gap-0.5 text-[11px] font-medium px-1.5 py-0.2 rounded-full"
+                          style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}
+                        >
+                          <Heart className="w-2.5 h-2.5 fill-current" />
+                          {t(lang, '对方已暖心收到', 'Hearted')}
+                        </span>
+                      )}
                     </div>
                     <p className="text-sm leading-relaxed break-words whitespace-pre-wrap">{w.text}</p>
                   </div>
-                  {isSelf && (
+                  {isSelf ? (
                     <button
                       type="button"
                       onClick={() => onDeleteWhisper(w.id)}
@@ -297,6 +311,24 @@ export function QuietPresencePanel({
                       style={{ color: 'var(--ink-faint)' }}
                     >
                       <X className="w-3.5 h-3.5" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onToggleWhisperLike(w.id)}
+                      aria-pressed={likedByMe}
+                      aria-label={
+                        likedByMe
+                          ? t(lang, '取消小红心', 'Remove heart')
+                          : t(lang, '给这条留言贴个小红心', 'Heart this note')
+                      }
+                      className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-transform active:scale-90"
+                      style={{
+                        backgroundColor: likedByMe ? 'var(--bg-card)' : 'transparent',
+                        color: likedByMe ? 'var(--terracotta)' : 'var(--ink-faint)',
+                      }}
+                    >
+                      <Heart className={`w-4 h-4 ${likedByMe ? 'fill-current' : ''}`} />
                     </button>
                   )}
                 </div>

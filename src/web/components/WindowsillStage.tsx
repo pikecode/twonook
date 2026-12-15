@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { MOODS, t } from '@shared/i18n';
 import type { Lang, MoodId, RoomMember, SoundscapeState } from '@shared/protocol';
 import { getUnlockedStageIndex, WINDOWSILL_MILESTONES } from '@shared/windowsill';
-import { Check, Share2, Sparkles, SunMoon, Volume2, VolumeX } from 'lucide-react';
+import { Check, ChevronDown, Share2, Sparkles, SunMoon, Volume2, VolumeX } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
 
 export type SkyPeriod = 'dawn' | 'day' | 'dusk' | 'night';
@@ -16,6 +16,7 @@ interface WindowsillStageProps {
   soundscape: SoundscapeState;
   localMuted: boolean;
   isDark: boolean;
+  compact?: boolean;
   catWiggling: boolean;
   catBubbleText: string | null;
   copiedInvite: boolean;
@@ -24,6 +25,7 @@ interface WindowsillStageProps {
   onSelectMood: (mood: MoodId) => void;
   onInvitePartner: () => void;
   onToggleMute: () => void;
+  onExpandSill?: () => void;
 }
 
 function detectSkyPeriod(isDark: boolean): SkyPeriod {
@@ -60,6 +62,7 @@ export function WindowsillStage({
   soundscape,
   localMuted,
   isDark,
+  compact = false,
   catWiggling,
   catBubbleText,
   copiedInvite,
@@ -68,6 +71,7 @@ export function WindowsillStage({
   onSelectMood,
   onInvitePartner,
   onToggleMute,
+  onExpandSill,
 }: WindowsillStageProps) {
   const [skyOverride, setSkyOverride] = useState<SkyOverride>('auto');
 
@@ -95,6 +99,71 @@ export function WindowsillStage({
     const idx = SKY_CYCLE.indexOf(skyOverride);
     setSkyOverride(SKY_CYCLE[(idx + 1) % SKY_CYCLE.length]);
   };
+
+  if (compact) {
+    return (
+      <section className="nook-card rounded-[18px] px-3 py-2 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={onExpandSill}
+          className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer min-h-[38px]"
+        >
+          <div className="flex items-center -space-x-2 shrink-0">
+            <div className="relative z-10">
+              <AvatarIcon avatar={selfMember?.avatar ?? 'cat'} size={28} />
+            </div>
+            {partnerMember && (
+              <div className="relative">
+                <AvatarIcon avatar={partnerMember.avatar} size={28} />
+                <span
+                  className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ring-2"
+                  style={{
+                    backgroundColor: partnerMember.online ? 'var(--terracotta-fill)' : '#8E8A82',
+                    '--tw-ring-color': 'var(--bg-card)',
+                  } as React.CSSProperties}
+                />
+              </div>
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 text-xs font-semibold truncate">
+              <Sparkles className="w-3 h-3 shrink-0" style={{ color: 'var(--terracotta)' }} />
+              <span className="truncate">{t(lang, currentMilestone.title.zh, currentMilestone.title.en)}</span>
+            </div>
+            <p className="text-[11px] truncate" style={{ color: 'var(--ink-soft)' }}>
+              {partnerMember
+                ? partnerMember.online
+                  ? t(lang, `${partnerMember.nickname} 在线 · 点此看窗台`, `${partnerMember.nickname} online · view sill`)
+                  : t(lang, `${partnerMember.nickname} 暂离 · 点此看窗台`, `${partnerMember.nickname} away · view sill`)
+                : t(lang, '等待对方入座 · 点此回窗台', 'Waiting for +1 · view sill')}
+            </p>
+          </div>
+          <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-50" />
+        </button>
+
+        {soundscape.active && (
+          <button
+            type="button"
+            onClick={onToggleMute}
+            aria-label={localMuted ? t(lang, '取消本地静音', 'Unmute local sound') : t(lang, '本地静音', 'Mute local sound')}
+            className="min-h-[36px] px-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer"
+            style={{
+              backgroundColor: 'var(--bg-muted)',
+              color: localMuted ? 'var(--ink-faint)' : 'var(--sage)',
+            }}
+          >
+            {localMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+            <span>
+              {soundscape.track === 'rain' && t(lang, '细雨', 'Rain')}
+              {soundscape.track === 'fireplace' && t(lang, '暖炉', 'Hearth')}
+              {soundscape.track === 'wind' && t(lang, '晚风', 'Breeze')}
+              {soundscape.track === 'pink' && t(lang, '粉噪', 'Pink')}
+            </span>
+          </button>
+        )}
+      </section>
+    );
+  }
 
   return (
     <section className="nook-card rounded-[24px] overflow-hidden transition-colors duration-500">

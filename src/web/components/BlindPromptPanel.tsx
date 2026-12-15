@@ -594,7 +594,7 @@ export function BlindPromptPanel({
                         </div>
 
                         {!isSelf && (
-                          <div className="flex items-center gap-1.5 pt-1 flex-wrap">
+                          <div className="grid grid-cols-4 gap-1.5 pt-1">
                             {REACTIONS.map((r) => {
                               const active = reaction === r.id;
                               return (
@@ -608,15 +608,15 @@ export function BlindPromptPanel({
                                   )}
                                   aria-pressed={active}
                                   onClick={() => onReact(promptRound.roundId, memberId, r.id)}
-                                  className="min-h-[38px] px-2.5 rounded-full inline-flex items-center gap-1 text-xs font-medium transition-transform active:scale-95 cursor-pointer"
+                                  className="min-h-[38px] px-1.5 rounded-full inline-flex items-center justify-center gap-1 text-[11px] sm:text-xs font-medium transition-transform active:scale-95 cursor-pointer truncate"
                                   style={{
                                     backgroundColor: active ? 'var(--bg-card)' : 'var(--bg-muted)',
                                     color: active ? 'var(--terracotta)' : 'var(--ink-soft)',
                                     border: `1.5px solid ${active ? 'var(--terracotta)' : 'var(--border-warm)'}`,
                                   }}
                                 >
-                                  <span className="text-sm leading-none">{r.emoji}</span>
-                                  <span>{t(lang, r.zh, r.en)}</span>
+                                  <span className="text-sm leading-none shrink-0">{r.emoji}</span>
+                                  <span className="truncate">{t(lang, r.zh, r.en)}</span>
                                 </button>
                               );
                             })}

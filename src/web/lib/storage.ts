@@ -24,6 +24,7 @@ const THEME_KEY = 'twonook:theme:v1';
 export interface RoomSeenState {
   lastNudgeId?: string;
   lastWhisperAt?: number;
+  lastWallNoteAt?: number;
 }
 
 export type ThemePreference = 'auto' | 'light' | 'dark';
@@ -170,6 +171,12 @@ export function markWhisperSeen(roomId: string, createdAt: number): void {
   const prev = loadRoomSeenState(roomId);
   if ((prev.lastWhisperAt ?? 0) >= createdAt) return;
   saveRoomSeenState(roomId, { ...prev, lastWhisperAt: createdAt });
+}
+
+export function markWallNoteSeen(roomId: string, createdAt: number): void {
+  const prev = loadRoomSeenState(roomId);
+  if ((prev.lastWallNoteAt ?? 0) >= createdAt) return;
+  saveRoomSeenState(roomId, { ...prev, lastWallNoteAt: createdAt });
 }
 
 export function loadRoomMemberIdMap(roomIds: string[]): Record<string, string> {

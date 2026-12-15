@@ -114,6 +114,7 @@ export interface WhisperNote {
   authorName: string;
   authorAvatar: AvatarId;
   text: string;
+  likedBy?: string[];
   createdAt: number;
 }
 
@@ -266,6 +267,10 @@ export type ClientMessage =
     }
   | {
       type: 'delete_whisper';
+      whisperId: string;
+    }
+  | {
+      type: 'toggle_whisper_like';
       whisperId: string;
     }
   | {

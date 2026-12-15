@@ -1079,6 +1079,36 @@ export class NookRoom extends DurableObject {
         break;
       }
 
+      case 'toggle_whisper_like': {
+        const rows = [
+          ...this.sql.exec<{ data: string }>(
+            'SELECT data FROM whisper_notes WHERE id = ?',
+            msg.whisperId
+          ),
+        ];
+        if (rows.length > 0) {
+          try {
+            const parsed = JSON.parse(rows[0].data) as WhisperNote;
+            const liked = new Set(parsed.likedBy ?? []);
+            if (liked.has(memberId)) {
+              liked.delete(memberId);
+            } else {
+              liked.add(memberId);
+            }
+            const updated: WhisperNote = { ...parsed, likedBy: [...liked] };
+            this.sql.exec(
+              'UPDATE whisper_notes SET data = ? WHERE id = ?',
+              JSON.stringify(updated),
+              msg.whisperId
+            );
+            this.broadcastSnapshots();
+          } catch {
+            // ignore corrupted row
+          }
+        }
+        break;
+      }
+
       case 'update_room_settings': {
         if (typeof msg.locked === 'boolean') {
           meta.locked = msg.locked;
