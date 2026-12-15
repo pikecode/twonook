@@ -217,6 +217,8 @@ export function useNookSocket({
   useEffect(() => {
     if (!roomId || !identity) {
       setStatus('idle');
+      setSnapshot(null);
+      setSelfId(null);
       return;
     }
 
@@ -227,6 +229,9 @@ export function useNookSocket({
     attemptsRef.current = 0;
     lastNudgeIdRef.current = null;
     lastCatPetAtRef.current = null;
+    lastRevRef.current = null;
+    setSnapshot(null);
+    setSelfId(null);
     setStatus('connecting');
     setError(null);
 
@@ -340,7 +345,18 @@ export function useNookSocket({
     }, 2400);
 
     const onVisibility = () => {
-      if (!document.hidden && !wsReadyRef.current && !fatalErrorRef.current) {
+      if (document.hidden || fatalErrorRef.current || cancelled) return;
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN && wsReadyRef.current) {
+        // Immediately probe WS liveness after returning from iOS/WeChat background
+        try {
+          ws.send(JSON.stringify({ type: 'ping' } satisfies ClientMessage));
+        } catch {
+          wsReadyRef.current = false;
+        }
+      }
+      // Also send an immediate HTTP heartbeat/snapshot check if WS isn't ready
+      if (!wsReadyRef.current) {
         void pollOnce();
       }
     };

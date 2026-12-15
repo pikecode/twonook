@@ -282,25 +282,49 @@ export function JoinRoomView({
                           {t(lang, '选一下你在角落里的名字', 'Choose your nickname in this nook')}
                         </span>
                         <div className="grid grid-cols-2 gap-2">
-                          {meta.memberNames.map((name) => {
-                            const selected = reclaimName === name;
+                          {(meta.memberPreviews && meta.memberPreviews.length > 0
+                            ? meta.memberPreviews
+                            : meta.memberNames.map((n) => ({
+                                nickname: n,
+                                avatar: 'cat' as AvatarId,
+                                online: false,
+                              }))
+                          ).map((member) => {
+                            const selected = reclaimName === member.nickname;
                             return (
                               <button
-                                key={name}
+                                key={member.nickname}
                                 type="button"
                                 aria-pressed={selected}
                                 onClick={() => {
-                                  setReclaimName(name);
+                                  setReclaimName(member.nickname);
                                   if (reclaimError) setReclaimError(null);
                                 }}
-                                className="min-h-[42px] px-3 rounded-xl text-xs font-semibold truncate cursor-pointer transition-all"
+                                className="min-h-[54px] px-2.5 py-2 rounded-xl flex items-center gap-2 text-left cursor-pointer transition-all"
                                 style={{
                                   backgroundColor: selected ? 'var(--sage-soft)' : 'var(--bg-card)',
                                   color: selected ? 'var(--sage)' : 'var(--ink)',
                                   border: `1.5px solid ${selected ? 'var(--sage)' : 'var(--border-warm)'}`,
                                 }}
                               >
-                                {name}
+                                <AvatarIcon avatar={member.avatar} size={28} />
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-xs font-semibold truncate">{member.nickname}</div>
+                                  <div
+                                    className="text-[10px] flex items-center gap-1 truncate"
+                                    style={{ color: member.online ? 'var(--sage)' : 'var(--ink-faint)' }}
+                                  >
+                                    <span
+                                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                                      style={{ backgroundColor: member.online ? '#4D8B66' : '#8E8A82' }}
+                                    />
+                                    <span>
+                                      {member.online
+                                        ? t(lang, '此刻在线', 'Online')
+                                        : t(lang, '当前离线', 'Offline')}
+                                    </span>
+                                  </div>
+                                </div>
                               </button>
                             );
                           })}

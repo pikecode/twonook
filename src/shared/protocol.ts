@@ -188,6 +188,7 @@ export interface RoomMetaResponse {
   onlineCount?: number;
   partnerOnline?: boolean;
   memberNames?: string[];
+  memberPreviews?: { nickname: string; avatar: AvatarId; online: boolean }[];
   warmthPoints?: number;
   hasPendingPrompt?: boolean;
   soundscapeActive?: boolean;

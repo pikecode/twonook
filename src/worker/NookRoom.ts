@@ -229,7 +229,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     ];
     return rows.map((r) => {
       const httpSeen = this.httpHeartbeats.get(r.id) ?? 0;
-      const isHttpOnline = now - httpSeen < 9000;
+      const isHttpOnline = now - httpSeen < 15_000;
       return {
         id: r.id,
         nickname: r.nickname,
@@ -725,6 +725,11 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         onlineCount,
         partnerOnline,
         memberNames: members.map((m) => m.nickname),
+        memberPreviews: members.map((m) => ({
+          nickname: m.nickname,
+          avatar: m.avatar,
+          online: m.online,
+        })),
         warmthPoints: meta.warmthPoints,
         hasPendingPrompt,
         soundscapeActive: soundscape.active,
@@ -824,7 +829,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       const prevSeen = this.httpHeartbeats.get(memberId) ?? 0;
       const now = Date.now();
       this.httpHeartbeats.set(memberId, now);
-      if (now - prevSeen >= 8500) {
+      if (now - prevSeen >= 13_500) {
         this.stateSeq++;
         this.broadcastSnapshots();
       }
