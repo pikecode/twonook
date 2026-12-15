@@ -103,6 +103,7 @@ interface SettingsModalProps {
   onUpdateCustomLabel: (label: string) => void;
   onUpdateProfile: (nickname: string, avatar: AvatarId) => void;
   onUpdateSettings: (settings: { locked?: boolean; passcode?: string }) => void;
+  onReleasePartnerSeat?: () => void;
   onSwitchSeat?: () => void;
   onDirectSwitchSeat?: (identity: { memberId: string; nickname: string; avatar: AvatarId; reclaim: true }) => void;
   onForgetRoom: () => void;
@@ -123,6 +124,7 @@ export function SettingsModal({
   onUpdateCustomLabel,
   onUpdateProfile,
   onUpdateSettings,
+  onReleasePartnerSeat,
   onSwitchSeat,
   onDirectSwitchSeat,
   onForgetRoom,
@@ -131,8 +133,16 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const self = snapshot.members.find((m) => m.id === selfId);
   const partner = snapshot.members.find((m) => m.id !== selfId);
+  const partnerSeatIndex = partner ? snapshot.members.findIndex((m) => m.id === partner.id) : -1;
+  const hasDuplicatePartnerName = Boolean(
+    self && partner && self.nickname.trim().toLowerCase() === partner.nickname.trim().toLowerCase()
+  );
   const [switchingSeat, setSwitchingSeat] = useState(false);
+  const [confirmSwitchSeat, setConfirmSwitchSeat] = useState(false);
   const [switchSeatError, setSwitchSeatError] = useState<string | null>(null);
+  const [copiedSeatCode, setCopiedSeatCode] = useState(false);
+  const [confirmReleaseSeat, setConfirmReleaseSeat] = useState(false);
+  const [releasedNotice, setReleasedNotice] = useState(false);
   const [tab, setTab] = useState<'me' | 'nook'>(initialTab);
   const [nickname, setNickname] = useState(self?.nickname ?? '');
   const [avatar, setAvatar] = useState<AvatarId>(self?.avatar ?? 'cat');
@@ -375,18 +385,50 @@ export function SettingsModal({
             </button>
           </div>
 
-          {/* Personal Cross-Browser Return Link */}
+          {/* Personal 4-Digit Seat Code & Cross-Browser Return Link */}
           <div
-            className="rounded-2xl p-3.5 space-y-2 text-xs"
+            className="rounded-2xl p-3.5 space-y-2.5 text-xs"
             style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}
           >
+            {self?.seatCode && (
+              <div
+                className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl"
+                style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-warm)' }}
+              >
+                <div className="min-w-0">
+                  <div className="text-[11px] font-medium" style={{ color: 'var(--ink-soft)' }}>
+                    {t(lang, `我的专属座位码（${self.nickname} · 请勿告诉别人）`, `My personal seat code (${self.nickname} · private)`)}
+                  </div>
+                  <div className="text-lg font-mono font-bold tracking-[0.28em] mt-0.5" style={{ color: 'var(--ink)' }}>
+                    {self.seatCode}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(self.seatCode!);
+                      setCopiedSeatCode(true);
+                      window.setTimeout(() => setCopiedSeatCode(false), 2000);
+                    } catch {
+                      // user can read the 4 digits directly
+                    }
+                  }}
+                  className="min-h-[36px] px-3 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                  style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                >
+                  {copiedSeatCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedSeatCode ? t(lang, '已复制', 'Copied') : t(lang, '复制', 'Copy')}
+                </button>
+              </div>
+            )}
             <div className="flex items-start gap-2">
               <Smartphone className="w-4 h-4 shrink-0 mt-0.5" />
               <p className="leading-relaxed">
                 {t(
                   lang,
-                  '想从微信切到 Safari 添加到主屏幕？先复制「专属回归链接」去浏览器打开，即可保留原座位。',
-                  'Switching from WeChat to Safari? Copy your personal return link below so you keep your exact seat.'
+                  '换手机或从微信切到 Safari？用上方 4 位座位码，或复制下方专属回归链接打开，即可精准回到你的座位、绝不串成对方身份。',
+                  'Switching devices or moving from WeChat to Safari? Use your 4-digit seat code above or copy your personal return link below so you never mix up seats.'
                 )}
               </p>
             </div>
@@ -438,79 +480,128 @@ export function SettingsModal({
             </button>
 
             {(onDirectSwitchSeat || onSwitchSeat) && snapshot.members.length >= 2 && (
-              <div className="space-y-1">
-                <button
-                  type="button"
-                  disabled={switchingSeat}
-                  onClick={async () => {
-                    if (
-                      partner &&
-                      onDirectSwitchSeat &&
-                      !snapshot.hasPasscode &&
-                      !snapshot.locked
-                    ) {
-                      setSwitchingSeat(true);
+              <div className="space-y-1.5">
+                {!confirmSwitchSeat ? (
+                  <button
+                    type="button"
+                    disabled={switchingSeat}
+                    onClick={() => {
                       setSwitchSeatError(null);
-                      try {
-                        const res = await fetch(
-                          `/api/rooms/${encodeURIComponent(snapshot.roomId)}/reclaim`,
-                          {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ nickname: partner.nickname }),
-                          }
-                        );
-                        const data = (await res.json().catch(() => ({}))) as {
-                          ok?: boolean;
-                          memberId?: string;
-                          nickname?: string;
-                          avatar?: AvatarId;
-                        };
-                        if (res.ok && data.ok && data.memberId && data.nickname) {
-                          onDirectSwitchSeat({
-                            memberId: data.memberId,
-                            nickname: data.nickname,
-                            avatar: data.avatar ?? partner.avatar,
-                            reclaim: true,
-                          });
-                          return;
-                        }
-                        setSwitchSeatError(
-                          t(lang, '切换座位失败，请稍后重试', 'Could not switch seat — please retry')
-                        );
-                      } catch {
-                        setSwitchSeatError(
-                          t(lang, '网络有点慢，请稍后再试', 'Network error — please retry')
-                        );
-                      } finally {
-                        setSwitchingSeat(false);
+                      if (
+                        partner &&
+                        !partner.online &&
+                        onDirectSwitchSeat &&
+                        !snapshot.hasPasscode &&
+                        !snapshot.locked
+                      ) {
+                        setConfirmSwitchSeat(true);
+                        return;
                       }
-                      return;
-                    }
-                    onSwitchSeat?.();
-                  }}
-                  className="w-full min-h-[42px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  style={{
-                    backgroundColor: 'var(--bg-muted)',
-                    color: 'var(--ink)',
-                    border: '1px solid var(--border-warm)',
-                  }}
-                >
-                  <ArrowLeftRight className="w-3.5 h-3.5" style={{ color: 'var(--sage)' }} />
-                  {switchingSeat
-                    ? t(lang, '正在切换座位…', 'Switching seat...')
-                    : partner && !snapshot.hasPasscode && !snapshot.locked
-                    ? t(
+                      onSwitchSeat?.();
+                    }}
+                    className="w-full min-h-[42px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    style={{
+                      backgroundColor: 'var(--bg-muted)',
+                      color: 'var(--ink)',
+                      border: '1px solid var(--border-warm)',
+                    }}
+                  >
+                    <ArrowLeftRight className="w-3.5 h-3.5" style={{ color: 'var(--sage)' }} />
+                    {partner?.online
+                      ? t(
+                          lang,
+                          `坐错位置了？退出当前身份重新验证（当前：${self?.nickname ?? ''}）`,
+                          `Wrong seat? Sign out & verify seat (now: ${self?.nickname ?? ''})`
+                        )
+                      : t(
+                          lang,
+                          `坐错位置了？切换 / 重选座位（当前：${self?.nickname ?? ''}）`,
+                          `Wrong seat? Switch / reclaim seat (${self?.nickname ?? ''})`
+                        )}
+                  </button>
+                ) : (
+                  <div
+                    className="rounded-2xl p-3 space-y-2.5"
+                    style={{
+                      backgroundColor: 'var(--terracotta-soft)',
+                      border: '1px solid var(--terracotta)',
+                    }}
+                  >
+                    <p className="text-xs leading-relaxed" style={{ color: 'var(--ink)' }}>
+                      {t(
                         lang,
-                        `一键切换到「${partner.nickname}」的座位（当前：${self?.nickname ?? ''}）`,
-                        `Switch to ${partner.nickname}’s seat (now: ${self?.nickname ?? ''})`
-                      )
-                    : t(
-                        lang,
-                        `坐错位置了？切换 / 重选座位（当前：${self?.nickname ?? ''}）`,
-                        `Wrong seat? Switch / reclaim seat (${self?.nickname ?? ''})`
+                        `请确认你本人真的是「${partner?.nickname ?? ''}」（当前身份：${self?.nickname ?? ''}）。切过去后你会看到「${partner?.nickname ?? ''}」的私密盲答与视角。`,
+                        `Confirm you are actually ${partner?.nickname ?? ''} (currently ${self?.nickname ?? ''}). You will see ${partner?.nickname ?? ''}’s private view.`
                       )}
-                </button>
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmSwitchSeat(false)}
+                        className="flex-1 min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer"
+                        style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-soft)' }}
+                      >
+                        {t(lang, '取消', 'Cancel')}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={switchingSeat}
+                        onClick={async () => {
+                          if (!partner || !onDirectSwitchSeat) return;
+                          setSwitchingSeat(true);
+                          setSwitchSeatError(null);
+                          try {
+                            const res = await fetch(
+                              `/api/rooms/${encodeURIComponent(snapshot.roomId)}/reclaim`,
+                              {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                  seatIndex: partnerSeatIndex >= 0 ? partnerSeatIndex : undefined,
+                                  nickname: partner.nickname,
+                                  confirmedSelf: true,
+                                }),
+                              }
+                            );
+                            const data = (await res.json().catch(() => ({}))) as {
+                              ok?: boolean;
+                              memberId?: string;
+                              nickname?: string;
+                              avatar?: AvatarId;
+                              code?: string;
+                            };
+                            if (res.ok && data.ok && data.memberId && data.nickname) {
+                              onDirectSwitchSeat({
+                                memberId: data.memberId,
+                                nickname: data.nickname,
+                                avatar: data.avatar ?? partner.avatar,
+                                reclaim: true,
+                              });
+                              return;
+                            }
+                            setSwitchSeatError(
+                              data.code === 'SEAT_CURRENTLY_ONLINE'
+                                ? t(lang, '对方此刻刚好上线了，已拦截切换。如需切回请用你的 4 位座位码。', 'Partner just came online — switch blocked. Use your 4-digit seat code instead.')
+                                : t(lang, '切换座位失败，请稍后重试', 'Could not switch seat — please retry')
+                            );
+                          } catch {
+                            setSwitchSeatError(
+                              t(lang, '网络有点慢，请稍后再试', 'Network error — please retry')
+                            );
+                          } finally {
+                            setSwitchingSeat(false);
+                          }
+                        }}
+                        className="flex-1 min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+                      >
+                        {switchingSeat
+                          ? t(lang, '正在切换…', 'Switching...')
+                          : t(lang, `确认切到「${partner?.nickname ?? ''}」`, `Switch to ${partner?.nickname ?? ''}`)}
+                      </button>
+                    </div>
+                  </div>
+                )}
                 {switchSeatError && (
                   <p role="alert" className="text-[11px] text-center" style={{ color: 'var(--terracotta)' }}>
                     {switchSeatError}
@@ -705,6 +796,76 @@ export function SettingsModal({
                 </p>
               )}
             </div>
+
+            {/* Self-Rescue: Release accidentally duplicated / occupied second seat (preserves all room history!) */}
+            {onReleasePartnerSeat && partner && (
+              <div
+                className="rounded-2xl p-3.5 space-y-2"
+                style={{
+                  backgroundColor: hasDuplicatePartnerName ? 'var(--terracotta-soft)' : 'var(--bg-muted)',
+                  border: `1px solid ${hasDuplicatePartnerName ? 'var(--terracotta)' : 'var(--border-warm)'}`,
+                }}
+              >
+                <div className="text-xs font-semibold" style={{ color: hasDuplicatePartnerName ? 'var(--terracotta)' : 'var(--ink)' }}>
+                  {hasDuplicatePartnerName
+                    ? t(lang, `检测到重复座位（两个「${partner.nickname}」）`, `Duplicate seat detected (two “${partner.nickname}”)`)
+                    : t(lang, '换设备误占了第 2 个座位？原地释放空位', 'Accidentally occupied Seat 2? Free it safely')}
+                </div>
+                <p className="text-[11px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                  {t(
+                    lang,
+                    '仅在另一座位离线时可用。释放后你的窗台成长、留言与翻牌记录 100% 保留，真正的朋友可直接用原链接重新入座。',
+                    'Available only when the other seat is offline. Keeps 100% of your windowsill, notes & history while letting your friend join fresh.'
+                  )}
+                </p>
+                {!confirmReleaseSeat ? (
+                  <button
+                    type="button"
+                    disabled={partner.online}
+                    onClick={() => setConfirmReleaseSeat(true)}
+                    className="w-full min-h-[40px] rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    style={{
+                      backgroundColor: 'var(--bg-card)',
+                      color: hasDuplicatePartnerName ? 'var(--terracotta)' : 'var(--ink)',
+                      border: '1px solid var(--border-warm)',
+                    }}
+                  >
+                    {partner.online
+                      ? t(lang, `「${partner.nickname}」此刻在线，无法释放`, `${partner.nickname} is online right now`)
+                      : t(lang, `释放「${partner.nickname}」的座位（保留全部记录）`, `Release ${partner.nickname}’s seat (keep history)`)}
+                  </button>
+                ) : (
+                  <div className="flex gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmReleaseSeat(false)}
+                      className="flex-1 min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer"
+                      style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-soft)' }}
+                    >
+                      {t(lang, '取消', 'Cancel')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onReleasePartnerSeat();
+                        setConfirmReleaseSeat(false);
+                        setReleasedNotice(true);
+                        window.setTimeout(() => setReleasedNotice(false), 3200);
+                      }}
+                      className="flex-1 min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer"
+                      style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+                    >
+                      {t(lang, '确认释放空位', 'Yes, release seat')}
+                    </button>
+                  </div>
+                )}
+                {releasedNotice && (
+                  <p role="status" className="text-[11px] font-medium" style={{ color: 'var(--sage)' }}>
+                    {t(lang, '已释放第 2 个座位 ✓ 现在把链接发给 TA 即可重新入座', 'Seat 2 released ✓ Share the link so your friend can join')}
+                  </p>
+                )}
+              </div>
+            )}
 
             {/* Safe Stranger Guardrail: Report & Leave */}
             <div className="pt-2" style={{ borderTop: '1px solid var(--border-warm)' }}>

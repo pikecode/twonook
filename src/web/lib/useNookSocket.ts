@@ -25,6 +25,7 @@ export interface UseNookSocketOptions {
     avatar: AvatarId;
     passcode?: string;
     reclaim?: boolean;
+    allowDuplicateName?: boolean;
   } | null;
   onNudge?: (event: NudgeEvent) => void;
   onCatPetted?: (info: { byId: string; byName: string; at: number }) => void;
@@ -267,7 +268,8 @@ export function useNookSocket({
         code === 'PASSCODE_INVALID' ||
         code === 'ROOM_LOCKED' ||
         code === 'ROOM_FULL' ||
-        code === 'ROOM_NOT_FOUND'
+        code === 'ROOM_NOT_FOUND' ||
+        code === 'DUPLICATE_NICKNAME'
       ) {
         fatalErrorRef.current = true;
         setStatus('error');
@@ -295,6 +297,7 @@ export function useNookSocket({
             avatar: id.avatar,
             passcode: id.passcode,
             reclaim: id.reclaim,
+            allowDuplicateName: id.allowDuplicateName,
           } satisfies ClientMessage),
         });
         if (cancelled) return;
@@ -438,6 +441,7 @@ export function useNookSocket({
               avatar: id.avatar,
               passcode: id.passcode,
               reclaim: id.reclaim,
+              allowDuplicateName: id.allowDuplicateName,
             } satisfies ClientMessage)
           );
         }

@@ -97,3 +97,17 @@
 
 - **背景与后果**：Cloudflare Durable Objects 的 SQLite 存储与 `migrations` 中的 `new_sqlite_classes: ["NookRoom"]` 强绑定；如果更改类名或删除 migration，Cloudflare 会销毁已有 DO 实例的 SQLite 数据，导致所有线上历史房间清空。
 - **安全演进方式**：永远保持 `class_name: "NookRoom"` 不变；新增表结构或全局模块时，在 `NookRoom.ts` 构造函数里用 `CREATE TABLE IF NOT EXISTS` / `ALTER TABLE` 幂等扩展，并用单例名（如 `__<feature>_registry__`）承载全局功能。
+
+---
+
+## ADR-11：为什么必须实行「房间级独立 `memberId` + 4 位个人座位码 + 禁止顶掉在线座位 + 1 人房同名拦截」？
+
+- **背景与踩坑（`byndkvd3` 实测案例）**：
+  1. 房主建房后换另一个浏览器打开自己的 1 人链接，系统未拦截同名导致自己把第 2 个座位也占满（形成 `["Milktea", "Milktea"]`）；
+  2. 满员页「找回座位」直接点击名字即可无校验顶入，甚至能直接顶掉此刻在线的对方，用户极易手滑串成对方身份；
+  3. 跨房间复用全局 `memberId` 会让一次串号污染本机其他房间。
+- **当前方案**（`NookRoom.ts`、`JoinRoomView.tsx`、`RoomModals.tsx`、`storage.ts`）：
+  - 新建/入房一律生成房间级全新 `memberId`；`saveRoomProfile(..., { syncGlobal: false })` 确保找回/切换座位不污染全局默认昵称；
+  - 1 人房检测到与房主同名时拦截 `DUPLICATE_NICKNAME`，引导房主回到原座位而非占掉第 2 座；
+  - 每人分配私有 4 位 `seat_code`（仅本人可见），找回座位优先走座位码；离线点选座位强制按 `seatIndex` 区分同名、拦截在线座位（`409 SEAT_CURRENTLY_ONLINE`）并要求勾选本人确认（`confirmedSelf: true`）；
+  - 角落设置提供 `release_partner_seat`（对方离线时两步确认），原地救活误占双座位的老房间且不丢历史。
