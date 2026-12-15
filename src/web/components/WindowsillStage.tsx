@@ -1091,13 +1091,13 @@ export function WindowsillStage({
                 strokeWidth="1.4"
                 strokeLinejoin="round"
               />
-              {/* Warm golden star topper */}
+              {/* Warm golden star topper — gentle pulse hints it is tappable */}
               <path
                 d="M562 135 L564.4 140.2 L570 140.8 L565.8 144.4 L567 150 L562 147 L557 150 L558.2 144.4 L554 140.8 L559.6 140.2 Z"
                 fill="#F6D07A"
                 stroke="#A87A30"
                 strokeWidth="1"
-                className={treeSparkle ? 'animate-pulse' : ''}
+                className="animate-pulse"
               />
               {/* Tiny cranberry & gold ornaments */}
               <circle cx="556" cy="164" r="2.6" fill="#C96452" />
@@ -1344,7 +1344,7 @@ export function WindowsillStage({
                     : t(lang, '点此邀请 TA 入座', 'Tap to invite +1')}
                 </p>
                 <p className="text-[11px] truncate" style={{ color: 'var(--ink-soft)' }}>
-                  {t(lang, 'TA 推门进来立刻提醒你', 'Live alert on arrival')}
+                  {t(lang, '发链接 3 秒同屏', '3s link invite')}
                 </p>
               </div>
             </button>
@@ -1379,6 +1379,14 @@ export function WindowsillStage({
             );
           })}
         </div>
+        {/* Subtle discoverability cue for tappable windowsill props */}
+        {(isChristmas || unlockedStage >= 2) && (
+          <p className="text-[11px] text-center" style={{ color: 'var(--ink-faint)' }}>
+            {isChristmas
+              ? t(lang, '小提示：轻点窗台上的小圣诞树与小物，双端都会亮灯发声', 'Tip: tap the mini tree & sill keepsakes — both windows respond')
+              : t(lang, '小提示：轻点窗台上的台灯、小猫或风铃，双端同步互动', 'Tip: tap the lamp, cat or wind chime on the sill to interact')}
+          </p>
+        )}
       </div>
     </section>
   );

@@ -135,6 +135,7 @@ export function SettingsModal({
     self && partner && self.nickname.trim().toLowerCase() === partner.nickname.trim().toLowerCase()
   );
   const [copiedSeatCode, setCopiedSeatCode] = useState(false);
+  const [showReleasePanel, setShowReleasePanel] = useState(hasDuplicatePartnerName);
   const [confirmReleaseSeat, setConfirmReleaseSeat] = useState(false);
   const [releasedNotice, setReleasedNotice] = useState(false);
   const [tab, setTab] = useState<'me' | 'nook'>(initialTab);
@@ -391,7 +392,7 @@ export function SettingsModal({
               >
                 <div className="min-w-0">
                   <div className="text-[11px] font-medium" style={{ color: 'var(--ink-soft)' }}>
-                    {t(lang, `我的专属座位码（${self.nickname} · 请勿告诉别人）`, `My personal seat code (${self.nickname} · private)`)}
+                    {t(lang, `我的本房个人钥匙（${self.nickname} · 请勿告诉别人）`, `My personal room key (${self.nickname} · private)`)}
                   </div>
                   <div className="text-lg font-mono font-bold tracking-[0.28em] mt-0.5" style={{ color: 'var(--ink)' }}>
                     {self.seatCode}
@@ -680,74 +681,100 @@ export function SettingsModal({
               )}
             </div>
 
-            {/* Self-Rescue: Release accidentally duplicated / occupied second seat (preserves all room history!) */}
+            {/* Self-Rescue: Prominently shown only for duplicate seats; discretely collapsed for normal 2-person rooms */}
             {onReleasePartnerSeat && partner && (
-              <div
-                className="rounded-2xl p-3.5 space-y-2"
-                style={{
-                  backgroundColor: hasDuplicatePartnerName ? 'var(--terracotta-soft)' : 'var(--bg-muted)',
-                  border: `1px solid ${hasDuplicatePartnerName ? 'var(--terracotta)' : 'var(--border-warm)'}`,
-                }}
-              >
-                <div className="text-xs font-semibold" style={{ color: hasDuplicatePartnerName ? 'var(--terracotta)' : 'var(--ink)' }}>
-                  {hasDuplicatePartnerName
-                    ? t(lang, `检测到重复座位（两个「${partner.nickname}」）`, `Duplicate seat detected (two “${partner.nickname}”)`)
-                    : t(lang, '换设备误占了第 2 个座位？原地释放空位', 'Accidentally occupied Seat 2? Free it safely')}
-                </div>
-                <p className="text-[11px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-                  {t(
-                    lang,
-                    '仅在另一座位离线时可用。释放后你的窗台成长、留言与翻牌记录 100% 保留，真正的朋友可直接用原链接重新入座。',
-                    'Available only when the other seat is offline. Keeps 100% of your windowsill, notes & history while letting your friend join fresh.'
-                  )}
-                </p>
-                {!confirmReleaseSeat ? (
-                  <button
-                    type="button"
-                    disabled={partner.online}
-                    onClick={() => setConfirmReleaseSeat(true)}
-                    className="w-full min-h-[40px] rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-                    style={{
-                      backgroundColor: 'var(--bg-card)',
-                      color: hasDuplicatePartnerName ? 'var(--terracotta)' : 'var(--ink)',
-                      border: '1px solid var(--border-warm)',
-                    }}
-                  >
-                    {partner.online
-                      ? t(lang, `「${partner.nickname}」此刻在线，无法释放`, `${partner.nickname} is online right now`)
-                      : t(lang, `释放「${partner.nickname}」的座位（保留全部记录）`, `Release ${partner.nickname}’s seat (keep history)`)}
-                  </button>
-                ) : (
-                  <div className="flex gap-2 pt-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setConfirmReleaseSeat(false)}
-                      className="flex-1 min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer"
-                      style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-soft)' }}
-                    >
-                      {t(lang, '取消', 'Cancel')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onReleasePartnerSeat();
-                        setConfirmReleaseSeat(false);
-                        setReleasedNotice(true);
-                        window.setTimeout(() => setReleasedNotice(false), 3200);
-                      }}
-                      className="flex-1 min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer"
-                      style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
-                    >
-                      {t(lang, '确认释放空位', 'Yes, release seat')}
-                    </button>
+              hasDuplicatePartnerName || showReleasePanel ? (
+                <div
+                  className="rounded-2xl p-3.5 space-y-2"
+                  style={{
+                    backgroundColor: hasDuplicatePartnerName ? 'var(--terracotta-soft)' : 'var(--bg-muted)',
+                    border: `1px solid ${hasDuplicatePartnerName ? 'var(--terracotta)' : 'var(--border-warm)'}`,
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-semibold" style={{ color: hasDuplicatePartnerName ? 'var(--terracotta)' : 'var(--ink)' }}>
+                      {hasDuplicatePartnerName
+                        ? t(lang, `检测到重复座位（两个「${partner.nickname}」）`, `Duplicate seat detected (two “${partner.nickname}”)`)
+                        : t(lang, '换设备误占了第 2 个座位？原地释放空位', 'Accidentally occupied Seat 2? Free it safely')}
+                    </div>
+                    {!hasDuplicatePartnerName && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowReleasePanel(false);
+                          setConfirmReleaseSeat(false);
+                        }}
+                        className="text-[11px] cursor-pointer"
+                        style={{ color: 'var(--ink-faint)' }}
+                      >
+                        {t(lang, '收起', 'Close')}
+                      </button>
+                    )}
                   </div>
-                )}
-                {releasedNotice && (
-                  <p role="status" className="text-[11px] font-medium" style={{ color: 'var(--sage)' }}>
-                    {t(lang, '已释放第 2 个座位 ✓ 现在把链接发给 TA 即可重新入座', 'Seat 2 released ✓ Share the link so your friend can join')}
+                  <p className="text-[11px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                    {t(
+                      lang,
+                      '仅在另一座位离线时可用。释放后你的窗台成长、留言与翻牌记录 100% 保留，真正的朋友可直接用原链接重新入座。',
+                      'Available only when the other seat is offline. Keeps 100% of your windowsill, notes & history while letting your friend join fresh.'
+                    )}
                   </p>
-                )}
-              </div>
+                  {!confirmReleaseSeat ? (
+                    <button
+                      type="button"
+                      disabled={partner.online}
+                      onClick={() => setConfirmReleaseSeat(true)}
+                      className="w-full min-h-[40px] rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                      style={{
+                        backgroundColor: 'var(--bg-card)',
+                        color: hasDuplicatePartnerName ? 'var(--terracotta)' : 'var(--ink)',
+                        border: '1px solid var(--border-warm)',
+                      }}
+                    >
+                      {partner.online
+                        ? t(lang, `「${partner.nickname}」此刻在线，无法释放`, `${partner.nickname} is online right now`)
+                        : t(lang, `释放「${partner.nickname}」的座位（保留全部记录）`, `Release ${partner.nickname}’s seat (keep history)`)}
+                    </button>
+                  ) : (
+                    <div className="flex gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmReleaseSeat(false)}
+                        className="flex-1 min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer"
+                        style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-soft)' }}
+                      >
+                        {t(lang, '取消', 'Cancel')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onReleasePartnerSeat();
+                          setConfirmReleaseSeat(false);
+                          setReleasedNotice(true);
+                          window.setTimeout(() => setReleasedNotice(false), 3200);
+                        }}
+                        className="flex-1 min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer"
+                        style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+                      >
+                        {t(lang, '确认释放空位', 'Yes, release seat')}
+                      </button>
+                    </div>
+                  )}
+                  {releasedNotice && (
+                    <p role="status" className="text-[11px] font-medium" style={{ color: 'var(--sage)' }}>
+                      {t(lang, '已释放第 2 个座位 ✓ 现在把链接发给 TA 即可重新入座', 'Seat 2 released ✓ Share the link so your friend can join')}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowReleasePanel(true)}
+                  className="w-full min-h-[38px] rounded-xl text-xs font-medium cursor-pointer"
+                  style={{ color: 'var(--ink-faint)' }}
+                >
+                  {t(lang, '换设备误占了第 2 个座位？点此原地释放空位 ⌄', 'Accidentally filled Seat 2 on another device? Release it ⌄')}
+                </button>
+              )
             )}
 
             {/* Safe Stranger Guardrail: Report & Leave */}

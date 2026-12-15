@@ -409,7 +409,9 @@ export function NookVaultModal({ lang, onSynced, onClose }: NookVaultModalProps)
                 if (statusMsg) setStatusMsg(null);
               }}
               placeholder={t(lang, '输入 4–6 位数字密码', '4–6 digits')}
-              className="w-full min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm tracking-[0.25em] font-mono"
+              className={`w-full min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm ${
+                restorePinInput ? 'tracking-[0.25em] font-mono' : ''
+              }`}
               style={{
                 backgroundColor: 'var(--bg-card)',
                 color: 'var(--ink)',
@@ -442,7 +444,9 @@ export function NookVaultModal({ lang, onSynced, onClose }: NookVaultModalProps)
                 if (statusMsg) setStatusMsg(null);
               }}
               placeholder={t(lang, '例如：K7M9-P4X2', 'e.g. K7M9-P4X2')}
-              className="flex-1 min-w-0 min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm font-mono tracking-wider uppercase"
+              className={`flex-1 min-w-0 min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm ${
+                restoreCodeInput ? 'font-mono tracking-wider uppercase' : ''
+              }`}
               style={{
                 backgroundColor: 'var(--bg-card)',
                 color: 'var(--ink)',
@@ -576,7 +580,9 @@ export function NookVaultModal({ lang, onSynced, onClose }: NookVaultModalProps)
                       value={pinInput}
                       onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
                       placeholder={t(lang, '4–6 位数字密码', '4–6 digit PIN')}
-                      className="min-h-[42px] px-3 rounded-xl text-base sm:text-sm font-mono tracking-widest"
+                      className={`min-h-[42px] px-3 rounded-xl text-base sm:text-sm ${
+                        pinInput ? 'font-mono tracking-widest' : ''
+                      }`}
                       style={{
                         backgroundColor: 'var(--bg-muted)',
                         color: 'var(--ink)',
@@ -851,7 +857,9 @@ export function NookVaultModal({ lang, onSynced, onClose }: NookVaultModalProps)
                           if (statusMsg) setStatusMsg(null);
                         }}
                         placeholder={t(lang, '输入你习惯的 4–6 位数字', '4–6 digits you remember')}
-                        className="w-full min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm font-mono tracking-[0.25em]"
+                        className={`w-full min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm ${
+                          pinInput ? 'font-mono tracking-[0.25em]' : ''
+                        }`}
                         style={{
                           backgroundColor: 'var(--bg-card)',
                           color: 'var(--ink)',

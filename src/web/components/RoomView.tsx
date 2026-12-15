@@ -1156,41 +1156,46 @@ export function RoomView({
           onExpandSill={() => handleSwitchTab('presence')}
         />
 
-        {/* Gentle 1-time Backup & Seat Code Tip (so users never lock themselves out on cache clear!) */}
+        {/* Gentle 1-time Backup & Seat Key Tip (2 clean lines, zero truncation on 390px!) */}
         {(() => {
           const selfSeatCode = snapshot.members.find((m) => m.id === selfId)?.seatCode;
           if (dismissedSeatTip || !selfSeatCode || loadVaultCode()) return null;
           return (
             <div
-              className="rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
+              className="rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs"
               style={{
                 backgroundColor: 'var(--sage-soft)',
                 border: '1px solid var(--border-warm)',
               }}
             >
-              <div className="flex items-center gap-2 min-w-0">
-                <KeyRound className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--sage)' }} />
-                <span className="leading-snug truncate" style={{ color: 'var(--ink)' }}>
-                  {lang === 'zh' ? (
-                    <>
-                      你的个人座位码 <strong className="font-mono">{selfSeatCode}</strong> · 防微信清缓存
-                    </>
-                  ) : (
-                    <>
-                      Your seat code <strong className="font-mono">{selfSeatCode}</strong> · keep safe
-                    </>
-                  )}
-                </span>
+              <div className="min-w-0 space-y-0.5">
+                <div className="font-semibold flex items-center gap-1.5" style={{ color: 'var(--ink)' }}>
+                  <Cloud className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--sage)' }} />
+                  <span>{t(lang, '怕微信清缓存丢房间？', 'Keep your nooks safe?')}</span>
+                </div>
+                <div className="text-[11px] flex items-center gap-1" style={{ color: 'var(--ink-soft)' }}>
+                  <KeyRound className="w-3 h-3 shrink-0" style={{ color: 'var(--sage)' }} />
+                  <span>
+                    {lang === 'zh' ? (
+                      <>
+                        本房个人钥匙 <strong className="font-mono">{selfSeatCode}</strong>（换手机用）
+                      </>
+                    ) : (
+                      <>
+                        Room seat key <strong className="font-mono">{selfSeatCode}</strong>
+                      </>
+                    )}
+                  </span>
+                </div>
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => setShowVaultModal(true)}
-                  className="inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-full text-[11px] font-semibold cursor-pointer"
+                  className="inline-flex items-center gap-1 min-h-[32px] px-3 rounded-full text-[11px] font-semibold cursor-pointer"
                   style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
                 >
-                  <Cloud className="w-3 h-3" />
-                  {t(lang, '云端备份', 'Backup')}
+                  {t(lang, '设云端密码', 'Cloud sync')}
                 </button>
                 <button
                   type="button"
