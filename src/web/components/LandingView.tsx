@@ -259,7 +259,7 @@ export function LandingView({
                   {t(lang, '同听细雨与轻碰', 'Rain & soft ripples')}
                 </dt>
                 <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-                  {t(lang, '四条即时环境音与静心陪伴钟，不说话也不尴尬。', 'Synced rain, hearth & quiet timers for wordless company.')}
+                  {t(lang, '六条高辨识度环境音（含泉水叮咚与治愈颂钵），支持锁屏播放与叠音。', 'Six rich soundscapes (including spring brook & singing bowl) with lock-screen play.')}
                 </dd>
               </div>
               <div>
@@ -630,7 +630,7 @@ export function LandingView({
               {t(lang, '同听细雨与轻碰', 'Rain & soft ripples')}
             </dt>
             <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-              {t(lang, '四条即时环境音与静心陪伴钟，不说话也不尴尬。', 'Synced rain, hearth & quiet timers for wordless company.')}
+              {t(lang, '六条高辨识度环境音（含泉水叮咚与治愈颂钵），支持锁屏播放与叠音。', 'Six rich soundscapes (including spring brook & singing bowl) with lock-screen play.')}
             </dd>
           </div>
           <div>

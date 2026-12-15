@@ -72,10 +72,12 @@ export const SOUND_TRACKS: {
   descZh: string;
   descEn: string;
 }[] = [
-  { id: 'rain', zh: '窗外细雨', en: 'Window Rain', descZh: '轻柔雨丝敲打窗檐', descEn: 'Soft rain tapping the glass' },
-  { id: 'fireplace', zh: '暖炉柴火', en: 'Hearth Fire', descZh: '微弱木柴噼啪暖意', descEn: 'Gentle embers & warm crackle' },
-  { id: 'wind', zh: '夜晚林风', en: 'Night Breeze', descZh: '穿过树叶的柔和晚风', descEn: 'Slow wind through night pines' },
-  { id: 'pink', zh: '柔和粉噪', en: 'Warm Pink Noise', descZh: '包裹感白噪音，助眠专注', descEn: 'Velvety pink noise for calm focus' },
+  { id: 'rain', zh: '窗外细雨', en: 'Window Rain', descZh: '绵密雨丝轻敲窗檐', descEn: 'Soft rain tapping the glass' },
+  { id: 'fireplace', zh: '暖炉柴火', en: 'Hearth Fire', descZh: '干脆木柴噼啪爆裂', descEn: 'Dry wood pops & warm hearth' },
+  { id: 'stream', zh: '泉水叮咚', en: 'Spring Brook', descZh: '清澈山泉冒泡叮咚', descEn: 'Clear bubbling mountain stream' },
+  { id: 'bowl', zh: '治愈颂钵', en: 'Singing Bowl', descZh: '空灵泛音与长尾共振', descEn: 'Resonant Tibetan bowl overtones' },
+  { id: 'wind', zh: '夜晚林风', en: 'Night Breeze', descZh: '起伏松林呼啸晚风', descEn: 'Sweeping gusts through night pines' },
+  { id: 'pink', zh: '柔和粉噪', en: 'Warm Pink Noise', descZh: '均匀丝滑的助眠底噪', descEn: 'Velvety pink noise cocoon' },
 ];
 
 export const REACTIONS: { id: ReactionId; emoji: string; zh: string; en: string }[] = [

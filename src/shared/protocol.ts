@@ -8,7 +8,7 @@ export type MoodId = 'rain' | 'slacking' | 'busy' | 'sleepy' | 'none';
 
 export type NudgeId = 'missing' | 'hug' | 'water' | 'breath';
 
-export type SoundTrackId = 'rain' | 'fireplace' | 'wind' | 'pink';
+export type SoundTrackId = 'rain' | 'fireplace' | 'stream' | 'bowl' | 'wind' | 'pink';
 
 export type PromptPackId =
   | 'quickpick'
