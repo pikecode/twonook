@@ -56,11 +56,16 @@
     - **首屏性能优化 & 亮灯窗台走廊（异步偶遇，v1.7）**：
       - **极速加载**：`/r/:roomId` 仅对分享预览爬虫触发 DO 查询与动态 OG 注入，真实手机浏览器零额外等待直出静态 HTML；前端路由与重弹窗全量 `React.lazy` 按需分包，首页主包降至 `89.3 KB` gzip。
       - **亮灯窗台走廊（异步偶遇）**：新增单例 Durable Object 走廊索引 `__hallway_registry__`（SQLite 24h 自动过期、上限 24 扇窗）与 `GET/POST /api/hallway`；用户可在首页通过 `HallwaySection.tsx` / `LightWindowModal.tsx` 点亮一扇窗（4 种意图：盲答等翻牌 / 一起听雨专注 / 画了一半等你接笔 / 留句悄悄话），他人点击「推门偶遇」即原子级转为 1 对 1 专属私密角落并自动从走廊下架；内置 `src/shared/safety.ts` 公开文本风控（拦截外链/微信QQ/手机号/骚扰引流）、房内一键「撤下」等待条及设置页「举报并离开」安全兜底。
+    - **全套内容深度与互动升级（v1.8）**：
+      - **104 道双语题库 + 免打字「默契二选一」翻牌**：`prompts.ts` 扩充至 6 大题包共 104 题（新增 24 道 3 秒轻点零打字选择题 + 16 道日常搭子脑洞题 + 原 4 题包扩至 16 题/包）；`BlindPromptPanel.tsx` 支持轻点选项锁答、双方选到同一项时弹出「心有灵犀」庆祝提示，并在对方不在线时提供一键「顺手喊 TA 来翻牌」悬念复制。
+      - **同屏涂鸦底图模板 & 随机画题**：`NookRoom.ts`、`DoodleWallPanel.tsx` 与 `polaroidExport.ts` 新增双端同步的 4 套底图模板（自由纸 / 井字棋 / 左右接力 / 四格画）及 8 组随机画题灵感，导出拍立得明信片自动绘制对应底图网格。
+      - **窗台全小物互动 + 3 套窗景 + 白噪音双层叠音**：`WindowsillStage.tsx` 新增 3 套双端同步窗外风景（山野木窗 / 雨夜城市 / 海边木屋），台灯开关、玻璃风铃（Web Audio 五声风铃音）、两杯热茶、琥珀香薰、迷你黑胶唱机（Cmaj7 暖音）与打盹小猫全员可点且双端实时同步；`audioEngine.ts` 升级双层环境白噪音自由叠音（如细雨 + 暖炉柴火）。
+      - **窗台慢递信（时间胶囊）**：新增 `time_capsules` SQLite 表与 `TimeCapsuleCard.tsx`，支持约定 1/3/7/30 天后同时拆封双方私密信件（到期前服务端严格屏蔽对方内容），配齐温柔相对离线文案（「刚刚还在 / X 分钟前来过」）、在线「刚刚活跃 / 动笔中」微提示及跨标签页 `storage` 座位同步。
   - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 本地 `wrangler dev` 端到端 API 断言测试 + `impeccable` 多屏截图审查全部通过，代码已纳入 Git 并同步至 `https://github.com/pikecode/twonook.git`。
 
 ## 3. 当前状态与下一步计划
 
-目前处于 **MVP v1.7 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）：
+目前处于 **MVP v1.8 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）：
 
 1. **手机双端真实体验验证（`https://twonook.com`）**：
    - 微信内置浏览器与 iOS Safari 实测：3 秒进房、Web Audio 细雨/炉火播放、指尖微碰水波纹、盲答同时翻牌预览拍立得长按保存、同屏涂鸦笔尖光点、PWA 添加到主屏幕。

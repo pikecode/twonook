@@ -1,5 +1,12 @@
 import { REACTIONS } from '@shared/i18n';
-import type { AvatarId, DoodleStroke, Lang, PromptPackId, ReactionId } from '@shared/protocol';
+import type {
+  AvatarId,
+  DoodleStroke,
+  DoodleTemplateId,
+  Lang,
+  PromptPackId,
+  ReactionId,
+} from '@shared/protocol';
 import { PROMPT_PACKS } from '@shared/prompts';
 
 /**
@@ -500,6 +507,7 @@ export function generatePromptPolaroid(input: PromptPolaroidInput): ExportedPola
 export interface DoodlePostcardInput {
   lang: Lang;
   strokes: DoodleStroke[];
+  template?: DoodleTemplateId;
   caption: string;
   authors: string[];
   createdAt: number;
@@ -564,6 +572,56 @@ export function renderStrokesToCanvas(
   ctx.restore();
 }
 
+function drawDoodleTemplateOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  template?: DoodleTemplateId
+): void {
+  if (!template || template === 'blank') return;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(61, 91, 77, 0.32)';
+  ctx.lineWidth = Math.max(2, w * 0.004);
+  ctx.lineCap = 'round';
+  if (template === 'tictactoe') {
+    const padX = w * 0.14;
+    const padY = h * 0.08;
+    const gw = w - padX * 2;
+    const gh = h - padY * 2;
+    const size = Math.min(gw, gh);
+    const ox = x + (w - size) / 2;
+    const oy = y + (h - size) / 2;
+    ctx.beginPath();
+    ctx.moveTo(ox + size / 3, oy);
+    ctx.lineTo(ox + size / 3, oy + size);
+    ctx.moveTo(ox + (size * 2) / 3, oy);
+    ctx.lineTo(ox + (size * 2) / 3, oy + size);
+    ctx.moveTo(ox, oy + size / 3);
+    ctx.lineTo(ox + size, oy + size / 3);
+    ctx.moveTo(ox, oy + (size * 2) / 3);
+    ctx.lineTo(ox + size, oy + (size * 2) / 3);
+    ctx.stroke();
+  } else if (template === 'comic4') {
+    const m = w * 0.04;
+    ctx.strokeRect(x + m, y + m, w - m * 2, h - m * 2);
+    ctx.beginPath();
+    ctx.moveTo(x + w / 2, y + m);
+    ctx.lineTo(x + w / 2, y + h - m);
+    ctx.moveTo(x + m, y + h / 2);
+    ctx.lineTo(x + w - m, y + h / 2);
+    ctx.stroke();
+  } else if (template === 'split') {
+    ctx.setLineDash([Math.max(6, w * 0.015), Math.max(5, w * 0.012)]);
+    ctx.beginPath();
+    ctx.moveTo(x + w / 2, y + h * 0.06);
+    ctx.lineTo(x + w / 2, y + h * 0.94);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 export function generateDoodlePostcard(input: DoodlePostcardInput): ExportedPolaroid | null {
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH;
@@ -597,7 +655,7 @@ export function generateDoodlePostcard(input: DoodlePostcardInput): ExportedPola
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  // Subtle dot grid under strokes
+  // Subtle dot grid + optional synced template under strokes
   ctx.fillStyle = 'rgba(61, 91, 77, 0.14)';
   for (let gx = artX + 36; gx < artX + artW - 20; gx += 36) {
     for (let gy = artY + 36; gy < artY + artH - 20; gy += 36) {
@@ -606,6 +664,7 @@ export function generateDoodlePostcard(input: DoodlePostcardInput): ExportedPola
       ctx.fill();
     }
   }
+  drawDoodleTemplateOnCanvas(ctx, artX, artY, artW, artH, input.template);
 
   // Render strokes onto an offscreen transparent canvas so eraser strokes preserve the dot grid!
   const off = document.createElement('canvas');

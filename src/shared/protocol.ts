@@ -10,7 +10,20 @@ export type NudgeId = 'missing' | 'hug' | 'water' | 'breath';
 
 export type SoundTrackId = 'rain' | 'fireplace' | 'wind' | 'pink';
 
-export type PromptPackId = 'couple' | 'besties' | 'icebreaker' | 'latenight' | 'custom';
+export type PromptPackId =
+  | 'quickpick'
+  | 'couple'
+  | 'besties'
+  | 'icebreaker'
+  | 'daily'
+  | 'latenight'
+  | 'custom';
+
+export type DoodleTemplateId = 'blank' | 'tictactoe' | 'comic4' | 'split';
+
+export type WindowSceneId = 'hills' | 'city' | 'coast';
+
+export type SillPokeTarget = 'lamp' | 'tea' | 'chime' | 'aroma' | 'vinyl';
 
 export type ReactionId = 'heart' | 'leaf' | 'sparkle' | 'laugh';
 
@@ -55,6 +68,8 @@ export interface RoomMember {
 export interface SoundscapeState {
   active: boolean;
   track: SoundTrackId;
+  /** Optional subtle second ambient layer (e.g. rain + fireplace crackle) */
+  secondaryTrack?: SoundTrackId | null;
   startedBy: string | null;
   startedAt: number | null;
 }
@@ -117,6 +132,7 @@ export interface WallNote {
   authorName: string;
   authorAvatar: AvatarId;
   caption: string;
+  template?: DoodleTemplateId;
   strokes: DoodleStroke[];
   createdAt: number;
 }
@@ -134,6 +150,28 @@ export interface CatPetEvent {
   byId: string;
   byName: string;
   at: number;
+}
+
+export interface SillPokeEvent {
+  id: string;
+  target: SillPokeTarget;
+  byId: string;
+  byName: string;
+  at: number;
+  lampOn?: boolean;
+}
+
+export interface TimeCapsule {
+  id: string;
+  title: string;
+  createdBy: string;
+  createdAt: number;
+  unlockAt: number;
+  /** Member IDs who have sealed a letter inside (letters stay masked server-side until unlockAt). */
+  sealedIds: string[];
+  letters: Record<string, string>;
+  unlocked: boolean;
+  memberSnapshots: Record<string, { nickname: string; avatar: AvatarId }>;
 }
 
 export interface WhisperNote {
@@ -162,10 +200,15 @@ export interface RoomSnapshot {
   promptRound: PromptRoundState | null;
   promptHistory: PromptHistoryItem[];
   doodleStrokes: DoodleStroke[];
+  doodleTemplate?: DoodleTemplateId;
   wallNotes: WallNote[];
   whispers: WhisperNote[];
+  timeCapsules?: TimeCapsule[];
+  lampOn?: boolean;
+  windowScene?: WindowSceneId;
   recentNudge: NudgeEvent | null;
   recentCatPet?: CatPetEvent | null;
+  recentSillPoke?: SillPokeEvent | null;
 }
 
 export interface CreateRoomRequest {
@@ -230,9 +273,18 @@ export type ClientMessage =
       type: 'pet_cat';
     }
   | {
+      type: 'poke_sill';
+      target: SillPokeTarget;
+    }
+  | {
+      type: 'set_window_scene';
+      scene: WindowSceneId;
+    }
+  | {
       type: 'set_soundscape';
       active: boolean;
       track: SoundTrackId;
+      secondaryTrack?: SoundTrackId | null;
     }
   | {
       type: 'set_focus';
@@ -285,6 +337,10 @@ export type ClientMessage =
       type: 'doodle_clear';
     }
   | {
+      type: 'set_doodle_template';
+      template: DoodleTemplateId;
+    }
+  | {
       type: 'pin_note';
       caption: string;
     }
@@ -303,6 +359,21 @@ export type ClientMessage =
   | {
       type: 'toggle_whisper_like';
       whisperId: string;
+    }
+  | {
+      type: 'create_capsule';
+      title: string;
+      unlockAt: number;
+      letter: string;
+    }
+  | {
+      type: 'seal_capsule';
+      capsuleId: string;
+      letter: string;
+    }
+  | {
+      type: 'delete_capsule';
+      capsuleId: string;
     }
   | {
       type: 'update_room_settings';
@@ -343,6 +414,10 @@ export type ServerMessage =
       byId: string;
       byName: string;
       at: number;
+    }
+  | {
+      type: 'sill_poked';
+      event: SillPokeEvent;
     }
   | {
       type: 'stroke_start';

@@ -7,6 +7,7 @@ import type {
   Lang,
   NudgeEvent,
   NudgeId,
+  SillPokeEvent,
   SoundTrackId,
 } from '@shared/protocol';
 import { getUnlockedStageIndex, WINDOWSILL_MILESTONES } from '@shared/windowsill';
@@ -295,6 +296,50 @@ export function RoomView({
     [lang]
   );
 
+  const handleSillPoked = useCallback(
+    (event: SillPokeEvent) => {
+      const isSelf = event.byId === selfIdRef.current;
+      if (!isSelf) {
+        setPartnerLocalActiveAt(Date.now() + serverClockOffsetRef.current);
+      }
+      triggerHaptic(12);
+      let bubble = '';
+      if (event.target === 'lamp') {
+        audioEngine.playGentleChime('lamp');
+        bubble = event.lampOn
+          ? isSelf
+            ? t(lang, '点亮了窗台的暖黄小台灯', 'Switched on the warm table lamp')
+            : t(lang, `${event.byName} 点亮了窗台小台灯`, `${event.byName} turned on the lamp`)
+          : isSelf
+          ? t(lang, '轻轻关上了窗台小台灯', 'Dimmed the table lamp')
+          : t(lang, `${event.byName} 关上了窗台小台灯`, `${event.byName} turned off the lamp`);
+      } else if (event.target === 'chime') {
+        audioEngine.playGentleChime('windchime');
+        bubble = isSelf
+          ? t(lang, '微风拂过玻璃风铃 · 叮铃~', 'Glass wind chime rings softly~')
+          : t(lang, `${event.byName} 轻碰了玻璃风铃 · 叮铃~`, `${event.byName} rang the wind chime~`);
+      } else if (event.target === 'tea') {
+        audioEngine.playGentleChime('nudge');
+        bubble = isSelf
+          ? t(lang, '续上了一杯热茶 · 暖暖的~', 'Poured a fresh warm cup of tea~')
+          : t(lang, `${event.byName} 给你续了一杯热茶 ☕`, `${event.byName} poured you a warm cup of tea ☕`);
+      } else if (event.target === 'vinyl') {
+        audioEngine.playGentleChime('vinyl');
+        bubble = isSelf
+          ? t(lang, '轻放黑胶唱针 · 暖音流淌~', 'Needle dropped on the mini vinyl~')
+          : t(lang, `${event.byName} 转起了窗台黑胶唱片 ♪`, `${event.byName} spun the mini vinyl ♪`);
+      } else {
+        audioEngine.playGentleChime('nudge');
+        bubble = isSelf
+          ? t(lang, '雪松与白茶的淡淡香气散开了~', 'Cedar & white tea aroma drifts gently~')
+          : t(lang, `${event.byName} 点旺了窗台小香薰 · 暖香~`, `${event.byName} warmed the amber candle~`);
+      }
+      setCatBubbleText(bubble);
+      window.setTimeout(() => setCatBubbleText(null), 3400);
+    },
+    [lang]
+  );
+
   const bumpRemoteCursorTimer = useCallback(() => {
     if (remoteCursorTimerRef.current) window.clearTimeout(remoteCursorTimerRef.current);
     remoteCursorTimerRef.current = window.setTimeout(() => {
@@ -348,6 +393,7 @@ export function RoomView({
     identity,
     onNudge: handleIncomingNudge,
     onCatPetted: handleCatPetted,
+    onSillPoked: handleSillPoked,
     onRemoteStrokeStart: handleRemoteStrokeStart,
     onRemoteStrokeAppend: handleRemoteStrokeAppend,
     onRemoteStrokeEnd: handleRemoteStrokeEnd,
@@ -617,10 +663,15 @@ export function RoomView({
 
     audioEngine.setVolume(localVolume);
     audioEngine.setMuted(false);
-    audioEngine.playTrack(sound.track).then((running) => {
+    audioEngine.playTrack(sound.track, false, sound.secondaryTrack ?? null).then((running) => {
       setNeedsAudioTap(!running);
     });
-  }, [snapshot?.soundscape.active, snapshot?.soundscape.track, localMuted]);
+  }, [
+    snapshot?.soundscape.active,
+    snapshot?.soundscape.track,
+    snapshot?.soundscape.secondaryTrack,
+    localMuted,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -636,17 +687,29 @@ export function RoomView({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  const handleToggleSound = (track: SoundTrackId, active: boolean) => {
+  const handleToggleSound = (
+    track: SoundTrackId,
+    active: boolean,
+    secondaryTrack?: SoundTrackId | null
+  ) => {
     triggerHaptic(12);
+    const nextSecondary =
+      secondaryTrack !== undefined
+        ? secondaryTrack
+        : active && snapshot?.soundscape.secondaryTrack && snapshot.soundscape.secondaryTrack !== track
+        ? snapshot.soundscape.secondaryTrack
+        : null;
     if (active) {
       setLocalMuted(false);
       audioEngine.setMuted(false);
       audioEngine.setVolume(localVolume);
-      void audioEngine.playTrack(track, true).then((running) => setNeedsAudioTap(!running));
+      void audioEngine
+        .playTrack(track, true, nextSecondary)
+        .then((running) => setNeedsAudioTap(!running));
     } else {
       audioEngine.stop();
     }
-    send({ type: 'set_soundscape', active, track });
+    send({ type: 'set_soundscape', active, track, secondaryTrack: active ? nextSecondary : null });
   };
 
   const handleUnlockAudio = () => {
@@ -656,9 +719,11 @@ export function RoomView({
     setLocalMuted(false);
     audioEngine.setMuted(false);
     audioEngine.setVolume(localVolume);
-    void audioEngine.playTrack(snapshot.soundscape.track, true).then((running) => {
-      setNeedsAudioTap(!running);
-    });
+    void audioEngine
+      .playTrack(snapshot.soundscape.track, true, snapshot.soundscape.secondaryTrack ?? null)
+      .then((running) => {
+        setNeedsAudioTap(!running);
+      });
   };
 
   const handleToggleMute = () => {
@@ -1014,6 +1079,8 @@ export function RoomView({
           localMuted={localMuted}
           isDark={isDark}
           compact={activeTab !== 'presence'}
+          lampOn={snapshot.lampOn ?? true}
+          windowScene={snapshot.windowScene ?? 'hills'}
           serverClockOffset={serverClockOffset}
           partnerLocalActiveAt={partnerLocalActiveAt}
           partnerDrawing={Boolean(remoteCursor)}
@@ -1021,6 +1088,8 @@ export function RoomView({
           catBubbleText={catBubbleText}
           copiedInvite={copiedInvite}
           onPetCat={() => send({ type: 'pet_cat' })}
+          onPokeSill={(target) => send({ type: 'poke_sill', target })}
+          onChangeWindowScene={(scene) => send({ type: 'set_window_scene', scene })}
           onOpenKeepsakes={() => setShowKeepsakes(true)}
           onSelectMood={(mood) => send({ type: 'set_mood', mood })}
           onInvitePartner={handleOpenInvite}
@@ -1137,6 +1206,7 @@ export function RoomView({
             focus={snapshot.focus}
             recentNudge={snapshot.recentNudge}
             whispers={snapshot.whispers ?? []}
+            timeCapsules={snapshot.timeCapsules ?? []}
             seenWhisperBaseline={seenWhisperBaselineRef.current}
             serverNow={snapshot.serverNow}
             members={snapshot.members}
@@ -1147,6 +1217,13 @@ export function RoomView({
             onSendWhisper={(text) => send({ type: 'send_whisper', text })}
             onDeleteWhisper={(whisperId) => send({ type: 'delete_whisper', whisperId })}
             onToggleWhisperLike={(whisperId) => send({ type: 'toggle_whisper_like', whisperId })}
+            onCreateCapsule={(title, unlockAt, letter) =>
+              send({ type: 'create_capsule', title, unlockAt, letter })
+            }
+            onSealCapsule={(capsuleId, letter) =>
+              send({ type: 'seal_capsule', capsuleId, letter })
+            }
+            onDeleteCapsule={(capsuleId) => send({ type: 'delete_capsule', capsuleId })}
             onToggleSound={handleToggleSound}
             onChangeVolume={(vol) => {
               setLocalVolume(vol);
@@ -1191,10 +1268,12 @@ export function RoomView({
             isDark={isDark}
             isVisible={activeTab === 'doodle'}
             strokes={snapshot.doodleStrokes}
+            template={snapshot.doodleTemplate ?? 'blank'}
             wallNotes={snapshot.wallNotes}
             members={snapshot.members}
             selfId={selfId}
             remoteCursor={remoteCursor}
+            onChangeTemplate={(template) => send({ type: 'set_doodle_template', template })}
             onStrokeStart={(stroke) => send({ type: 'stroke_start', stroke })}
             onStrokeAppend={(strokeId, points) => send({ type: 'stroke_append', strokeId, points })}
             onStrokeEnd={(strokeId) => send({ type: 'stroke_end', strokeId })}

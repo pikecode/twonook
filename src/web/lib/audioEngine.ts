@@ -162,6 +162,7 @@ class TwoNookAudioEngine {
   private buffers = new Map<string, AudioBuffer>();
 
   private currentTrack: SoundTrackId | null = null;
+  private currentSecondaryTrack: SoundTrackId | null = null;
   private isPlaying = false;
   private volume = 0.72;
   private muted = false;
@@ -282,52 +283,16 @@ class TwoNookAudioEngine {
     }
   }
 
-  public async playTrack(track: SoundTrackId, fromUserGesture = false): Promise<boolean> {
-    const ctx = this.ensureContext();
-    if (!ctx || !this.trackGain) return false;
-
-    if (fromUserGesture) {
-      this.unlock();
-    }
-    const mySeq = ++this.playSeq;
-
-    if (ctx.state !== 'running') {
-      try {
-        // Race resume() with a 500ms timeout because iOS Safari hangs resume() outside a user gesture!
-        await Promise.race([
-          ctx.resume(),
-          new Promise<void>((resolve) => window.setTimeout(resolve, 500)),
-        ]);
-      } catch {
-        // Autoplay policy blocked resume outside gesture
-      }
-    }
-
-    // Abort if a newer playTrack/stop superseded this call while awaiting resume
-    if (mySeq !== this.playSeq) {
-      return ctx.state === 'running';
-    }
-
-    if (this.isPlaying && this.currentTrack === track) {
-      if (ctx.state === 'running') {
-        const now = ctx.currentTime;
-        this.trackGain.gain.cancelScheduledValues(now);
-        this.trackGain.gain.setTargetAtTime(1.0, now, 0.25);
-        this.setMuted(this.muted);
-      }
-      return ctx.state === 'running';
-    }
-
-    this.stopNodesImmediate(this.activeSources, this.activeNodes);
-    this.activeSources = [];
-    this.activeNodes = [];
-
-    this.currentTrack = track;
-    this.isPlaying = true;
-
-    const now = ctx.currentTime;
-    this.trackGain.gain.cancelScheduledValues(now);
-    this.trackGain.gain.setValueAtTime(0.001, now);
+  private attachTrackGraph(
+    ctx: AudioContext,
+    track: SoundTrackId,
+    dest: AudioNode,
+    scale = 1.0
+  ): void {
+    const layerGain = ctx.createGain();
+    layerGain.gain.value = scale;
+    layerGain.connect(dest);
+    this.activeNodes.push(layerGain);
 
     if (track === 'rain') {
       let rainBuf = this.buffers.get('rain');
@@ -341,7 +306,6 @@ class TwoNookAudioEngine {
         this.buffers.set('pink', pinkBuf);
       }
 
-      // Layer 1: Crisp rain tapping glass with slow organic swell
       const src1 = ctx.createBufferSource();
       src1.buffer = rainBuf;
       src1.loop = true;
@@ -369,9 +333,8 @@ class TwoNookAudioEngine {
       src1.connect(hp);
       hp.connect(lp);
       lp.connect(g1);
-      g1.connect(this.trackGain);
+      g1.connect(layerGain);
 
-      // Layer 2: Soft warm rain ambiance bed
       const src2 = ctx.createBufferSource();
       src2.buffer = pinkBuf;
       src2.loop = true;
@@ -385,7 +348,7 @@ class TwoNookAudioEngine {
 
       src2.connect(warmLp);
       warmLp.connect(g2);
-      g2.connect(this.trackGain);
+      g2.connect(layerGain);
 
       src1.start();
       src2.start(0, 2.3);
@@ -400,7 +363,6 @@ class TwoNookAudioEngine {
         this.buffers.set('fireplace', fireBuf);
       }
 
-      // Layer 1: Crisp crackles & warm hearth presence
       const src1 = ctx.createBufferSource();
       src1.buffer = fireBuf;
       src1.loop = true;
@@ -420,7 +382,6 @@ class TwoNookAudioEngine {
       const g1 = ctx.createGain();
       g1.gain.value = 1.25;
 
-      // Layer 2: Offset lower hearth warmth
       const src2 = ctx.createBufferSource();
       src2.buffer = fireBuf;
       src2.loop = true;
@@ -435,11 +396,11 @@ class TwoNookAudioEngine {
 
       src1.connect(lp);
       lp.connect(g1);
-      g1.connect(this.trackGain);
+      g1.connect(layerGain);
 
       src2.connect(subLp);
       subLp.connect(g2);
-      g2.connect(this.trackGain);
+      g2.connect(layerGain);
 
       src1.start();
       src2.start(0, 3.1);
@@ -454,7 +415,6 @@ class TwoNookAudioEngine {
         this.buffers.set('pink', buf);
       }
 
-      // Dual detuned pine-breeze layers with makeup gain so bandpass wind stays rich & audible
       const src1 = ctx.createBufferSource();
       src1.buffer = buf;
       src1.loop = true;
@@ -474,7 +434,6 @@ class TwoNookAudioEngine {
       const g1 = ctx.createGain();
       g1.gain.value = 2.1;
 
-      // Airy leaf-rustle upper breeze layer
       const src2 = ctx.createBufferSource();
       src2.buffer = buf;
       src2.loop = true;
@@ -496,11 +455,11 @@ class TwoNookAudioEngine {
 
       src1.connect(band1);
       band1.connect(g1);
-      g1.connect(this.trackGain);
+      g1.connect(layerGain);
 
       src2.connect(band2);
       band2.connect(g2);
-      g2.connect(this.trackGain);
+      g2.connect(layerGain);
 
       src1.start();
       src2.start(0, 3.7);
@@ -510,7 +469,6 @@ class TwoNookAudioEngine {
       this.activeSources.push(src1, src2, lfo1, lfo2);
       this.activeNodes.push(band1, lfoGain1, g1, band2, lfoGain2, g2);
     } else {
-      // Warm velvety pink noise
       let buf = this.buffers.get('pink');
       if (!buf) {
         buf = createPinkNoiseBuffer(ctx, 8);
@@ -529,10 +487,75 @@ class TwoNookAudioEngine {
 
       src.connect(lp);
       lp.connect(g);
-      g.connect(this.trackGain);
+      g.connect(layerGain);
       src.start();
       this.activeSources.push(src);
       this.activeNodes.push(lp, g);
+    }
+  }
+
+  public async playTrack(
+    track: SoundTrackId,
+    fromUserGesture = false,
+    secondaryTrack: SoundTrackId | null = null
+  ): Promise<boolean> {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.trackGain) return false;
+
+    if (fromUserGesture) {
+      this.unlock();
+    }
+    const mySeq = ++this.playSeq;
+    const cleanSecondary = secondaryTrack && secondaryTrack !== track ? secondaryTrack : null;
+
+    if (ctx.state !== 'running') {
+      try {
+        // Race resume() with a 500ms timeout because iOS Safari hangs resume() outside a user gesture!
+        await Promise.race([
+          ctx.resume(),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 500)),
+        ]);
+      } catch {
+        // Autoplay policy blocked resume outside gesture
+      }
+    }
+
+    // Abort if a newer playTrack/stop superseded this call while awaiting resume
+    if (mySeq !== this.playSeq) {
+      return ctx.state === 'running';
+    }
+
+    if (
+      this.isPlaying &&
+      this.currentTrack === track &&
+      this.currentSecondaryTrack === cleanSecondary
+    ) {
+      if (ctx.state === 'running') {
+        const now = ctx.currentTime;
+        this.trackGain.gain.cancelScheduledValues(now);
+        this.trackGain.gain.setTargetAtTime(1.0, now, 0.25);
+        this.setMuted(this.muted);
+      }
+      return ctx.state === 'running';
+    }
+
+    this.stopNodesImmediate(this.activeSources, this.activeNodes);
+    this.activeSources = [];
+    this.activeNodes = [];
+
+    this.currentTrack = track;
+    this.currentSecondaryTrack = cleanSecondary;
+    this.isPlaying = true;
+
+    const now = ctx.currentTime;
+    this.trackGain.gain.cancelScheduledValues(now);
+    this.trackGain.gain.setValueAtTime(0.001, now);
+
+    if (cleanSecondary) {
+      this.attachTrackGraph(ctx, track, this.trackGain, 0.82);
+      this.attachTrackGraph(ctx, cleanSecondary, this.trackGain, 0.52);
+    } else {
+      this.attachTrackGraph(ctx, track, this.trackGain, 1.0);
     }
 
     this.trackGain.gain.exponentialRampToValueAtTime(1.0, now + 0.65);
@@ -544,6 +567,7 @@ class TwoNookAudioEngine {
     if (!this.ctx || !this.trackGain) {
       this.isPlaying = false;
       this.currentTrack = null;
+      this.currentSecondaryTrack = null;
       return;
     }
 
@@ -553,6 +577,7 @@ class TwoNookAudioEngine {
     this.activeNodes = [];
     this.isPlaying = false;
     this.currentTrack = null;
+    this.currentSecondaryTrack = null;
 
     if (sourcesToStop.length === 0) return;
 
@@ -584,7 +609,10 @@ class TwoNookAudioEngine {
     return Boolean(this.ctx && this.ctx.state === 'running');
   }
 
-  private renderChimeNow(ctx: AudioContext, variant: 'nudge' | 'reveal' | 'purr'): void {
+  private renderChimeNow(
+    ctx: AudioContext,
+    variant: 'nudge' | 'reveal' | 'purr' | 'windchime' | 'lamp' | 'vinyl'
+  ): void {
     if (!this.compressor || this.muted) return;
     const now = ctx.currentTime;
 
@@ -616,6 +644,64 @@ class TwoNookAudioEngine {
       return;
     }
 
+    if (variant === 'lamp') {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(240, now);
+      osc.frequency.exponentialRampToValueAtTime(360, now + 0.045);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.2, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      osc.connect(gain);
+      gain.connect(this.compressor);
+      osc.start(now);
+      osc.stop(now + 0.1);
+      return;
+    }
+
+    if (variant === 'windchime') {
+      const chimeNotes = [1046.5, 1318.5, 1567.98, 2093.0];
+      chimeNotes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        const start = now + i * 0.075;
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(0.16, start + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0008, start + 1.05);
+        osc.connect(gain);
+        gain.connect(this.compressor!);
+        osc.start(start);
+        osc.stop(start + 1.1);
+      });
+      return;
+    }
+
+    if (variant === 'vinyl') {
+      const chord = [261.63, 329.63, 392.0, 493.88];
+      chord.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const lp = ctx.createBiquadFilter();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = freq;
+        lp.type = 'lowpass';
+        lp.frequency.value = 900;
+        const start = now + i * 0.05;
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(0.11, start + 0.14);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 1.35);
+        osc.connect(lp);
+        lp.connect(gain);
+        gain.connect(this.compressor!);
+        osc.start(start);
+        osc.stop(start + 1.4);
+      });
+      return;
+    }
+
     const notes = variant === 'reveal' ? [392.0, 493.88, 587.33] : [440.0, 554.37];
     notes.forEach((freq, i) => {
       const osc = ctx.createOscillator();
@@ -633,7 +719,9 @@ class TwoNookAudioEngine {
     });
   }
 
-  public playGentleChime(variant: 'nudge' | 'reveal' | 'purr' = 'nudge'): void {
+  public playGentleChime(
+    variant: 'nudge' | 'reveal' | 'purr' | 'windchime' | 'lamp' | 'vinyl' = 'nudge'
+  ): void {
     if (this.muted) return;
     const ctx = this.ensureContext();
     if (!ctx) return;

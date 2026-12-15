@@ -8,9 +8,11 @@ import type {
   RoomMember,
   SoundscapeState,
   SoundTrackId,
+  TimeCapsule,
   WhisperNote,
 } from '@shared/protocol';
 import {
+  Check,
   ChevronDown,
   ChevronUp,
   CloudRain,
@@ -19,6 +21,7 @@ import {
   Play,
   Radio,
   Send,
+  Share2,
   Square,
   StickyNote,
   Timer,
@@ -29,6 +32,7 @@ import {
 } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
 import { NudgeButtonIcon } from './NudgeAnimations';
+import { TimeCapsuleCard } from './TimeCapsuleCard';
 
 interface QuietPresencePanelProps {
   lang: Lang;
@@ -36,6 +40,7 @@ interface QuietPresencePanelProps {
   focus: FocusState;
   recentNudge: NudgeEvent | null;
   whispers: WhisperNote[];
+  timeCapsules: TimeCapsule[];
   seenWhisperBaseline: number;
   serverNow?: number;
   members: RoomMember[];
@@ -46,7 +51,10 @@ interface QuietPresencePanelProps {
   onSendWhisper: (text: string) => void;
   onDeleteWhisper: (whisperId: string) => void;
   onToggleWhisperLike: (whisperId: string) => void;
-  onToggleSound: (track: SoundTrackId, active: boolean) => void;
+  onCreateCapsule: (title: string, unlockAt: number, letter: string) => void;
+  onSealCapsule: (capsuleId: string, letter: string) => void;
+  onDeleteCapsule: (capsuleId: string) => void;
+  onToggleSound: (track: SoundTrackId, active: boolean, secondaryTrack?: SoundTrackId | null) => void;
   onChangeVolume: (vol: number) => void;
   onToggleMute: () => void;
   onStartFocus: (durationSec: number, label: string) => void;
@@ -88,6 +96,7 @@ export function QuietPresencePanel({
   focus,
   recentNudge,
   whispers,
+  timeCapsules,
   seenWhisperBaseline,
   serverNow,
   members,
@@ -98,6 +107,9 @@ export function QuietPresencePanel({
   onSendWhisper,
   onDeleteWhisper,
   onToggleWhisperLike,
+  onCreateCapsule,
+  onSealCapsule,
+  onDeleteCapsule,
   onToggleSound,
   onChangeVolume,
   onToggleMute,
@@ -114,6 +126,7 @@ export function QuietPresencePanel({
   const [whisperDraft, setWhisperDraft] = useState<string>('');
   const [whisperComposerOpen, setWhisperComposerOpen] = useState<boolean>(false);
   const [showAllWhispers, setShowAllWhispers] = useState<boolean>(false);
+  const [copiedWhisperPass, setCopiedWhisperPass] = useState<boolean>(false);
   const completedRef = useRef(false);
   const clockOffsetRef = useRef(0);
   const focusLabelId = useId();
@@ -175,6 +188,23 @@ export function QuietPresencePanel({
   };
 
   const visibleWhispers = showAllWhispers ? whispers : whispers.slice(0, 2);
+  const partner = members.find((m) => m.id !== selfId) ?? null;
+  const latestIsOwn = Boolean(whispers[0] && whispers[0].authorId === selfId);
+
+  const handleCopyWhisperPass = async () => {
+    const url = window.location.href.split('?')[0];
+    const msg =
+      lang === 'zh'
+        ? `我刚在 TwoNook 窗台上给你留了张小纸条，有空推门看一眼吧 👉 ${url}`
+        : `I left a little note on our TwoNook windowsill for you 👉 ${url}`;
+    try {
+      await navigator.clipboard.writeText(msg);
+      setCopiedWhisperPass(true);
+      window.setTimeout(() => setCopiedWhisperPass(false), 2400);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -397,8 +427,38 @@ export function QuietPresencePanel({
               <span>{t(lang, '留纸条', 'Send')}</span>
             </button>
           </form>
+
+          {latestIsOwn && partner && !partner.online && (
+            <button
+              type="button"
+              onClick={handleCopyWhisperPass}
+              className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-full text-[11px] font-semibold cursor-pointer transition-colors"
+              style={{
+                backgroundColor: copiedWhisperPass ? 'var(--sage-fill)' : 'var(--bg-muted)',
+                color: copiedWhisperPass ? 'var(--on-sage)' : 'var(--terracotta)',
+                border: `1px solid ${copiedWhisperPass ? 'var(--sage-fill)' : 'var(--border-warm)'}`,
+              }}
+            >
+              {copiedWhisperPass ? <Check className="w-3 h-3" /> : <Share2 className="w-3 h-3" />}
+              {copiedWhisperPass
+                ? t(lang, '已复制提醒，去微信发给 TA 吧 ✓', 'Copied! Send it to your +1 ✓')
+                : t(lang, `顺手喊 ${partner.nickname} 来看看纸条`, `Nudge ${partner.nickname} to read your note`)}
+            </button>
+          )}
         </section>
       )}
+
+      {/* 1.8. Sill Time Capsules (Async Slow Letters — Zero Guilt Long-Term Hook!) */}
+      <TimeCapsuleCard
+        lang={lang}
+        capsules={timeCapsules}
+        members={members}
+        selfId={selfId}
+        serverNow={serverNow}
+        onCreateCapsule={onCreateCapsule}
+        onSealCapsule={onSealCapsule}
+        onDeleteCapsule={onDeleteCapsule}
+      />
 
       {/* 2. Synced Soundscape (Primary Quiet Card — Volume Slider Appears Only When Active!) */}
       <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3.5">
@@ -467,12 +527,40 @@ export function QuietPresencePanel({
           })}
         </div>
 
-        {/* Progressive disclosure: only show volume control when ambience is active */}
+        {/* Progressive disclosure: dual-layer mixer + volume control when ambience is active */}
         {soundscape.active && (
-          <div
-            className="flex items-center gap-3 px-3 py-2 rounded-2xl"
-            style={{ backgroundColor: 'var(--bg-muted)' }}
-          >
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-1.5 flex-wrap px-0.5">
+              <span className="text-[11px] font-medium shrink-0" style={{ color: 'var(--ink-soft)' }}>
+                {t(lang, '叠一层声音：', 'Layer with:')}
+              </span>
+              {SOUND_TRACKS.filter((tr) => tr.id !== soundscape.track).map((tr) => {
+                const layered = soundscape.secondaryTrack === tr.id;
+                return (
+                  <button
+                    key={tr.id}
+                    type="button"
+                    aria-pressed={layered}
+                    onClick={() =>
+                      onToggleSound(soundscape.track, true, layered ? null : tr.id)
+                    }
+                    className="min-h-[30px] px-2.5 rounded-full text-[11px] font-semibold cursor-pointer transition-all"
+                    style={{
+                      backgroundColor: layered ? 'var(--terracotta-soft)' : 'var(--bg-muted)',
+                      color: layered ? 'var(--terracotta)' : 'var(--ink-soft)',
+                      border: `1px solid ${layered ? 'var(--terracotta)' : 'var(--border-warm)'}`,
+                    }}
+                  >
+                    + {t(lang, tr.zh, tr.en)}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              className="flex items-center gap-3 px-3 py-2 rounded-2xl"
+              style={{ backgroundColor: 'var(--bg-muted)' }}
+            >
             <button
               type="button"
               onClick={onToggleMute}
@@ -500,6 +588,7 @@ export function QuietPresencePanel({
             <span className="text-xs tabular-nums w-9 text-right" style={{ color: 'var(--ink-soft)' }}>
               {localMuted ? '0%' : `${Math.round(localVolume * 100)}%`}
             </span>
+          </div>
           </div>
         )}
       </section>

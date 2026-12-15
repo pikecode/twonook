@@ -1,5 +1,11 @@
 import type { PromptPackId } from './protocol';
 
+export interface PromptOption {
+  id: string;
+  zh: string;
+  en: string;
+}
+
 export interface PromptCard {
   id: string;
   packId: PromptPackId;
@@ -7,6 +13,8 @@ export interface PromptCard {
   en: string;
   hintZh: string;
   hintEn: string;
+  /** Optional tap-to-pick choices for zero-typing quick-pick rounds */
+  options?: PromptOption[];
 }
 
 export interface PromptPackMeta {
@@ -18,10 +26,16 @@ export interface PromptPackMeta {
 
 export const PROMPT_PACKS: PromptPackMeta[] = [
   {
+    id: 'quickpick',
+    label: { zh: '默契二选一', en: 'Quick Pick' },
+    tagline: { zh: '免打字 3 秒轻点，看看咱俩选的是不是同一个', en: 'Zero typing — tap in 3s and see if you match' },
+    badgeColor: '#C07A58',
+  },
+  {
     id: 'couple',
     label: { zh: '情侣心动', en: 'Couple' },
     tagline: { zh: '日常偏爱、相处小确幸与温柔想象', en: 'Small comforts, quiet fondness & shared dreams' },
-    badgeColor: '#C07A58',
+    badgeColor: '#B56B50',
   },
   {
     id: 'besties',
@@ -36,6 +50,12 @@ export const PROMPT_PACKS: PromptPackMeta[] = [
     badgeColor: '#B5895A',
   },
   {
+    id: 'daily',
+    label: { zh: '日常搭子', en: 'Daily & Play' },
+    tagline: { zh: '今晚吃啥、打工续命与轻松脑洞', en: 'Dinner picks, work breaks & playful what-ifs' },
+    badgeColor: '#6C7A58',
+  },
+  {
     id: 'latenight',
     label: { zh: '深夜深聊', en: 'Late Night' },
     tagline: { zh: '柔和走心的生活切片与小小秘密', en: 'Quiet reflections for slow late-night hours' },
@@ -44,7 +64,343 @@ export const PROMPT_PACKS: PromptPackMeta[] = [
 ];
 
 export const PROMPTS: PromptCard[] = [
-  // === COUPLE (12) ===
+  // === QUICK PICK (24 zero-typing tap choices) ===
+  {
+    id: 'q01',
+    packId: 'quickpick',
+    zh: '此时此刻突然下起一场大暴雨，你更想怎么度过接下来的 2 小时？',
+    en: 'A sudden downpour hits right now — how would you spend the next 2 hours?',
+    hintZh: '不用打字，轻点一个选项即可锁答',
+    hintEn: 'Just tap an option to lock in',
+    options: [
+      { id: 'a', zh: '窝在窗边听雨放空', en: 'Curl up by the window listening to rain' },
+      { id: 'b', zh: '点一顿热乎乎的外卖追剧', en: 'Order warm comfort food & watch a show' },
+      { id: 'c', zh: '冲杯热饮顺手干点正事', en: 'Make a warm drink & focus quietly' },
+      { id: 'd', zh: '直接拉上窗帘睡个回笼觉', en: 'Close the curtains for a cozy nap' },
+    ],
+  },
+  {
+    id: 'q02',
+    packId: 'quickpick',
+    zh: '如果今晚咱俩一起吃夜宵，你会毫不犹豫指向哪一桌？',
+    en: 'Midnight snack run together — which table are you pointing at first?',
+    hintZh: '看看咱俩此刻的胃口同步率',
+    hintEn: 'Let’s test your snack sync',
+    options: [
+      { id: 'a', zh: '热气腾腾的烧烤 / 串串', en: 'Smoky skewers & grill' },
+      { id: 'b', zh: '一碗暖胃的拉面 / 砂锅粥', en: 'Steaming ramen or warm congee' },
+      { id: 'c', zh: '炸鸡配冰可乐 / 奶茶', en: 'Crispy fried chicken & cold drink' },
+      { id: 'd', zh: '便利店关东煮 + 小甜品', en: 'Convenience-store oden & dessert' },
+    ],
+  },
+  {
+    id: 'q03',
+    packId: 'quickpick',
+    zh: '累到电量只剩 5% 时，你最需要哪种充电方式？',
+    en: 'When your battery hits 5%, what recharges you fastest?',
+    hintZh: '猜猜对方是不是和你一样',
+    hintEn: 'See if you recharge the same way',
+    options: [
+      { id: 'a', zh: '谁也别说话，安静待一起就好', en: 'Quiet company, zero talking needed' },
+      { id: 'b', zh: '听对方讲点轻松的废话转移注意', en: 'Lighthearted chatter to distract me' },
+      { id: 'c', zh: '洗个热水澡立刻钻进被窝', en: 'Hot shower & straight under blankets' },
+      { id: 'd', zh: '出门吹吹夜风散步半小时', en: 'A slow night walk in cool air' },
+    ],
+  },
+  {
+    id: 'q04',
+    packId: 'quickpick',
+    zh: '周末突然多出两天无计划假期，你会选哪一种打开方式？',
+    en: 'Two surprise free days just landed in your calendar — which vibe wins?',
+    hintZh: '直觉选一个',
+    hintEn: 'Go with your first instinct',
+    options: [
+      { id: 'a', zh: '买张高铁票临时去海边/古镇', en: 'Spontaneous train to the coast or old town' },
+      { id: 'b', zh: '在城市里慢慢探店喝咖啡', en: 'Slow café-hopping in the city' },
+      { id: 'c', zh: '宅家大扫除 + 自己做顿饭', en: 'Stay in, tidy up & cook something good' },
+      { id: 'd', zh: '睡到自然醒，什么都不安排', en: 'Sleep in with zero plans at all' },
+    ],
+  },
+  {
+    id: 'q05',
+    packId: 'quickpick',
+    zh: '窗外风景如果可以二选一，你更想推开窗看到？',
+    en: 'If you could pick the view outside your window forever:',
+    hintZh: '你心里的理想窗台',
+    hintEn: 'Your dream windowsill view',
+    options: [
+      { id: 'a', zh: '看得见浪花的海边木屋', en: 'Ocean waves from a wooden cabin' },
+      { id: 'b', zh: '雨夜里亮着暖灯的高层城市', en: 'Rainy city skyline glowing at night' },
+      { id: 'c', zh: '有雾气和松林的山野清晨', en: 'Misty pine hills at dawn' },
+      { id: 'd', zh: '楼下飘来面包香的安静老街', en: 'Quiet old street with bakery aromas' },
+    ],
+  },
+  {
+    id: 'q06',
+    packId: 'quickpick',
+    zh: '点奶茶或咖啡的时候，你通常属于哪一派？',
+    en: 'At a café or tea shop, which camp are you in?',
+    hintZh: '看看咱俩点单习惯合不合拍',
+    hintEn: 'Let’s check your drink persona',
+    options: [
+      { id: 'a', zh: '万年固定那一杯，绝不踩雷', en: 'Same loyal order every single time' },
+      { id: 'b', zh: '看到季节限定必尝鲜', en: 'Always trying the seasonal special' },
+      { id: 'c', zh: '少冰微糖/无糖养生派', en: 'Less ice, low/zero sugar crew' },
+      { id: 'd', zh: '全糖加料快乐至上派', en: 'Full sweetness & extra toppings' },
+    ],
+  },
+  {
+    id: 'q07',
+    packId: 'quickpick',
+    zh: '你觉得自己更像哪一种“猫系 / 动物系”作息？',
+    en: 'Which energy rhythm sounds most like you?',
+    hintZh: '选最像你的那个',
+    hintEn: 'Pick your true rhythm',
+    options: [
+      { id: 'a', zh: '清晨鸟 · 早上效率最高', en: 'Morning bird — clearest at dawn' },
+      { id: 'b', zh: '午后猫 · 下午阳光里最舒服', en: 'Afternoon cat — loves warm sunbeams' },
+      { id: 'c', zh: '深夜猫头鹰 · 越晚越清醒', en: 'Night owl — sharpest after midnight' },
+      { id: 'd', zh: '随缘水豚 · 全天候主打一个佛系', en: 'Chill capybara — peaceful at all hours' },
+    ],
+  },
+  {
+    id: 'q08',
+    packId: 'quickpick',
+    zh: '如果现在只能保留一种超能力，你选哪一个？',
+    en: 'You only get one cozy superpower — which do you claim?',
+    hintZh: '别犹豫，直觉秒选',
+    hintEn: 'Trust your first impulse',
+    options: [
+      { id: 'a', zh: '任意门 · 想见谁 1 秒推门就到', en: 'Teleport door to anyone in 1 second' },
+      { id: 'b', zh: '时间暂停 · 每天多偷 2 小时发呆', en: 'Pause time for 2 extra quiet hours a day' },
+      { id: 'c', zh: '听懂小猫小狗说话', en: 'Understand cats and dogs' },
+      { id: 'd', zh: '吃啥都不长胖且永远睡得香', en: 'Eat anything & always sleep deeply' },
+    ],
+  },
+  {
+    id: 'q09',
+    packId: 'quickpick',
+    zh: '一起出去旅行时，你在队伍里通常扮演什么角色？',
+    en: 'On a trip together, what role do you naturally take?',
+    hintZh: '看看咱俩组队会不会撞岗',
+    hintEn: 'Check if your travel roles complement each other',
+    options: [
+      { id: 'a', zh: '攻略总导演 · 路线美食全包', en: 'The planner — routes & food mapped out' },
+      { id: 'b', zh: '随行摄影师 · 负责拍好看的照片', en: 'The photographer — capturing moments' },
+      { id: 'c', zh: '情绪价值担当 · 绝不扫兴', en: 'Vibe keeper — always hyped, never grumpy' },
+      { id: 'd', zh: '人形挂件 · 跟着走就超开心', en: 'Happy passenger — just glad to tag along' },
+    ],
+  },
+  {
+    id: 'q10',
+    packId: 'quickpick',
+    zh: '收到一条很长的消息时，你通常是什么反应？',
+    en: 'When someone sends you a long thoughtful message, what do you do?',
+    hintZh: '真实一点哦',
+    hintEn: 'Be completely honest',
+    options: [
+      { id: 'a', zh: '秒看并逐条认真回复', en: 'Read instantly & reply point by point' },
+      { id: 'b', zh: '先点赞/回个表情，等有空细回', en: 'React first, write a proper reply later' },
+      { id: 'c', zh: '在心里已经回完了，结果忘了发', en: 'Replied in my head and forgot to hit send' },
+      { id: 'd', zh: '直接发语音或想打个电话聊', en: 'Switch to voice note or a quick call' },
+    ],
+  },
+  {
+    id: 'q11',
+    packId: 'quickpick',
+    zh: '你更偏爱哪一个季节的空气？',
+    en: 'Which season’s air feels most like you?',
+    hintZh: '想象推开门那一瞬间的风',
+    hintEn: 'Picture stepping outside into that breeze',
+    options: [
+      { id: 'a', zh: '带点花香的温柔春天', en: 'Soft spring with blossom breeze' },
+      { id: 'b', zh: '有冰西瓜和晚风的夏天', en: 'Summer nights & cold watermelon' },
+      { id: 'c', zh: '微凉干爽、落叶沙沙的秋天', en: 'Crisp autumn with golden leaves' },
+      { id: 'd', zh: '裹着围巾捧热饮的冬天', en: 'Cozy winter scarves & hot cocoa' },
+    ],
+  },
+  {
+    id: 'q12',
+    packId: 'quickpick',
+    zh: '看电影或追剧的时候，你最吃哪一种题材？',
+    en: 'Movie night tonight — what genre gets your vote?',
+    hintZh: '选一个今晚最想看的',
+    hintEn: 'Pick tonight’s vibe',
+    options: [
+      { id: 'a', zh: '治愈慢节奏日常片', en: 'Warm slice-of-life comfort film' },
+      { id: 'b', zh: '高能反转悬疑烧脑', en: 'Twisty mystery & thriller' },
+      { id: 'c', zh: '轻松下饭喜剧 / 动画', en: 'Easy comedy or studio animation' },
+      { id: 'd', zh: '科幻奇幻或宏大纪录片', en: 'Sci-fi, fantasy, or sweeping doc' },
+    ],
+  },
+  {
+    id: 'q13',
+    packId: 'quickpick',
+    zh: '吃一份很好吃的甜品或大餐时，最喜欢的那一口你会？',
+    en: 'With a delicious meal, when do you eat your favorite bite?',
+    hintZh: '灵魂拷问来了',
+    hintEn: 'The ultimate personality test',
+    options: [
+      { id: 'a', zh: '第一口就吃掉，趁热最香', en: 'First bite — enjoy it at its peak' },
+      { id: 'b', zh: '小心翼翼留到最后一口收尾', en: 'Save it for the grand finale bite' },
+      { id: 'c', zh: '分一半给对面的人一起尝', en: 'Split it in half to share' },
+    ],
+  },
+  {
+    id: 'q14',
+    packId: 'quickpick',
+    zh: '面对一份新买的家具或新玩具，你通常会？',
+    en: 'You just unboxed a new gadget or DIY shelf — what next?',
+    hintZh: '选你真实会做的',
+    hintEn: 'What do you actually do?',
+    options: [
+      { id: 'a', zh: '从头到尾认真看完说明书', en: 'Read the manual start to finish' },
+      { id: 'b', zh: '直接上手拼，卡住了再翻说明书', en: 'Dive right in, check manual only if stuck' },
+      { id: 'c', zh: '拍照发给朋友/求助外援一起弄', en: 'Call in backup & figure it out together' },
+    ],
+  },
+  {
+    id: 'q15',
+    packId: 'quickpick',
+    zh: '你现在心里更渴望哪一种生活小改变？',
+    en: 'Which tiny life upgrade are you craving most right now?',
+    hintZh: '偷偷许个小愿望',
+    hintEn: 'Make a quiet little wish',
+    options: [
+      { id: 'a', zh: '把睡眠调回早睡早起', en: 'A genuinely restful sleep schedule' },
+      { id: 'b', zh: '少看手机多去户外晒太阳', en: 'Less screen time, more sunlight outside' },
+      { id: 'c', zh: '学一项纯粹取悦自己的小爱好', en: 'Pick up a hobby purely for joy' },
+      { id: 'd', zh: '多攒一点说走就走的旅行基金', en: 'Build a spontaneous travel fund' },
+    ],
+  },
+  {
+    id: 'q16',
+    packId: 'quickpick',
+    zh: '如果此刻有只流浪小橘猫蹭了蹭你的裤脚，你会？',
+    en: 'A friendly stray orange cat rubs against your ankle right now — you:',
+    hintZh: '猫猫测验',
+    hintEn: 'The cat test',
+    options: [
+      { id: 'a', zh: '立刻蹲下来狂撸五分钟', en: 'Drop everything & pet it for 5 minutes' },
+      { id: 'b', zh: '先拍张照发给想分享的人', en: 'Snap a photo to send right away' },
+      { id: 'c', zh: '跑去旁边便利店买根猫条', en: 'Dash to the store for a cat treat' },
+      { id: 'd', zh: '微笑目送它，保持礼貌距离', en: 'Smile warmly from a respectful distance' },
+    ],
+  },
+  {
+    id: 'q17',
+    packId: 'quickpick',
+    zh: '周末早上 10 点醒来，你最想听到的背景声音是？',
+    en: 'Waking up at 10 AM on Sunday — your favorite background sound is:',
+    hintZh: '选你最放松的声音',
+    hintEn: 'Pick your comfort sound',
+    options: [
+      { id: 'a', zh: '窗外淅淅沥沥的小雨声', en: 'Soft rain tapping the window' },
+      { id: 'b', zh: '厨房里烤吐司和煮咖啡声', en: 'Coffee brewing & toast popping' },
+      { id: 'c', zh: '远处轻柔的黑胶/爵士音乐', en: 'Soft vinyl or mellow jazz playing' },
+      { id: 'd', zh: '彻底的安静，只有微风吹窗帘', en: 'Pure quiet with curtains rustling' },
+    ],
+  },
+  {
+    id: 'q18',
+    packId: 'quickpick',
+    zh: '如果要给今天的自己发一枚勋章，你会挑哪一枚？',
+    en: 'If you could pin one tiny medal on yourself today, which one?',
+    hintZh: '再小的努力都值得夸奖',
+    hintEn: 'Every small win counts',
+    options: [
+      { id: 'a', zh: '认真搬砖/学习续命勋章', en: 'Got through the grind medal' },
+      { id: 'b', zh: '情绪稳定没发脾气勋章', en: 'Stayed calm & kind medal' },
+      { id: 'c', zh: '按时吃饭喝水照顾自己勋章', en: 'Fed & hydrated myself medal' },
+      { id: 'd', zh: '理直气壮摸鱼喘口气勋章', en: 'Guilt-free rest break medal' },
+    ],
+  },
+  {
+    id: 'q19',
+    packId: 'quickpick',
+    zh: '在一段舒服的关系里，你更看重哪一个瞬间？',
+    en: 'In a comfortable connection, which moment warms you most?',
+    hintZh: '看看咱俩看重的是不是同一件事',
+    hintEn: 'See what matters most to both of you',
+    options: [
+      { id: 'a', zh: '分享无聊日常也有回应', en: 'Warm replies to tiny mundane updates' },
+      { id: 'b', zh: '各自忙碌但知道彼此都在', en: 'Quiet trust while doing our own thing' },
+      { id: 'c', zh: '低落时不用解释也能被接住', en: 'Being understood without explaining' },
+      { id: 'd', zh: '一起为了蠢事笑到停不下来', en: 'Laughing way too hard at silly things' },
+    ],
+  },
+  {
+    id: 'q20',
+    packId: 'quickpick',
+    zh: '如果明天可以免费住一晚梦想小屋，你选哪一间？',
+    en: 'One free night in a dream hideaway tomorrow — pick your key:',
+    hintZh: '选一把钥匙',
+    hintEn: 'Choose your key',
+    options: [
+      { id: 'a', zh: '有壁炉和落地雪景的森林木屋', en: 'Snowy forest cabin with a fireplace' },
+      { id: 'b', zh: '推门就是白沙滩的玻璃海景房', en: 'Glass beach hut right on the sand' },
+      { id: 'c', zh: '摆满黑胶和旧书的阁楼书房', en: 'Attic loft packed with vinyl & old books' },
+      { id: 'd', zh: '能躺在屋顶看银河的沙漠帐篷', en: 'Desert stargazing tent under the Milky Way' },
+    ],
+  },
+  {
+    id: 'q21',
+    packId: 'quickpick',
+    zh: '逛超市或便利店时，你的购物车里最常顺手多出什么？',
+    en: 'On a quick convenience-store run, what always sneaks into your basket?',
+    hintZh: '顺手党自首时刻',
+    hintEn: 'Confess your impulse pick',
+    options: [
+      { id: 'a', zh: '各种新口味饮料 / 气泡水', en: 'New flavors of drinks or sparkling water' },
+      { id: 'b', zh: '薯片 / 坚果 / 小饼干', en: 'Chips, nuts, or crispy snacks' },
+      { id: 'c', zh: '布丁 / 冰淇淋 / 小蛋糕', en: 'Pudding, ice cream, or tiny pastries' },
+      { id: 'd', zh: '我是克制派，只买清单上的东西', en: 'Disciplined — only what was on my list' },
+    ],
+  },
+  {
+    id: 'q22',
+    packId: 'quickpick',
+    zh: '你手机里的相册，占比最高的是哪一类照片？',
+    en: 'What fills up the biggest chunk of your phone’s camera roll?',
+    hintZh: '翻开相册第一眼',
+    hintEn: 'First thing you’d see in your gallery',
+    options: [
+      { id: 'a', zh: '天空、晚霞和路边小风景', en: 'Skies, sunsets & street corners' },
+      { id: 'b', zh: '吃过的美食和好喝的咖啡', en: 'Good food & coffee cups' },
+      { id: 'c', zh: '截图、表情包和备忘资料', en: 'Screenshots, memes & saved notes' },
+      { id: 'd', zh: '小动物、朋友或自拍合照', en: 'Pets, friends & candid snapshots' },
+    ],
+  },
+  {
+    id: 'q23',
+    packId: 'quickpick',
+    zh: '遇到烦心事时，你更倾向于先做什么？',
+    en: 'When something stressful hits, what is your first instinct?',
+    hintZh: '没有对错，选最像你的',
+    hintEn: 'No right answer — just your real style',
+    options: [
+      { id: 'a', zh: '自己躲起来消化完再说', en: 'Step back and process it alone first' },
+      { id: 'b', zh: '立刻找信任的人吐个槽', en: 'Vent right away to someone I trust' },
+      { id: 'c', zh: '先去吃顿好的/睡一觉明天再想', en: 'Eat or sleep first, deal with it tomorrow' },
+      { id: 'd', zh: '列清单马上想办法解决掉', en: 'Make a list and fix it immediately' },
+    ],
+  },
+  {
+    id: 'q24',
+    packId: 'quickpick',
+    zh: '如果现在要一起做一件 10 分钟内的小事，你投哪一个？',
+    en: 'Pick one 10-minute thing to do together right now:',
+    hintZh: '就在 TwoNook 里也可以立刻实现',
+    hintEn: 'We can do most of these right here!',
+    options: [
+      { id: 'a', zh: '开着雨声各自专注 15 分钟', en: '15-min quiet focus with rain on' },
+      { id: 'b', zh: '去涂鸦板来一局井字棋/接力画', en: 'Play Tic-Tac-Toe or doodle relay' },
+      { id: 'c', zh: '再连翻三张默契卡', en: 'Flip 3 more blind prompt cards' },
+      { id: 'd', zh: '写一封 7 天后才拆的慢递信', en: 'Seal a 7-day time capsule letter' },
+    ],
+  },
+
+  // === COUPLE (16) ===
   {
     id: 'c01',
     packId: 'couple',
@@ -141,8 +497,40 @@ export const PROMPTS: PromptCard[] = [
     hintZh: '短短一句就很有力量',
     hintEn: 'A single warm sentence is plenty',
   },
+  {
+    id: 'c13',
+    packId: 'couple',
+    zh: '对方做过哪一件本来很平常的小事，却让你记到现在？',
+    en: 'What ordinary little thing did they once do that you still remember fondly?',
+    hintZh: '也许 TA 自己早就忘了',
+    hintEn: 'They might not even know you kept it',
+  },
+  {
+    id: 'c14',
+    packId: 'couple',
+    zh: '如果我们一起养一只小宠物，你会给它起什么名字？',
+    en: 'If we adopted a tiny pet together, what name would you pitch first?',
+    hintZh: '猫、狗、甚至一盆多肉都可以',
+    hintEn: 'A cat, pup, or even a round succulent',
+  },
+  {
+    id: 'c15',
+    packId: 'couple',
+    zh: '你觉得对方最迷人、但平时不太会自我炫耀的优点是什么？',
+    en: 'What is one quietly magnetic quality about them they rarely brag about?',
+    hintZh: '发一张认真夸夸卡',
+    hintEn: 'Hand them a genuine compliment card',
+  },
+  {
+    id: 'c16',
+    packId: 'couple',
+    zh: '下一次见面时，你最想和对方做的第一件小事是什么？',
+    en: 'Next time we’re in the same room, what is the very first small thing you want to do?',
+    hintZh: '一个拥抱、一起散步、还是去吃某家店？',
+    hintEn: 'A hug, a slow walk, or a favorite spot?',
+  },
 
-  // === BESTIES (12) ===
+  // === BESTIES (16) ===
   {
     id: 'b01',
     packId: 'besties',
@@ -239,8 +627,40 @@ export const PROMPTS: PromptCard[] = [
     hintZh: '晒太阳、喝茶吐槽、还是组团旅游？',
     hintEn: 'Tea on the porch, gossip, or road trips?',
   },
+  {
+    id: 'b13',
+    packId: 'besties',
+    zh: '如果给对方颁一个年度离谱奖项，奖项名字会叫什么？',
+    en: 'If you gave them an annual funny award, what would the trophy say?',
+    hintZh: '例如「最佳熬夜冠军」「买奶茶决策困难户」',
+    hintEn: 'e.g. "Champion of 2 AM Ideas"',
+  },
+  {
+    id: 'b14',
+    packId: 'besties',
+    zh: '什么时候你最庆幸“幸好认识了你这个人”？',
+    en: 'What kind of moment makes you glad we crossed paths?',
+    hintZh: '不用肉麻，真诚一句就好',
+    hintEn: 'Simple and real beats dramatic',
+  },
+  {
+    id: 'b15',
+    packId: 'besties',
+    zh: '如果明天我们俩互换身体 24 小时，你最怕对方替你搞砸什么？',
+    en: 'If we swapped bodies for 24 hours tomorrow, what are you most afraid they’d mess up?',
+    hintZh: '工作群发言、厨艺、还是穿搭？',
+    hintEn: 'Work chats, cooking, or your inbox?',
+  },
+  {
+    id: 'b16',
+    packId: 'besties',
+    zh: '给对方安利一件你最近买过最值、或者最想种草的小东西：',
+    en: 'Recommend one recent purchase or tiny find that genuinely upgraded your week:',
+    hintZh: '好用的小物、零食、App 或书都行',
+    hintEn: 'A snack, gadget, book, or cozy find',
+  },
 
-  // === ICEBREAKER (12) ===
+  // === ICEBREAKER (16) ===
   {
     id: 'i01',
     packId: 'icebreaker',
@@ -337,8 +757,170 @@ export const PROMPTS: PromptCard[] = [
     hintZh: '例如：24°C，多云转微风，适合喝热拿铁',
     hintEn: 'e.g., 22°C, gentle breeze, good tea weather',
   },
+  {
+    id: 'i13',
+    packId: 'icebreaker',
+    zh: '你手机桌面或者工位/书桌上，现在离你最近的一件小物件是什么？',
+    en: 'What is the closest little object sitting next to you right now?',
+    hintZh: '杯子、耳机、便利贴、还是小摆件？',
+    hintEn: 'A mug, headphones, sticky note, or charm?',
+  },
+  {
+    id: 'i14',
+    packId: 'icebreaker',
+    zh: '你人生中学会的一件“看起来很简单但让你很有成就感”的小事是什么？',
+    en: 'What small everyday skill gave you unexpected pride once you learned it?',
+    hintZh: '煎出一个完美溏心蛋、骑车、或者早睡',
+    hintEn: 'A perfect soft-boiled egg, biking, baking...',
+  },
+  {
+    id: 'i15',
+    packId: 'icebreaker',
+    zh: '如果今晚可以穿越回童年的一天，你会选哪一天去玩？',
+    en: 'If you could revisit one ordinary day from childhood just to soak it in, which day?',
+    hintZh: '暑假傍晚、放学路上、还是过年？',
+    hintEn: 'A summer evening, snow day, or school holiday?',
+  },
+  {
+    id: 'i16',
+    packId: 'icebreaker',
+    zh: '向对方提问一个你一直有点好奇、但平时不好意思随便问的问题：',
+    en: 'Ask the other person one lighthearted question you’ve been curious about:',
+    hintZh: '翻牌后顺理成章接着聊',
+    hintEn: 'A natural spark for what to talk about next',
+  },
 
-  // === LATE NIGHT (12) ===
+  // === DAILY & PLAY (16) ===
+  {
+    id: 'd01',
+    packId: 'daily',
+    zh: '今晚/下一顿饭如果完全不考虑热量和预算，你最想吃什么？',
+    en: 'If calories and budget vanished for your next meal, what is on the table?',
+    hintZh: '顺便解决“今天吃啥”世纪难题',
+    hintEn: 'Solving the eternal "what to eat" mystery',
+  },
+  {
+    id: 'd02',
+    packId: 'daily',
+    zh: '今天工作/学习里最想吐槽的一件小事是什么？（限 30 秒倒垃圾）',
+    en: 'What tiny work or study annoyance deserves a 10-second vent right now?',
+    hintZh: '倒完垃圾继续轻装上阵',
+    hintEn: 'Drop it here and breathe easier',
+  },
+  {
+    id: 'd03',
+    packId: 'daily',
+    zh: '如果此刻突然宣布放假半天，你走出门的第一站会去哪儿？',
+    en: 'Surprise half-day off starting right now — where is your first stop?',
+    hintZh: '公园、书店、咖啡馆，还是直接回家？',
+    hintEn: 'Park, bookstore, café, or straight home?',
+  },
+  {
+    id: 'd04',
+    packId: 'daily',
+    zh: '你最近种草了但还没舍得下单/还没去拔草的一件东西或一家店是？',
+    en: 'What is sitting in your cart or saved-places map that you haven’t pulled the trigger on?',
+    hintZh: '看看对方会不会帮着种草或拔草',
+    hintEn: 'Maybe they’ll help you decide',
+  },
+  {
+    id: 'd05',
+    packId: 'daily',
+    zh: '你心里排名第一的“打工/学习续命饮料”是什么？',
+    en: 'What is your undisputed #1 desk-survival drink?',
+    hintZh: '冰美式、乌龙茶、还是温白开？',
+    hintEn: 'Iced americano, oolong tea, or cold water?',
+  },
+  {
+    id: 'd06',
+    packId: 'daily',
+    zh: '给此刻的自己起一个搞笑的“今日限定头衔”：',
+    en: 'Give yourself a funny one-day-only title for today:',
+    hintZh: '例如「周四濒临断电打字员」「摸鱼一级保护动物」',
+    hintEn: 'e.g. "Chief Snack Inspector" or "Low-Battery Scholar"',
+  },
+  {
+    id: 'd07',
+    packId: 'daily',
+    zh: '如果世界突然静音 1 小时，只剩一种声音可以保留，你留什么？',
+    en: 'If the world went mute for an hour except for one sound, what would you keep?',
+    hintZh: '雨声、海浪、翻书声、还是某人的笑声？',
+    hintEn: 'Rain, waves, turning pages, or laughter?',
+  },
+  {
+    id: 'd08',
+    packId: 'daily',
+    zh: '分享一个你私藏的冷门小技巧或生活小偏方：',
+    en: 'Share one tiny life hack or weirdly useful trick you swear by:',
+    hintZh: '煮面秘诀、防困小招、整理技巧都可以',
+    hintEn: 'Noodle trick, focus hack, or sleep tip',
+  },
+  {
+    id: 'd09',
+    packId: 'daily',
+    zh: '你今天喝够水了吗？顺便写下你现在最想喝的一口东西：',
+    en: 'Have you had enough water today? Also name the exact drink you’re craving:',
+    hintZh: '顺手提醒彼此喝口水',
+    hintEn: 'A gentle hydration check-in',
+  },
+  {
+    id: 'd10',
+    packId: 'daily',
+    zh: '如果可以把每周最讨厌的半天删掉，你会删掉周几的上午/下午？',
+    en: 'If you could delete one half-day from every week, which one gets cut?',
+    hintZh: '周一早八还是周三下午？',
+    hintEn: 'Monday morning or Wednesday slump?',
+  },
+  {
+    id: 'd11',
+    packId: 'daily',
+    zh: '最近有没有哪句话、哪段视频或哪个梗，让你一个人笑出声？',
+    en: 'What tiny meme, clip, or line made you laugh out loud by yourself recently?',
+    hintZh: '快乐值得传给下一个人',
+    hintEn: 'Pass the tiny laugh along',
+  },
+  {
+    id: 'd12',
+    packId: 'daily',
+    zh: '用一道菜形容你今天的状态（比如“刚出锅的煎蛋”或“泡软的方便面”）：',
+    en: 'Describe your energy today as a dish (like "crispy toast" or "overcooked noodle"):',
+    hintZh: '越有画面感越好玩',
+    hintEn: 'The more vivid, the funnier',
+  },
+  {
+    id: 'd13',
+    packId: 'daily',
+    zh: '如果给你 50 元现金，必须在一小时内花完让自己开心，怎么花？',
+    en: 'You get $10 in cash to spend in the next hour purely for joy — what do you buy?',
+    hintZh: '鲜花、甜品、抓娃娃还是买本书？',
+    hintEn: 'Flowers, pastry, iced latte, or a paperback?',
+  },
+  {
+    id: 'd14',
+    packId: 'daily',
+    zh: '接下来的 25 分钟专注时段，你打算先搞定哪一件小小待办？',
+    en: 'For the next 25-minute focus block, what one tiny task do you want to finish?',
+    hintZh: '写下来后一起开个专注钟吧',
+    hintEn: 'Lock it in and start the shared timer',
+  },
+  {
+    id: 'd15',
+    packId: 'daily',
+    zh: '如果明天醒来外面的天气完全由你定制，你会怎么调？',
+    en: 'You control tomorrow’s weather dial — temperature, sky, and breeze?',
+    hintZh: '比如：21°C，薄云微风，傍晚有一场橘色日落',
+    hintEn: 'e.g. 21°C, light clouds, tangerine sunset',
+  },
+  {
+    id: 'd16',
+    packId: 'daily',
+    zh: '用 10 个字以内，给对方留一句今天的「好运签」：',
+    en: 'Write a tiny one-line fortune cookie note for the other person today:',
+    hintZh: '例如「今天遇到的红灯都会提前变绿」',
+    hintEn: 'e.g. "Every traffic light turns green for you today"',
+  },
+
+  // === LATE NIGHT (16) ===
   {
     id: 'l01',
     packId: 'latenight',
@@ -434,6 +1016,38 @@ export const PROMPTS: PromptCard[] = [
     en: 'If you folded today into a paper plane and flew it out the window, what words would be on its wing?',
     hintZh: '写完就让这一天安心落幕吧',
     hintEn: 'Let the day land softly',
+  },
+  {
+    id: 'l13',
+    packId: 'latenight',
+    zh: '最近有没有一个瞬间，让你突然觉得自己其实比想象中更勇敢？',
+    en: 'Was there a quiet moment lately where you realized you’re braver than you thought?',
+    hintZh: '哪怕是很小的一次迈步',
+    hintEn: 'Even one small step counts',
+  },
+  {
+    id: 'l14',
+    packId: 'latenight',
+    zh: '如果把过去一年拍成一部电影，你最想把哪一幕剪进预告片？',
+    en: 'If your past year were a film, which single scene definitely makes the trailer?',
+    hintZh: '开心、感动、或者释怀的那一幕',
+    hintEn: 'Joyful, bittersweet, or quietly relieving',
+  },
+  {
+    id: 'l15',
+    packId: 'latenight',
+    zh: '夜深人静的时候，你大脑里最常突然冒出的一件小事是什么？',
+    en: 'What kind of random thought tends to wander into your head late at night?',
+    hintZh: '旧回忆、明天吃什么、还是奇奇怪怪的脑洞？',
+    hintEn: 'Old memories, tomorrow’s plans, or wild ideas?',
+  },
+  {
+    id: 'l16',
+    packId: 'latenight',
+    zh: '如果今晚可以给彼此互道一句晚安（或早安），你想怎么说才最像你？',
+    en: 'If you’re signing off for tonight, what is your signature way of saying goodnight?',
+    hintZh: '温柔地收尾今天吧',
+    hintEn: 'Close the day softly',
   },
 ];
 
