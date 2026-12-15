@@ -255,7 +255,7 @@ export function JoinRoomView({
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold flex items-center gap-1.5">
           <ShieldCheck className="w-3.5 h-3.5" style={{ color: 'var(--sage)' }} />
-          {t(lang, '验证本人身份回到座位', 'Verify identity to reclaim seat')}
+          {t(lang, '验证本人身份回到原座位', 'Verify identity to return')}
         </span>
         <button
           type="button"
@@ -270,11 +270,30 @@ export function JoinRoomView({
         </button>
       </div>
 
-      {/* Method 1: Personal 4-Digit Seat Code */}
-      <form onSubmit={handleReclaimSubmit} className="space-y-2.5">
+      {/* Method 1 (Primary & Most Memorable): Cloud Nook Book (Name + PIN or 8-Char Code) */}
+      <div className="space-y-2">
+        <div className="text-xs font-semibold" style={{ color: 'var(--ink)' }}>
+          {t(lang, '方式 1：用云端角落簿恢复（推荐）', 'Option 1: Cloud Nook Book (Recommended)')}
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowVaultModal(true)}
+          className="w-full min-h-[44px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          style={{
+            backgroundColor: 'var(--sage-fill)',
+            color: 'var(--on-sage)',
+          }}
+        >
+          <Cloud className="w-4 h-4" />
+          {t(lang, '输入专属名 + 密码一键找回', 'Restore with Name + PIN')}
+        </button>
+      </div>
+
+      {/* Method 2: Personal 4-Digit Room Seat Key */}
+      <form onSubmit={handleReclaimSubmit} className="pt-3 space-y-2.5" style={{ borderTop: '1px solid var(--border-warm)' }}>
         <div className="space-y-1.5">
           <label htmlFor={seatCodeId} className="text-xs font-semibold block" style={{ color: 'var(--ink-soft)' }}>
-            {t(lang, '方式 1：输入你的 4 位个人座位码', 'Option 1: Enter your 4-digit personal seat code')}
+            {t(lang, '方式 2：输入本房 4 位个人钥匙', 'Option 2: 4-digit personal room key')}
           </label>
           <input
             id={seatCodeId}
@@ -286,8 +305,10 @@ export function JoinRoomView({
               setSeatCodeInput(e.target.value.replace(/\D/g, '').slice(0, 4));
               if (reclaimError) setReclaimError(null);
             }}
-            placeholder={t(lang, '例如：4829', 'e.g. 4829')}
-            className="w-full min-h-[46px] px-3.5 rounded-xl text-base sm:text-sm font-mono tracking-[0.35em] text-center"
+            placeholder={t(lang, '输入 4 位数字（如 4829）', 'Enter 4 digits (e.g. 4829)')}
+            className={`w-full min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm text-center ${
+              seatCodeInput ? 'font-mono tracking-[0.35em]' : ''
+            }`}
             style={{
               backgroundColor: 'var(--bg-card)',
               color: 'var(--ink)',
@@ -297,8 +318,8 @@ export function JoinRoomView({
           <p className="text-[11px] leading-relaxed" style={{ color: 'var(--ink-faint)' }}>
             {t(
               lang,
-              '可在原浏览器「右上角设置 → 我的专属座位码」查看；已开启防猜测保护，外人无法冒充。',
-              'Find it under Settings → My personal seat code in your original browser. Rate-limited against guessing.'
+              '原浏览器「右上角设置 → 我的个人钥匙」可查看；连错 5 次将自动锁定防猜测。',
+              'Shown under Settings → My room key in your original browser. Rate-limited after 5 fails.'
             )}
           </p>
         </div>
@@ -323,8 +344,10 @@ export function JoinRoomView({
                 setReclaimPasscode(e.target.value.replace(/\D/g, '').slice(0, 4));
                 if (reclaimError) setReclaimError(null);
               }}
-              placeholder={t(lang, '4 位角落口令', '4-digit room passcode')}
-              className="w-full min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm tracking-widest"
+              placeholder={t(lang, '输入 4 位角落口令', '4-digit room passcode')}
+              className={`w-full min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm ${
+                reclaimPasscode ? 'font-mono tracking-widest' : ''
+              }`}
               style={{
                 backgroundColor: 'var(--bg-card)',
                 color: 'var(--ink)',
@@ -343,34 +366,14 @@ export function JoinRoomView({
         <button
           type="submit"
           disabled={reclaiming || seatCodeInput.trim().length !== 4}
-          className="w-full min-h-[44px] rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-45"
+          className="w-full min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-45"
           style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
         >
           {reclaiming
-            ? t(lang, '正在验证座位码…', 'Verifying seat code...')
-            : t(lang, '凭座位码回到我的座位', 'Reclaim seat with code')}
+            ? t(lang, '正在验证钥匙…', 'Verifying key...')
+            : t(lang, '凭 4 位个人钥匙回到座位', 'Reclaim seat with key')}
         </button>
       </form>
-
-      {/* Method 2: Cloud Nook Book (Memorable Name + PIN or 8-Char Code) */}
-      <div className="pt-3 space-y-2" style={{ borderTop: '1px solid var(--border-warm)' }}>
-        <div className="text-[11px] font-semibold" style={{ color: 'var(--ink-soft)' }}>
-          {t(lang, '方式 2：用云端角落簿（专属名 + 密码）一键找回', 'Option 2: Restore via Cloud Nook Book (Name + PIN)')}
-        </div>
-        <button
-          type="button"
-          onClick={() => setShowVaultModal(true)}
-          className="w-full min-h-[42px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          style={{
-            backgroundColor: 'var(--bg-card)',
-            color: 'var(--sage)',
-            border: '1px solid var(--sage)',
-          }}
-        >
-          <Cloud className="w-4 h-4" />
-          {t(lang, '打开云端角落簿恢复座位', 'Restore with Cloud Nook Book')}
-        </button>
-      </div>
     </div>
   );
 
@@ -452,16 +455,16 @@ export function JoinRoomView({
               >
                 <Lock className="w-5 h-5" />
               </div>
-              <h2 className="font-serif-editorial text-2xl font-semibold">
+              <h2 className="font-serif-editorial text-2xl font-semibold text-balance">
                 {meta.locked
-                  ? t(lang, '这是一个私密两人角落（已锁定）', 'Private nook (locked)')
-                  : t(lang, '这是一个私密两人角落（已满员）', 'Private nook (already full)')}
+                  ? t(lang, '这扇两人窗台已锁定', 'This nook is locked')
+                  : t(lang, '这扇两人窗台已坐满', 'This nook is full')}
               </h2>
               <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
                 {t(
                   lang,
-                  '为保护隐私，满员角落不对外部公开成员信息。如果你原本就在这个角落里（换了设备或清了缓存），请通过你的个人座位码或云端角落簿验证回到原座位。',
-                  'For privacy, full nooks hide member info from outsiders. If you belong to this nook, verify with your 4-digit seat code or Cloud Nook Book below.'
+                  '仅限里面的两位成员进入。如果你本来就在里面（换了手机或清了缓存），点下方验证即可回到原座位。',
+                  'Private to its two members. If you already belong here, verify below to return to your seat.'
                 )}
               </p>
 

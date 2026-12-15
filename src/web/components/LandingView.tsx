@@ -323,13 +323,28 @@ export function LandingView({
           {/* Right Column: Compact 3-Second Create Form (CTA Above the Fold!) */}
           <section className="lg:col-span-5 space-y-3.5">
             <form onSubmit={handleCreate} className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3.5">
-              <div>
-                <h2 className="font-serif-editorial text-lg font-semibold">
-                  {t(lang, '点亮一扇窗台', 'Light up a window')}
-                </h2>
-                <p className="text-xs mt-0.5" style={{ color: 'var(--ink-soft)' }}>
-                  {t(lang, '无需注册手机号，起个昵称就能生成专属链接', 'No signup — pick a name and share your private link')}
-                </p>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <h2 className="font-serif-editorial text-lg font-semibold">
+                    {t(lang, '点亮一扇窗台', 'Light up a window')}
+                  </h2>
+                  <p className="text-xs mt-0.5" style={{ color: 'var(--ink-soft)' }}>
+                    {t(lang, '免注册，起个昵称就能生成专属链接', 'No signup — pick a name for your private link')}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowVault(true)}
+                  className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer transition-transform active:scale-95"
+                  style={{
+                    backgroundColor: vaultCode ? 'var(--sage-soft)' : 'var(--bg-muted)',
+                    color: vaultCode ? 'var(--sage)' : 'var(--ink-soft)',
+                    border: '1px solid var(--border-warm)',
+                  }}
+                >
+                  <Cloud className="w-3 h-3" />
+                  <span>{vaultCode ? t(lang, '云端已连', 'Synced') : t(lang, '找回角落', 'Restore')}</span>
+                </button>
               </div>
 
               {/* Nickname + Inline Tappable Avatar Badge */}
