@@ -26,6 +26,7 @@ import type {
   SoundscapeState,
   SoundTrackId,
   TimeCapsule,
+  VaultRoomEntry,
   WallNote,
   WhisperNote,
   WindowSceneId,
@@ -734,6 +735,103 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         this.sql.exec('DELETE FROM hallway_windows WHERE room_id = ?', roomId);
       }
       return Response.json({ ok: true });
+    }
+
+    // Cloud Nook Book (Zero-signup personal room list + seat credential vault)
+    if (url.pathname === '/internal/vault/sync' && request.method === 'POST') {
+      let body: {
+        rooms?: VaultRoomEntry[];
+        removedRoomIds?: string[];
+        createIfMissing?: boolean;
+      };
+      try {
+        body = (await request.json()) as {
+          rooms?: VaultRoomEntry[];
+          removedRoomIds?: string[];
+          createIfMissing?: boolean;
+        };
+      } catch {
+        return Response.json({ ok: false, error: 'Invalid JSON' }, { status: 400 });
+      }
+
+      const existing = this.getKV<{ rooms: VaultRoomEntry[]; updatedAt: number }>('vault');
+      if (!existing && !body.createIfMissing) {
+        return Response.json(
+          { ok: false, errorCode: 'VAULT_NOT_FOUND', error: 'Recovery code not found' },
+          { status: 404 }
+        );
+      }
+
+      const now = Date.now();
+      const map = new Map<string, VaultRoomEntry>();
+      if (existing && Array.isArray(existing.rooms)) {
+        for (const r of existing.rooms) {
+          if (r && typeof r.roomId === 'string' && /^[a-z0-9]{6,12}$/i.test(r.roomId)) {
+            map.set(r.roomId.toLowerCase(), { ...r, roomId: r.roomId.toLowerCase() });
+          }
+        }
+      }
+
+      if (Array.isArray(body.rooms)) {
+        for (const raw of body.rooms.slice(0, 30)) {
+          if (!raw || typeof raw.roomId !== 'string' || !/^[a-z0-9]{6,12}$/i.test(raw.roomId)) {
+            continue;
+          }
+          const cleanId = raw.roomId.toLowerCase();
+          const prev = map.get(cleanId);
+          const incomingVisited =
+            typeof raw.lastVisitedAt === 'number' && Number.isFinite(raw.lastVisitedAt)
+              ? raw.lastVisitedAt
+              : now;
+          const cleanAvatar =
+            raw.avatar && VALID_AVATARS.has(raw.avatar) ? raw.avatar : prev?.avatar;
+          const incomingIsNewer = !prev || incomingVisited >= prev.lastVisitedAt;
+
+          map.set(cleanId, {
+            roomId: cleanId,
+            partnerName:
+              (incomingIsNewer ? clampText(raw.partnerName, 24) : prev.partnerName) ||
+              prev?.partnerName ||
+              clampText(raw.partnerName, 24) ||
+              undefined,
+            customLabel:
+              raw.customLabel !== undefined && incomingIsNewer
+                ? clampText(raw.customLabel, 20) || undefined
+                : prev?.customLabel || clampText(raw.customLabel, 20) || undefined,
+            vibe: clampText(raw.vibe, 16) || prev?.vibe || undefined,
+            lastVisitedAt: Math.max(prev?.lastVisitedAt ?? 0, incomingVisited),
+            memberId:
+              (incomingIsNewer ? clampText(raw.memberId, 48) : prev.memberId) ||
+              prev?.memberId ||
+              clampText(raw.memberId, 48) ||
+              undefined,
+            nickname:
+              (incomingIsNewer ? clampText(raw.nickname, 24) : prev.nickname) ||
+              prev?.nickname ||
+              clampText(raw.nickname, 24) ||
+              undefined,
+            avatar: cleanAvatar,
+          });
+        }
+      }
+
+      if (Array.isArray(body.removedRoomIds)) {
+        for (const rid of body.removedRoomIds) {
+          if (typeof rid === 'string') {
+            map.delete(rid.trim().toLowerCase());
+          }
+        }
+      }
+
+      const merged = Array.from(map.values())
+        .sort((a, b) => b.lastVisitedAt - a.lastVisitedAt)
+        .slice(0, 30);
+
+      this.setKV('vault', { rooms: merged, updatedAt: now });
+      // Keep personal nook book alive for 180 days from last sync
+      await this.ctx.storage.setAlarm(now + NINETY_DAYS_MS * 2);
+
+      return Response.json({ ok: true, rooms: merged, updatedAt: now });
     }
 
     // Internal init endpoint called by Worker when creating a room

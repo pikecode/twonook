@@ -10,6 +10,7 @@ import {
 import {
   ArrowRight,
   Check,
+  Cloud,
   RefreshCw,
   Share2,
   UserPlus,
@@ -132,6 +133,8 @@ interface NookListContentProps {
   loading?: boolean;
   currentRoomId?: string;
   compactHeader?: boolean;
+  vaultCode?: string | null;
+  onOpenVault?: () => void;
   onSelectRoom: (roomId: string) => void;
   onRemoveRoom: (roomId: string) => void;
   onRefresh?: () => void;
@@ -144,6 +147,8 @@ export function NookListContent({
   loading = false,
   currentRoomId,
   compactHeader = false,
+  vaultCode = null,
+  onOpenVault,
   onSelectRoom,
   onRemoveRoom,
   onRefresh,
@@ -240,19 +245,35 @@ export function NookListContent({
           )}
         </div>
 
-        {onRefresh && (
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={loading}
-            aria-label={t(lang, '刷新全部角落状态', 'Refresh nook statuses')}
-            className="inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-full text-[11px] font-medium cursor-pointer disabled:opacity-50"
-            style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
-          >
-            <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
-            <span>{t(lang, '刷新', 'Refresh')}</span>
-          </button>
-        )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onOpenVault && (
+            <button
+              type="button"
+              onClick={onOpenVault}
+              className="inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-full text-[11px] font-semibold cursor-pointer transition-colors"
+              style={{
+                backgroundColor: vaultCode ? 'var(--sage-soft)' : 'var(--terracotta-soft)',
+                color: vaultCode ? 'var(--sage)' : 'var(--terracotta)',
+              }}
+            >
+              <Cloud className="w-3 h-3" />
+              <span>{vaultCode ? t(lang, '云端已连', 'Synced') : t(lang, '云端备份', 'Backup')}</span>
+            </button>
+          )}
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={loading}
+              aria-label={t(lang, '刷新全部角落状态', 'Refresh nook statuses')}
+              className="inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-full text-[11px] font-medium cursor-pointer disabled:opacity-50"
+              style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
+            >
+              <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
+              <span>{t(lang, '刷新', 'Refresh')}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Quick Filter Chips when managing multiple conversations */}

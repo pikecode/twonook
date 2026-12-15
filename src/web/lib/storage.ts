@@ -1,4 +1,4 @@
-import type { AvatarId, Lang } from '@shared/protocol';
+import type { AvatarId, Lang, VaultRoomEntry, VaultSyncResponse } from '@shared/protocol';
 
 export interface LocalProfile {
   memberId: string;
@@ -18,6 +18,7 @@ const PROFILE_KEY = 'twonook:profile:v1';
 const ROOM_PROFILE_PREFIX = 'twonook:room-profile:v1:';
 const ROOM_SEEN_PREFIX = 'twonook:room-seen:v1:';
 const RECENT_ROOMS_KEY = 'twonook:recent-rooms:v1';
+const VAULT_CODE_KEY = 'twonook:vault-code:v1';
 const LANG_KEY = 'twonook:lang:v1';
 const THEME_KEY = 'twonook:theme:v1';
 
@@ -88,6 +89,7 @@ export function saveRoomProfile(
         avatar: profile.avatar,
       });
     }
+    scheduleBackgroundVaultSync();
   } catch {
     // ignore
   }
@@ -121,6 +123,7 @@ export function recordRecentRoom(
       lastVisitedAt: Date.now(),
     });
     localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify(list.slice(0, 30)));
+    scheduleBackgroundVaultSync();
   } catch {
     // ignore
   }
@@ -133,6 +136,7 @@ export function updateRecentRoomLabel(roomId: string, customLabel: string): void
   );
   try {
     localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify(list));
+    scheduleBackgroundVaultSync();
   } catch {
     // ignore
   }
@@ -143,6 +147,7 @@ export function removeRecentRoom(roomId: string): void {
   const list = loadRecentRooms().filter((r) => r.roomId !== cleanId);
   try {
     localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify(list));
+    scheduleBackgroundVaultSync([cleanId]);
   } catch {
     // ignore
   }
@@ -254,4 +259,161 @@ export function triggerHaptic(pattern: number | number[] = 18): void {
   } catch {
     // ignore
   }
+}
+
+// --- Cloud Nook Book (Zero-signup personal room list + seat credential vault) ---
+
+export function loadVaultCode(): string | null {
+  try {
+    const raw = localStorage.getItem(VAULT_CODE_KEY)?.trim().toUpperCase();
+    return raw && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveVaultCode(code: string): void {
+  try {
+    localStorage.setItem(VAULT_CODE_KEY, code.trim().toUpperCase());
+  } catch {
+    // ignore
+  }
+}
+
+export function clearVaultCode(): void {
+  try {
+    localStorage.removeItem(VAULT_CODE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function collectLocalVaultEntries(): VaultRoomEntry[] {
+  const rooms = loadRecentRooms();
+  return rooms.map((r) => {
+    const prof = loadRoomProfile(r.roomId);
+    return {
+      roomId: r.roomId,
+      partnerName: r.partnerName,
+      customLabel: r.customLabel,
+      vibe: r.vibe,
+      lastVisitedAt: r.lastVisitedAt,
+      memberId: prof?.memberId,
+      nickname: prof?.nickname,
+      avatar: prof?.avatar,
+    };
+  });
+}
+
+export function applyVaultEntriesLocally(entries: VaultRoomEntry[]): RecentRoom[] {
+  const nextRecent: RecentRoom[] = entries.slice(0, 30).map((e) => ({
+    roomId: e.roomId.toLowerCase(),
+    partnerName: e.partnerName,
+    customLabel: e.customLabel,
+    vibe: e.vibe,
+    lastVisitedAt: e.lastVisitedAt || Date.now(),
+  }));
+
+  try {
+    localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify(nextRecent));
+    for (const e of entries) {
+      if (e.memberId && e.nickname) {
+        const cleanId = e.roomId.toLowerCase();
+        const existingProf = loadRoomProfile(cleanId);
+        // Restore room seat credential if missing locally (or keep existing if already set)
+        if (!existingProf) {
+          localStorage.setItem(
+            `${ROOM_PROFILE_PREFIX}${cleanId}`,
+            JSON.stringify({
+              memberId: e.memberId,
+              nickname: e.nickname,
+              avatar: e.avatar ?? 'cat',
+            } satisfies LocalProfile)
+          );
+        }
+      }
+    }
+    // Restore default global nickname/avatar if this browser is completely fresh
+    if (!loadGlobalProfile()) {
+      const withNick = entries.find((e) => e.nickname);
+      if (withNick?.nickname) {
+        saveGlobalProfile({
+          memberId: createMemberId(),
+          nickname: withNick.nickname,
+          avatar: withNick.avatar ?? 'cat',
+        });
+      }
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('twonook:vault-updated'));
+    }
+  } catch {
+    // ignore
+  }
+  return nextRecent;
+}
+
+export async function createCloudVault(): Promise<VaultSyncResponse> {
+  const res = await fetch('/api/vault/create', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ rooms: collectLocalVaultEntries() }),
+  });
+  const data = (await res.json().catch(() => ({ ok: false, error: 'Network error' }))) as VaultSyncResponse;
+  if (res.ok && data.ok && data.code) {
+    saveVaultCode(data.code);
+    if (Array.isArray(data.rooms)) {
+      applyVaultEntriesLocally(data.rooms);
+    }
+  }
+  return data;
+}
+
+export async function syncCloudVault(
+  explicitCode?: string,
+  options?: { removedRoomIds?: string[]; createIfMissing?: boolean }
+): Promise<VaultSyncResponse> {
+  const code = (explicitCode ?? loadVaultCode() ?? '').trim();
+  if (!code) {
+    return { ok: false, errorCode: 'INVALID_CODE', error: 'Missing recovery code' };
+  }
+  const res = await fetch('/api/vault/sync', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      code,
+      rooms: collectLocalVaultEntries(),
+      removedRoomIds: options?.removedRoomIds,
+      createIfMissing: options?.createIfMissing,
+    }),
+  });
+  const data = (await res.json().catch(() => ({ ok: false, error: 'Network error' }))) as VaultSyncResponse;
+  if (res.ok && data.ok && data.code) {
+    saveVaultCode(data.code);
+    if (Array.isArray(data.rooms)) {
+      applyVaultEntriesLocally(data.rooms);
+    }
+  }
+  return data;
+}
+
+let vaultSyncTimer: number | null = null;
+let pendingRemovedIds = new Set<string>();
+
+export function scheduleBackgroundVaultSync(removedRoomIds?: string[]): void {
+  if (typeof window === 'undefined') return;
+  const code = loadVaultCode();
+  if (!code) return;
+  if (removedRoomIds) {
+    for (const id of removedRoomIds) pendingRemovedIds.add(id);
+  }
+  if (vaultSyncTimer !== null) {
+    window.clearTimeout(vaultSyncTimer);
+  }
+  vaultSyncTimer = window.setTimeout(() => {
+    vaultSyncTimer = null;
+    const removed = Array.from(pendingRemovedIds);
+    pendingRemovedIds = new Set();
+    void syncCloudVault(code, { removedRoomIds: removed, createIfMissing: true }).catch(() => {});
+  }, 1200);
 }
