@@ -1,0 +1,655 @@
+import { REACTIONS } from '@shared/i18n';
+import type { AvatarId, DoodleStroke, Lang, PromptPackId, ReactionId } from '@shared/protocol';
+import { PROMPT_PACKS } from '@shared/prompts';
+
+/**
+ * Pure client-side Canvas 2D exporters (1080 × 1440, 3:4 Polaroid PNG).
+ * - Exact 4:3 aspect preservation for doodle postcards (852 × 639, zero vertical stretching)
+ * - Word-aware English + character-aware CJK line wrapping with clean ellipsis truncation
+ * - Dynamic line budgeting so long answers never overflow card borders
+ * - Uses bundled Fraunces Variable & Plus Jakarta Sans Variable fonts + vector hand-drawn avatars
+ */
+
+const WIDTH = 1080;
+const HEIGHT = 1440;
+
+const SERIF_FONT = '"Fraunces Variable", Georgia, "Songti SC", "Noto Serif SC", serif';
+const SANS_FONT = '"Plus Jakarta Sans Variable", "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif';
+
+export interface ExportedPolaroid {
+  dataUrl: string;
+  filename: string;
+  title: string;
+}
+
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+): void {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+/** Word-aware for Latin/space text, character-aware for CJK, with ellipsis when truncated */
+function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines = 8): string[] {
+  const lines: string[] = [];
+  const paragraphs = text.split('\n');
+  let truncated = false;
+
+  const pushLine = (line: string): boolean => {
+    lines.push(line.trimEnd());
+    return lines.length >= maxLines;
+  };
+
+  outer: for (let pIdx = 0; pIdx < paragraphs.length; pIdx++) {
+    const para = paragraphs[pIdx];
+    if (!para) {
+      if (pushLine('')) {
+        if (pIdx < paragraphs.length - 1) truncated = true;
+        break;
+      }
+      continue;
+    }
+
+    // Tokenize into Latin words (with trailing space) or individual CJK/punctuation characters
+    const tokens = para.match(/[A-Za-z0-9']+[\s]*|\s+|./gu) ?? [];
+    let current = '';
+
+    for (let tIdx = 0; tIdx < tokens.length; tIdx++) {
+      const token = tokens[tIdx];
+      const test = current + token;
+      if (ctx.measureText(test).width <= maxWidth) {
+        current = test;
+        continue;
+      }
+
+      if (current.trim().length > 0) {
+        if (pushLine(current)) {
+          truncated = true;
+          break outer;
+        }
+        current = token.trimStart();
+      } else {
+        // Single long word wider than maxWidth: break cleanly by char
+        let chunk = '';
+        for (const ch of Array.from(token)) {
+          if (ctx.measureText(chunk + ch).width > maxWidth && chunk.length > 0) {
+            if (pushLine(chunk)) {
+              truncated = true;
+              break outer;
+            }
+            chunk = ch;
+          } else {
+            chunk += ch;
+          }
+        }
+        current = chunk;
+      }
+    }
+
+    if (current.trim().length > 0) {
+      if (pushLine(current)) {
+        if (pIdx < paragraphs.length - 1) truncated = true;
+        break;
+      }
+    }
+  }
+
+  if (truncated && lines.length > 0) {
+    let last = lines[lines.length - 1];
+    while (last.length > 1 && ctx.measureText(`${last}…`).width > maxWidth) {
+      last = last.slice(0, -1).trimEnd();
+    }
+    lines[lines.length - 1] = `${last}…`;
+  }
+
+  return lines;
+}
+
+function drawPaperBackdrop(ctx: CanvasRenderingContext2D): void {
+  const grad = ctx.createLinearGradient(0, 0, WIDTH, HEIGHT);
+  grad.addColorStop(0, '#F6F1E8');
+  grad.addColorStop(1, '#ECE3D4');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+  const glow1 = ctx.createRadialGradient(180, 180, 20, 180, 180, 440);
+  glow1.addColorStop(0, 'rgba(157, 85, 54, 0.09)');
+  glow1.addColorStop(1, 'rgba(157, 85, 54, 0)');
+  ctx.fillStyle = glow1;
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+  const glow2 = ctx.createRadialGradient(900, 1220, 20, 900, 1220, 480);
+  glow2.addColorStop(0, 'rgba(61, 91, 77, 0.10)');
+  glow2.addColorStop(1, 'rgba(61, 91, 77, 0)');
+  ctx.fillStyle = glow2;
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(31, 34, 32, 0.11)';
+  ctx.shadowBlur = 46;
+  ctx.shadowOffsetY = 18;
+  drawRoundedRect(ctx, 64, 64, WIDTH - 128, HEIGHT - 128, 36);
+  ctx.fillStyle = '#FDFBF7';
+  ctx.fill();
+  ctx.restore();
+
+  drawRoundedRect(ctx, 64, 64, WIDTH - 128, HEIGHT - 128, 36);
+  ctx.strokeStyle = 'rgba(61, 91, 77, 0.16)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Editorial corner registration marks
+  ctx.strokeStyle = 'rgba(157, 85, 54, 0.24)';
+  ctx.lineWidth = 2;
+  const inset = 94;
+  const len = 24;
+  const corners: [number, number, number, number][] = [
+    [inset, inset, 1, 1],
+    [WIDTH - inset, inset, -1, 1],
+    [inset, HEIGHT - inset, 1, -1],
+    [WIDTH - inset, HEIGHT - inset, -1, -1],
+  ];
+  for (const [x, y, dx, dy] of corners) {
+    ctx.beginPath();
+    ctx.moveTo(x + dx * len, y);
+    ctx.lineTo(x, y);
+    ctx.lineTo(x, y + dy * len);
+    ctx.stroke();
+  }
+}
+
+function drawMiniWindowsillArt(ctx: CanvasRenderingContext2D, cx: number, y: number): void {
+  ctx.save();
+  ctx.translate(cx, y);
+
+  ctx.beginPath();
+  ctx.arc(0, 0, 34, Math.PI, 0, false);
+  ctx.lineTo(34, 28);
+  ctx.lineTo(-34, 28);
+  ctx.closePath();
+  ctx.fillStyle = '#E5ECE7';
+  ctx.fill();
+  ctx.strokeStyle = '#3D5B4D';
+  ctx.lineWidth = 3.5;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(0, -34);
+  ctx.lineTo(0, 28);
+  ctx.moveTo(-34, 0);
+  ctx.lineTo(34, 0);
+  ctx.strokeStyle = 'rgba(61, 91, 77, 0.45)';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(15, -14, 7, 0, Math.PI * 2);
+  ctx.fillStyle = '#E5B57D';
+  ctx.fill();
+
+  drawRoundedRect(ctx, -46, 26, 92, 10, 5);
+  ctx.fillStyle = '#9D5536';
+  ctx.fill();
+
+  ctx.restore();
+}
+
+/** Crisp vector mini-avatar matching the 6 hand-drawn TwoNook avatars */
+function drawAvatarBadge(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  avatar: AvatarId,
+  accent: string
+): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  const r = 24;
+
+  // Soft tinted medallion
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle =
+    avatar === 'cat'
+      ? '#F2E4D4'
+      : avatar === 'rabbit'
+      ? '#ECEAE2'
+      : avatar === 'bear'
+      ? '#E9DFD3'
+      : avatar === 'cloud'
+      ? '#DFE7E2'
+      : avatar === 'star'
+      ? '#EFE6D3'
+      : '#E3EAE4';
+  ctx.fill();
+  ctx.strokeStyle = `${accent}55`;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  if (avatar === 'cat') {
+    ctx.fillStyle = '#E3B387';
+    ctx.strokeStyle = '#5D4636';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-11, -5);
+    ctx.lineTo(-9, -13);
+    ctx.lineTo(-3, -8);
+    ctx.lineTo(3, -8);
+    ctx.lineTo(9, -13);
+    ctx.lineTo(11, -5);
+    ctx.arc(0, 2, 11, -0.4, Math.PI + 0.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#433226';
+    ctx.beginPath();
+    ctx.arc(-4.5, 1, 1.8, 0, Math.PI * 2);
+    ctx.arc(4.5, 1, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (avatar === 'rabbit') {
+    ctx.fillStyle = '#FCF9F4';
+    ctx.strokeStyle = '#5B5850';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(-5, -10, 3.2, 7, 0, 0, Math.PI * 2);
+    ctx.ellipse(5, -10, 3.2, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 4, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#3B3A36';
+    ctx.beginPath();
+    ctx.arc(-3.8, 3, 1.6, 0, Math.PI * 2);
+    ctx.arc(3.8, 3, 1.6, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (avatar === 'bear') {
+    ctx.fillStyle = '#C49A75';
+    ctx.strokeStyle = '#4F3B2B';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(-9, -7, 4.5, 0, Math.PI * 2);
+    ctx.arc(9, -7, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 2, 10.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#3B2B1E';
+    ctx.beginPath();
+    ctx.arc(-4, 0, 1.6, 0, Math.PI * 2);
+    ctx.arc(4, 0, 1.6, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (avatar === 'cloud') {
+    ctx.fillStyle = '#FCF9F4';
+    ctx.strokeStyle = '#3D5B4D';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(-5, 3, 7, 0, Math.PI * 2);
+    ctx.arc(5, 3, 7, 0, Math.PI * 2);
+    ctx.arc(0, -3, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (avatar === 'star') {
+    ctx.fillStyle = '#E7BE7A';
+    ctx.strokeStyle = '#7B5E31';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const rad = i % 2 === 0 ? 12 : 5.5;
+      const angle = (i * Math.PI) / 5 - Math.PI / 2;
+      const x = Math.cos(angle) * rad;
+      const y = Math.sin(angle) * rad;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    // teacup
+    ctx.fillStyle = '#FCF9F4';
+    ctx.strokeStyle = '#3D5B4D';
+    ctx.lineWidth = 2;
+    drawRoundedRect(ctx, -10, -4, 18, 14, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(8, 3, 4, -Math.PI / 2, Math.PI / 2);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+function drawFooter(ctx: CanvasRenderingContext2D, dateStr: string, lang: Lang): void {
+  const y = HEIGHT - 126;
+  ctx.strokeStyle = 'rgba(31, 34, 32, 0.09)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(124, y - 42);
+  ctx.lineTo(WIDTH - 124, y - 42);
+  ctx.stroke();
+
+  ctx.fillStyle = '#3D5B4D';
+  ctx.font = `600 28px ${SERIF_FONT}`;
+  ctx.textAlign = 'left';
+  ctx.fillText('TwoNook', 124, y + 6);
+
+  ctx.fillStyle = '#6A655C';
+  ctx.font = `400 22px ${SANS_FONT}`;
+  ctx.fillText(
+    lang === 'zh' ? '两个人的安静角落 · twonook.com' : 'A quiet nook for two · twonook.com',
+    264,
+    y + 6
+  );
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#6A655C';
+  ctx.font = `500 22px ${SANS_FONT}`;
+  ctx.fillText(dateStr, WIDTH - 124, y + 6);
+  ctx.textAlign = 'left';
+}
+
+export interface PromptPolaroidInput {
+  lang: Lang;
+  packId: PromptPackId;
+  question: string;
+  entries: {
+    nickname: string;
+    avatar: AvatarId;
+    answer: string;
+    reaction?: ReactionId;
+  }[];
+  revealedAt: number;
+}
+
+export function generatePromptPolaroid(input: PromptPolaroidInput): ExportedPolaroid | null {
+  const canvas = document.createElement('canvas');
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  drawPaperBackdrop(ctx);
+  drawMiniWindowsillArt(ctx, WIDTH / 2, 162);
+
+  const pack = PROMPT_PACKS.find((p) => p.id === input.packId);
+  const packLabel =
+    input.packId === 'custom'
+      ? input.lang === 'zh'
+        ? '自定义提问'
+        : 'Custom'
+      : pack
+      ? input.lang === 'zh'
+        ? pack.label.zh
+        : pack.label.en
+      : 'TwoNook';
+  const badgeColor = input.packId === 'besties' ? '#3D5B4D' : '#9D5536';
+
+  ctx.font = `600 24px ${SANS_FONT}`;
+  const pillText =
+    input.lang === 'zh'
+      ? `盲盒默契翻牌 · ${packLabel}`
+      : `BLIND PROMPT · ${packLabel.toUpperCase()}`;
+  const pillW = ctx.measureText(pillText).width + 56;
+  drawRoundedRect(ctx, (WIDTH - pillW) / 2, 226, pillW, 48, 24);
+  ctx.fillStyle = `${badgeColor}1C`;
+  ctx.fill();
+  ctx.fillStyle = badgeColor;
+  ctx.textAlign = 'center';
+  ctx.fillText(pillText, WIDTH / 2, 259);
+
+  // Question (word-aware wrap, up to 3 lines cleanly)
+  ctx.fillStyle = '#1F2220';
+  ctx.font = `600 40px ${SERIF_FONT}`;
+  const qLines = wrapLines(ctx, input.question, WIDTH - 250, 3);
+  let cursorY = 340;
+  for (const line of qLines) {
+    ctx.fillText(line, WIDTH / 2, cursorY);
+    cursorY += 56;
+  }
+
+  ctx.textAlign = 'left';
+  cursorY += 24;
+
+  // Two Answer Cards — dynamically budgeted maxLines so text NEVER overflows card bottom!
+  const cardX = 124;
+  const cardW = WIDTH - 248;
+  const cardGap = 28;
+  const footerTop = HEIGHT - 196;
+  const availableH = Math.max(480, footerTop - cursorY);
+  const cardH = Math.min(344, Math.floor((availableH - cardGap) / 2));
+  const lineH = 44;
+  const textStartOffset = 122;
+  const maxAnsLines = Math.max(2, Math.floor((cardH - textStartOffset - 26) / lineH));
+
+  input.entries.slice(0, 2).forEach((entry, idx) => {
+    const cy = cursorY + idx * (cardH + cardGap);
+    const accent = idx === 0 ? '#3D5B4D' : '#9D5536';
+
+    drawRoundedRect(ctx, cardX, cy, cardW, cardH, 28);
+    ctx.fillStyle = idx === 0 ? '#F2F6F3' : '#FAF1EB';
+    ctx.fill();
+    ctx.strokeStyle = `${accent}33`;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    drawAvatarBadge(ctx, cardX + 54, cy + 54, entry.avatar, accent);
+
+    ctx.fillStyle = accent;
+    ctx.font = `600 28px ${SANS_FONT}`;
+    ctx.fillText(entry.nickname, cardX + 94, cy + 63);
+
+    if (entry.reaction) {
+      const rMeta = REACTIONS.find((r) => r.id === entry.reaction);
+      if (rMeta) {
+        const badge = `${rMeta.emoji} ${input.lang === 'zh' ? rMeta.zh : rMeta.en}`;
+        ctx.font = `500 22px ${SANS_FONT}`;
+        const bw = ctx.measureText(badge).width + 32;
+        drawRoundedRect(ctx, cardX + cardW - bw - 28, cy + 32, bw, 42, 21);
+        ctx.fillStyle = '#FDFBF7';
+        ctx.fill();
+        ctx.fillStyle = '#4A4944';
+        ctx.fillText(badge, cardX + cardW - bw - 12, cy + 61);
+      }
+    }
+
+    ctx.fillStyle = '#1F2220';
+    ctx.font = `400 30px ${SANS_FONT}`;
+    const ansLines = wrapLines(ctx, entry.answer || '—', cardW - 88, maxAnsLines);
+    let ay = cy + textStartOffset;
+    for (const line of ansLines) {
+      ctx.fillText(line, cardX + 44, ay);
+      ay += lineH;
+    }
+  });
+
+  const dateStr = new Date(input.revealedAt).toLocaleDateString(
+    input.lang === 'zh' ? 'zh-CN' : 'en-US',
+    { year: 'numeric', month: 'short', day: 'numeric' }
+  );
+  drawFooter(ctx, dateStr, input.lang);
+
+  return {
+    dataUrl: canvas.toDataURL('image/png'),
+    filename: `twonook-prompt-${Date.now()}.png`,
+    title: input.lang === 'zh' ? '双人默契拍立得' : 'TwoNook Blind Prompt Polaroid',
+  };
+}
+
+export interface DoodlePostcardInput {
+  lang: Lang;
+  strokes: DoodleStroke[];
+  caption: string;
+  authors: string[];
+  createdAt: number;
+}
+
+/**
+ * Renders doodle strokes cleanly. When `useTransparentErase` is true (live transparent canvas),
+ * eraser strokes use `destination-out` so the paper dot-grid underneath is never smudged!
+ */
+export function renderStrokesToCanvas(
+  ctx: CanvasRenderingContext2D,
+  strokes: DoodleStroke[],
+  offsetX: number,
+  offsetY: number,
+  boxW: number,
+  boxH: number,
+  bgColor = '#FAF6EF',
+  useTransparentErase = false
+): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(offsetX, offsetY, boxW, boxH);
+  ctx.clip();
+
+  for (const stroke of strokes) {
+    if (stroke.points.length === 0) continue;
+    ctx.beginPath();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (stroke.isEraser && useTransparentErase) {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.strokeStyle = 'rgba(0,0,0,1)';
+    } else {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = stroke.isEraser ? bgColor : stroke.color;
+    }
+    ctx.lineWidth = Math.max(2, (stroke.width / 360) * boxW);
+
+    const first = stroke.points[0];
+    ctx.moveTo(offsetX + first.x * boxW, offsetY + first.y * boxH);
+
+    if (stroke.points.length === 1) {
+      ctx.lineTo(offsetX + first.x * boxW + 0.5, offsetY + first.y * boxH + 0.5);
+    } else {
+      for (let i = 1; i < stroke.points.length; i++) {
+        const prev = stroke.points[i - 1];
+        const curr = stroke.points[i];
+        const midX = offsetX + ((prev.x + curr.x) / 2) * boxW;
+        const midY = offsetY + ((prev.y + curr.y) / 2) * boxH;
+        ctx.quadraticCurveTo(
+          offsetX + prev.x * boxW,
+          offsetY + prev.y * boxH,
+          midX,
+          midY
+        );
+      }
+      const last = stroke.points[stroke.points.length - 1];
+      ctx.lineTo(offsetX + last.x * boxW, offsetY + last.y * boxH);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+export function generateDoodlePostcard(input: DoodlePostcardInput): ExportedPolaroid | null {
+  const canvas = document.createElement('canvas');
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  drawPaperBackdrop(ctx);
+  drawMiniWindowsillArt(ctx, WIDTH / 2, 160);
+
+  ctx.fillStyle = '#3D5B4D';
+  ctx.font = `600 24px ${SANS_FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillText(
+    input.lang === 'zh' ? '窗台双人涂鸦明信片' : 'SHARED WINDOWSILL POSTCARD',
+    WIDTH / 2,
+    244
+  );
+  ctx.textAlign = 'left';
+
+  // Exact 4:3 Polaroid artwork frame (852 × 639) matching the live aspect-[4/3] canvas!
+  const artX = 114;
+  const artY = 280;
+  const artW = WIDTH - 228; // 852
+  const artH = Math.round((artW * 3) / 4); // 639 — zero vertical distortion!
+
+  drawRoundedRect(ctx, artX, artY, artW, artH, 24);
+  ctx.fillStyle = '#FAF6EF';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(31, 34, 32, 0.10)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Subtle dot grid under strokes
+  ctx.fillStyle = 'rgba(61, 91, 77, 0.14)';
+  for (let gx = artX + 36; gx < artX + artW - 20; gx += 36) {
+    for (let gy = artY + 36; gy < artY + artH - 20; gy += 36) {
+      ctx.beginPath();
+      ctx.arc(gx, gy, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Render strokes onto an offscreen transparent canvas so eraser strokes preserve the dot grid!
+  const off = document.createElement('canvas');
+  off.width = artW;
+  off.height = artH;
+  const offCtx = off.getContext('2d');
+  if (offCtx) {
+    renderStrokesToCanvas(offCtx, input.strokes, 0, 0, artW, artH, '#FAF6EF', true);
+    ctx.save();
+    drawRoundedRect(ctx, artX, artY, artW, artH, 24);
+    ctx.clip();
+    ctx.drawImage(off, artX, artY);
+    ctx.restore();
+  }
+
+  // Editorial caption area with generous breathing room below 4:3 frame
+  const captionY = artY + artH + 92;
+  ctx.fillStyle = '#1F2220';
+  ctx.font = `500 36px ${SERIF_FONT}`;
+  ctx.textAlign = 'center';
+  const captionText =
+    input.caption.trim() ||
+    (input.lang === 'zh' ? '一起在窗台画下此刻的小小留念。' : 'A quiet little sketch from our windowsill.');
+  const lines = wrapLines(ctx, captionText, WIDTH - 240, 3);
+  lines.forEach((line, idx) => {
+    ctx.fillText(line, WIDTH / 2, captionY + idx * 54);
+  });
+
+  if (input.authors.length > 0) {
+    ctx.fillStyle = '#6A655C';
+    ctx.font = `500 24px ${SANS_FONT}`;
+    ctx.fillText(`— ${input.authors.join(' & ')}`, WIDTH / 2, captionY + lines.length * 54 + 26);
+  }
+  ctx.textAlign = 'left';
+
+  const dateStr = new Date(input.createdAt).toLocaleDateString(
+    input.lang === 'zh' ? 'zh-CN' : 'en-US',
+    { year: 'numeric', month: 'short', day: 'numeric' }
+  );
+  drawFooter(ctx, dateStr, input.lang);
+
+  return {
+    dataUrl: canvas.toDataURL('image/png'),
+    filename: `twonook-postcard-${Date.now()}.png`,
+    title: input.lang === 'zh' ? '窗台双人涂鸦明信片' : 'TwoNook Doodle Postcard',
+  };
+}

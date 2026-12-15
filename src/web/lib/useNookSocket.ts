@@ -1,0 +1,489 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  AvatarId,
+  ClientMessage,
+  DoodlePoint,
+  DoodleStroke,
+  NudgeEvent,
+  RoomSnapshot,
+  ServerMessage,
+} from '@shared/protocol';
+
+export type ConnectionStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error';
+
+export interface SocketError {
+  code: string;
+  message: string;
+}
+
+export interface UseNookSocketOptions {
+  roomId: string;
+  identity: {
+    memberId: string;
+    nickname: string;
+    avatar: AvatarId;
+    passcode?: string;
+    reclaim?: boolean;
+  } | null;
+  onNudge?: (event: NudgeEvent) => void;
+  onCatPetted?: (info: { byId: string; byName: string; at: number }) => void;
+  onRemoteStrokeStart?: (stroke: DoodleStroke) => void;
+  onRemoteStrokeAppend?: (strokeId: string, points: DoodlePoint[]) => void;
+  onRemoteStrokeEnd?: (strokeId: string) => void;
+}
+
+/**
+ * Dual-channel real-time hook:
+ * 1. Immediately joins over HTTPS (reusing warm HTTP/2 socket so WeChat/mobile loads in <1s).
+ * 2. Upgrades to WebSocket Hibernation (wss://) in parallel for millisecond-level live sync.
+ * 3. Transparently falls back to atomic HTTPS actions + 2.4s snapshot polling whenever wss:// is unavailable.
+ */
+export function useNookSocket({
+  roomId,
+  identity,
+  onNudge,
+  onCatPetted,
+  onRemoteStrokeStart,
+  onRemoteStrokeAppend,
+  onRemoteStrokeEnd,
+}: UseNookSocketOptions) {
+  const [status, setStatus] = useState<ConnectionStatus>('idle');
+  const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
+  const [selfId, setSelfId] = useState<string | null>(null);
+  const [error, setError] = useState<SocketError | null>(null);
+
+  const wsRef = useRef<WebSocket | null>(null);
+  const wsReadyRef = useRef(false);
+  const httpHealthyRef = useRef(false);
+  const reconnectTimerRef = useRef<number | null>(null);
+  const pingTimerRef = useRef<number | null>(null);
+  const pollTimerRef = useRef<number | null>(null);
+  const attemptsRef = useRef(0);
+  const fatalErrorRef = useRef(false);
+  const lastNudgeIdRef = useRef<string | null>(null);
+  const lastCatPetAtRef = useRef<number | null>(null);
+  const strokeTransportRef = useRef<Map<string, 'ws' | 'http'>>(new Map());
+  const pendingHttpStrokesRef = useRef<Map<string, DoodleStroke>>(new Map());
+
+  const callbacksRef = useRef({
+    onNudge,
+    onCatPetted,
+    onRemoteStrokeStart,
+    onRemoteStrokeAppend,
+    onRemoteStrokeEnd,
+  });
+  callbacksRef.current = {
+    onNudge,
+    onCatPetted,
+    onRemoteStrokeStart,
+    onRemoteStrokeAppend,
+    onRemoteStrokeEnd,
+  };
+
+  const identityRef = useRef(identity);
+  identityRef.current = identity;
+
+  const applySnapshot = useCallback((next: RoomSnapshot, viewerId: string, fromPoll = false) => {
+    setSelfId(viewerId);
+    setSnapshot(next);
+    setError(null);
+    setStatus('connected');
+
+    const latestNudge = next.recentNudge;
+    if (latestNudge) {
+      if (lastNudgeIdRef.current === null) {
+        lastNudgeIdRef.current = latestNudge.id;
+      } else if (fromPoll && lastNudgeIdRef.current !== latestNudge.id) {
+        lastNudgeIdRef.current = latestNudge.id;
+        if (Date.now() - latestNudge.createdAt < 12_000) {
+          callbacksRef.current.onNudge?.(latestNudge);
+        }
+      }
+    }
+
+    const latestCat = next.recentCatPet;
+    if (latestCat) {
+      if (lastCatPetAtRef.current === null) {
+        lastCatPetAtRef.current = latestCat.at;
+      } else if (fromPoll && latestCat.at > lastCatPetAtRef.current) {
+        lastCatPetAtRef.current = latestCat.at;
+        if (Date.now() - latestCat.at < 10_000) {
+          callbacksRef.current.onCatPetted?.(latestCat);
+        }
+      }
+    }
+  }, []);
+
+  const postActionOverHttp = useCallback(
+    async (msg: ClientMessage) => {
+      const id = identityRef.current;
+      if (!roomId || !id) return;
+      try {
+        const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/action`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ memberId: id.memberId, message: msg }),
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          ok?: boolean;
+          snapshot?: RoomSnapshot;
+          selfId?: string;
+          nudgeEvent?: NudgeEvent | null;
+          catPetted?: { byId: string; byName: string; at: number } | null;
+        };
+        if (data.ok && data.snapshot && data.selfId) {
+          httpHealthyRef.current = true;
+          if (data.nudgeEvent) {
+            lastNudgeIdRef.current = data.nudgeEvent.id;
+            callbacksRef.current.onNudge?.(data.nudgeEvent);
+          }
+          if (data.catPetted) {
+            lastCatPetAtRef.current = data.catPetted.at;
+            callbacksRef.current.onCatPetted?.(data.catPetted);
+          }
+          applySnapshot(data.snapshot, data.selfId, false);
+        }
+      } catch {
+        // Network error handled by poll/reconnect loop
+      }
+    },
+    [roomId, applySnapshot]
+  );
+
+  const send = useCallback(
+    (msg: ClientMessage) => {
+      if (msg.type === 'ping' || msg.type === 'join') return;
+
+      const ws = wsRef.current;
+      const wsOpen = Boolean(ws && ws.readyState === WebSocket.OPEN && wsReadyRef.current);
+
+      // Keep each stroke sticky to one transport so mid-stroke WS transitions never drop strokes!
+      if (msg.type === 'stroke_start') {
+        if (wsOpen && ws) {
+          strokeTransportRef.current.set(msg.stroke.id, 'ws');
+          ws.send(JSON.stringify(msg));
+        } else {
+          strokeTransportRef.current.set(msg.stroke.id, 'http');
+          pendingHttpStrokesRef.current.set(msg.stroke.id, {
+            ...msg.stroke,
+            points: [...msg.stroke.points],
+          });
+        }
+        return;
+      }
+
+      if (msg.type === 'stroke_append') {
+        const mode = strokeTransportRef.current.get(msg.strokeId) ?? (wsOpen ? 'ws' : 'http');
+        if (mode === 'ws' && wsOpen && ws) {
+          ws.send(JSON.stringify(msg));
+        } else {
+          const existing = pendingHttpStrokesRef.current.get(msg.strokeId);
+          if (existing) {
+            existing.points.push(...msg.points);
+          }
+        }
+        return;
+      }
+
+      if (msg.type === 'stroke_end') {
+        const mode = strokeTransportRef.current.get(msg.strokeId) ?? (wsOpen ? 'ws' : 'http');
+        strokeTransportRef.current.delete(msg.strokeId);
+        if (mode === 'ws' && wsOpen && ws) {
+          ws.send(JSON.stringify(msg));
+        } else {
+          const finished = pendingHttpStrokesRef.current.get(msg.strokeId);
+          pendingHttpStrokesRef.current.delete(msg.strokeId);
+          if (finished) {
+            // Single atomic commit over HTTP/2!
+            void postActionOverHttp({ type: 'stroke_commit', stroke: finished });
+          }
+        }
+        return;
+      }
+
+      if (wsOpen && ws) {
+        ws.send(JSON.stringify(msg));
+        return;
+      }
+
+      void postActionOverHttp(msg);
+    },
+    [postActionOverHttp]
+  );
+
+  useEffect(() => {
+    if (!roomId || !identity) {
+      setStatus('idle');
+      return;
+    }
+
+    let cancelled = false;
+    fatalErrorRef.current = false;
+    wsReadyRef.current = false;
+    httpHealthyRef.current = false;
+    attemptsRef.current = 0;
+    lastNudgeIdRef.current = null;
+    lastCatPetAtRef.current = null;
+    setStatus('connecting');
+    setError(null);
+
+    const handleFatalCode = (code: string, message: string) => {
+      setError({ code, message });
+      if (
+        code === 'PASSCODE_REQUIRED' ||
+        code === 'PASSCODE_INVALID' ||
+        code === 'ROOM_LOCKED' ||
+        code === 'ROOM_FULL' ||
+        code === 'ROOM_NOT_FOUND'
+      ) {
+        fatalErrorRef.current = true;
+        setStatus('error');
+        if (pollTimerRef.current) {
+          window.clearInterval(pollTimerRef.current);
+          pollTimerRef.current = null;
+        }
+        if (wsRef.current) {
+          wsRef.current.close();
+        }
+      }
+    };
+
+    const bootstrapOverHttp = async () => {
+      const id = identityRef.current;
+      if (!id || cancelled || fatalErrorRef.current) return;
+      try {
+        const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/join`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            type: 'join',
+            memberId: id.memberId,
+            nickname: id.nickname,
+            avatar: id.avatar,
+            passcode: id.passcode,
+            reclaim: id.reclaim,
+          } satisfies ClientMessage),
+        });
+        if (cancelled) return;
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          snapshot?: RoomSnapshot;
+          selfId?: string;
+          code?: string;
+          message?: string;
+        };
+        if (res.status === 404 || data.code === 'ROOM_NOT_FOUND') {
+          handleFatalCode('ROOM_NOT_FOUND', data.message || 'Room not found');
+          return;
+        }
+        if (data.ok && data.snapshot && data.selfId) {
+          httpHealthyRef.current = true;
+          applySnapshot(data.snapshot, data.selfId, false);
+        } else if (data.code) {
+          handleFatalCode(data.code, data.message || 'Could not join nook');
+        }
+      } catch {
+        // WebSocket or poll will retry
+      }
+    };
+
+    void bootstrapOverHttp();
+
+    const pollOnce = async () => {
+      const id = identityRef.current;
+      if (cancelled || fatalErrorRef.current || wsReadyRef.current || !id || document.hidden) return;
+      try {
+        const res = await fetch(
+          `/api/rooms/${encodeURIComponent(roomId)}/snapshot?memberId=${encodeURIComponent(id.memberId)}`
+        );
+        if (cancelled || wsReadyRef.current || fatalErrorRef.current) return;
+        if (res.status === 404) {
+          handleFatalCode('ROOM_NOT_FOUND', 'Room not found');
+          return;
+        }
+        if (res.status === 403) {
+          await bootstrapOverHttp();
+          return;
+        }
+        if (!res.ok) throw new Error('Poll failed');
+        const data = (await res.json()) as {
+          ok?: boolean;
+          snapshot?: RoomSnapshot;
+          selfId?: string;
+        };
+        if (data.ok && data.snapshot && data.selfId) {
+          httpHealthyRef.current = true;
+          applySnapshot(data.snapshot, data.selfId, true);
+        }
+      } catch {
+        httpHealthyRef.current = false;
+        if (!wsReadyRef.current && !cancelled && !fatalErrorRef.current) {
+          setStatus('reconnecting');
+        }
+      }
+    };
+
+    pollTimerRef.current = window.setInterval(() => {
+      void pollOnce();
+    }, 2400);
+
+    const onVisibility = () => {
+      if (!document.hidden && !wsReadyRef.current && !fatalErrorRef.current) {
+        void pollOnce();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    const connectWs = () => {
+      if (cancelled || fatalErrorRef.current) return;
+      if (!httpHealthyRef.current) {
+        setStatus(attemptsRef.current === 0 ? 'connecting' : 'reconnecting');
+      }
+
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${protocol}//${window.location.host}/ws/${encodeURIComponent(roomId)}`;
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(wsUrl);
+      } catch {
+        return;
+      }
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        if (cancelled) {
+          ws.close();
+          return;
+        }
+        attemptsRef.current = 0;
+        const id = identityRef.current;
+        if (id) {
+          ws.send(
+            JSON.stringify({
+              type: 'join',
+              memberId: id.memberId,
+              nickname: id.nickname,
+              avatar: id.avatar,
+              passcode: id.passcode,
+              reclaim: id.reclaim,
+            } satisfies ClientMessage)
+          );
+        }
+
+        if (pingTimerRef.current) window.clearInterval(pingTimerRef.current);
+        pingTimerRef.current = window.setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'ping' } satisfies ClientMessage));
+          }
+        }, 25000);
+      };
+
+      ws.onmessage = (ev) => {
+        if (typeof ev.data !== 'string') return;
+        let msg: ServerMessage;
+        try {
+          msg = JSON.parse(ev.data) as ServerMessage;
+        } catch {
+          return;
+        }
+
+        switch (msg.type) {
+          case 'snapshot':
+            wsReadyRef.current = true;
+            applySnapshot(msg.snapshot, msg.selfId, false);
+            break;
+
+          case 'error':
+            handleFatalCode(msg.code, msg.message);
+            break;
+
+          case 'nudge':
+            lastNudgeIdRef.current = msg.event.id;
+            setSnapshot((prev) =>
+              prev ? { ...prev, warmthPoints: msg.warmthPoints, recentNudge: msg.event } : prev
+            );
+            callbacksRef.current.onNudge?.(msg.event);
+            break;
+
+          case 'cat_petted':
+            lastCatPetAtRef.current = msg.at;
+            callbacksRef.current.onCatPetted?.({
+              byId: msg.byId,
+              byName: msg.byName,
+              at: msg.at,
+            });
+            break;
+
+          case 'stroke_start':
+            setSnapshot((prev) =>
+              prev ? { ...prev, doodleStrokes: [...prev.doodleStrokes, msg.stroke] } : prev
+            );
+            callbacksRef.current.onRemoteStrokeStart?.(msg.stroke);
+            break;
+
+          case 'stroke_append':
+            setSnapshot((prev) => {
+              if (!prev) return prev;
+              const nextStrokes = prev.doodleStrokes.map((s) =>
+                s.id === msg.strokeId ? { ...s, points: [...s.points, ...msg.points] } : s
+              );
+              return { ...prev, doodleStrokes: nextStrokes };
+            });
+            callbacksRef.current.onRemoteStrokeAppend?.(msg.strokeId, msg.points);
+            break;
+
+          case 'stroke_end':
+            callbacksRef.current.onRemoteStrokeEnd?.(msg.strokeId);
+            break;
+
+          case 'pong':
+            break;
+        }
+      };
+
+      ws.onclose = () => {
+        wsReadyRef.current = false;
+        if (pingTimerRef.current) {
+          window.clearInterval(pingTimerRef.current);
+          pingTimerRef.current = null;
+        }
+        if (cancelled || fatalErrorRef.current) return;
+        attemptsRef.current += 1;
+        const delay = Math.min(2000 * Math.pow(1.7, attemptsRef.current - 1), 15000);
+        if (!httpHealthyRef.current) {
+          setStatus('reconnecting');
+        }
+        reconnectTimerRef.current = window.setTimeout(connectWs, delay);
+      };
+
+      ws.onerror = () => {
+        // onclose handles fallback & backoff
+      };
+    };
+
+    connectWs();
+
+    return () => {
+      cancelled = true;
+      wsReadyRef.current = false;
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
+      if (pingTimerRef.current) window.clearInterval(pingTimerRef.current);
+      if (pollTimerRef.current) window.clearInterval(pollTimerRef.current);
+      if (wsRef.current) {
+        wsRef.current.onclose = null;
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+    };
+  }, [roomId, identity?.memberId, identity?.passcode, applySnapshot]);
+
+  return {
+    status,
+    snapshot,
+    selfId,
+    error,
+    send,
+  };
+}

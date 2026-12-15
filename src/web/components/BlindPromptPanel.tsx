@@ -1,0 +1,740 @@
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { REACTIONS, t } from '@shared/i18n';
+import { getPromptById, getPromptsByPack, PROMPT_PACKS } from '@shared/prompts';
+import type {
+  AvatarId,
+  Lang,
+  PromptHistoryItem,
+  PromptPackId,
+  PromptRoundState,
+  ReactionId,
+  RelationshipVibe,
+  RoomMember,
+} from '@shared/protocol';
+import { type ExportedPolaroid, generatePromptPolaroid } from '@web/lib/polaroidExport';
+import { Check, Download, Edit3, Lock, PenLine, RefreshCw, Send, Share2, Sparkles } from 'lucide-react';
+import { AvatarIcon } from './AvatarIcon';
+
+interface BlindPromptPanelProps {
+  lang: Lang;
+  roomVibe: RelationshipVibe;
+  promptRound: PromptRoundState | null;
+  promptHistory: PromptHistoryItem[];
+  members: RoomMember[];
+  selfId: string;
+  copiedInvite: boolean;
+  onInvitePartner: () => void;
+  onDrawPrompt: (packId: PromptPackId, promptId: string, customQuestion?: string) => void;
+  onTypingChange: (isTyping: boolean) => void;
+  onSubmitAnswer: (roundId: string, answer: string) => void;
+  onReact: (roundId: string, targetMemberId: string, reaction: ReactionId) => void;
+  onOpenPolaroid: (polaroid: ExportedPolaroid) => void;
+}
+
+function defaultPackForVibe(vibe: RelationshipVibe): Exclude<PromptPackId, 'custom'> {
+  if (vibe === 'besties') return 'besties';
+  if (vibe === 'study') return 'latenight';
+  if (vibe === 'justus') return 'icebreaker';
+  return 'couple';
+}
+
+export function BlindPromptPanel({
+  lang,
+  roomVibe,
+  promptRound,
+  promptHistory,
+  members,
+  selfId,
+  copiedInvite,
+  onInvitePartner,
+  onDrawPrompt,
+  onTypingChange,
+  onSubmitAnswer,
+  onReact,
+  onOpenPolaroid,
+}: BlindPromptPanelProps) {
+  const [selectedPack, setSelectedPack] = useState<Exclude<PromptPackId, 'custom'>>(() =>
+    promptRound?.packId && promptRound.packId !== 'custom'
+      ? promptRound.packId
+      : defaultPackForVibe(roomVibe)
+  );
+  const [draft, setDraft] = useState('');
+  const [editingLocked, setEditingLocked] = useState(false);
+  const [confirmReplace, setConfirmReplace] = useState(false);
+  const [confirmCustomReplace, setConfirmCustomReplace] = useState(false);
+  const [packSwitchHint, setPackSwitchHint] = useState<string | null>(null);
+  const [showCustomInput, setShowCustomInput] = useState(false);
+  const [customDraft, setCustomDraft] = useState('');
+  const [showHistory, setShowHistory] = useState(false);
+  const typingTimeoutRef = useRef<number | null>(null);
+  const customInputId = useId();
+  const answerInputId = useId();
+
+  useEffect(() => {
+    if (promptRound?.packId && promptRound.packId !== 'custom') {
+      setSelectedPack(promptRound.packId);
+    }
+    setDraft(promptRound?.answers[selfId] ?? '');
+    setEditingLocked(false);
+    setConfirmReplace(false);
+    setConfirmCustomReplace(false);
+    setPackSwitchHint(null);
+  }, [promptRound?.roundId]);
+
+  const currentQuestion = useMemo(() => {
+    if (!promptRound) return null;
+    if (promptRound.packId === 'custom' && promptRound.customQuestion) {
+      return {
+        text: promptRound.customQuestion,
+        hint: t(lang, '你们自己出的一道专属盲答题', 'Your own custom blind prompt'),
+      };
+    }
+    const card = getPromptById(promptRound.promptId);
+    if (!card) return null;
+    return {
+      text: lang === 'zh' ? card.zh : card.en,
+      hint: lang === 'zh' ? card.hintZh : card.hintEn,
+    };
+  }, [promptRound, lang]);
+
+  const partner = members.find((m) => m.id !== selfId) ?? null;
+  const selfSubmitted = Boolean(promptRound && promptRound.submittedIds.includes(selfId));
+  const partnerSubmitted = Boolean(
+    promptRound && partner && promptRound.submittedIds.includes(partner.id)
+  );
+  const partnerTyping = Boolean(
+    promptRound && partner && promptRound.typingIds.includes(partner.id) && !partnerSubmitted
+  );
+
+  const hasActiveUnrevealedRound = Boolean(promptRound && !promptRound.revealed);
+  const hasAnyProgressOnRound = Boolean(
+    hasActiveUnrevealedRound &&
+      (promptRound!.submittedIds.length > 0 || draft.trim().length > 0)
+  );
+
+  const dealCardFromPack = (packId: Exclude<PromptPackId, 'custom'>) => {
+    const packCards = getPromptsByPack(packId);
+    const seen = new Set(promptHistory.map((h) => h.promptId));
+    if (promptRound?.promptId) seen.add(promptRound.promptId);
+
+    const unseen = packCards.filter((c) => !seen.has(c.id));
+    const pool = unseen.length > 0 ? unseen : packCards.filter((c) => c.id !== promptRound?.promptId);
+    const chosen = pool[Math.floor(Math.random() * pool.length)] ?? packCards[0];
+    setSelectedPack(packId);
+    setShowCustomInput(false);
+    setConfirmReplace(false);
+    setConfirmCustomReplace(false);
+    setPackSwitchHint(null);
+    setEditingLocked(false);
+    setDraft('');
+    onDrawPrompt(packId, chosen.id);
+  };
+
+  /** Safe pack selection: deals immediately if no progress yet; otherwise gives clear hint */
+  const handleSelectPack = (packId: Exclude<PromptPackId, 'custom'>) => {
+    setSelectedPack(packId);
+    setShowCustomInput(false);
+    setConfirmCustomReplace(false);
+    if (!hasAnyProgressOnRound) {
+      dealCardFromPack(packId);
+    } else {
+      const pack = PROMPT_PACKS.find((p) => p.id === packId);
+      const label = pack ? t(lang, pack.label.zh, pack.label.en) : '';
+      setPackSwitchHint(
+        lang === 'zh'
+          ? `已切到「${label}」题库，当前题尚有人作答；点下方「换一题」即可抽取新题`
+          : `Switched to “${label}” — tap “Next card” below to deal from it`
+      );
+    }
+  };
+
+  const handleRequestNextCard = () => {
+    if (hasAnyProgressOnRound && !confirmReplace) {
+      setConfirmReplace(true);
+      window.setTimeout(() => setConfirmReplace(false), 3500);
+      return;
+    }
+    dealCardFromPack(selectedPack);
+  };
+
+  const handleLaunchCustom = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = customDraft.trim();
+    if (!q) return;
+    if (
+      promptRound &&
+      !promptRound.revealed &&
+      promptRound.submittedIds.length > 0 &&
+      !confirmCustomReplace
+    ) {
+      setConfirmCustomReplace(true);
+      window.setTimeout(() => setConfirmCustomReplace(false), 3500);
+      return;
+    }
+    setDraft('');
+    setCustomDraft('');
+    setShowCustomInput(false);
+    setConfirmReplace(false);
+    setConfirmCustomReplace(false);
+    setPackSwitchHint(null);
+    setEditingLocked(false);
+    onDrawPrompt('custom', 'custom', q);
+  };
+
+  const handleDraftChange = (val: string) => {
+    setDraft(val);
+    if (!promptRound || promptRound.revealed) return;
+    onTypingChange(val.trim().length > 0);
+    if (typingTimeoutRef.current) window.clearTimeout(typingTimeoutRef.current);
+    typingTimeoutRef.current = window.setTimeout(() => {
+      onTypingChange(false);
+    }, 2500);
+  };
+
+  const handleSubmit = () => {
+    if (!promptRound || !draft.trim()) return;
+    if (typingTimeoutRef.current) window.clearTimeout(typingTimeoutRef.current);
+    onTypingChange(false);
+    setEditingLocked(false);
+    onSubmitAnswer(promptRound.roundId, draft.trim());
+  };
+
+  const handleExportCurrent = () => {
+    if (!promptRound || !promptRound.revealed || !currentQuestion) return;
+    const entries = Object.entries(promptRound.answers).map(([memberId, answer]) => {
+      const m = members.find((x) => x.id === memberId);
+      return {
+        nickname: m?.nickname ?? 'Member',
+        avatar: (m?.avatar ?? 'cat') as AvatarId,
+        answer,
+        reaction: promptRound.reactions[memberId],
+      };
+    });
+    const out = generatePromptPolaroid({
+      lang,
+      packId: promptRound.packId,
+      question: currentQuestion.text,
+      entries,
+      revealedAt: promptRound.revealedAt ?? Date.now(),
+    });
+    if (out) onOpenPolaroid(out);
+  };
+
+  const handleExportHistory = (item: PromptHistoryItem) => {
+    const card = getPromptById(item.promptId);
+    const questionText = item.customQuestion ?? (card ? (lang === 'zh' ? card.zh : card.en) : null);
+    if (!questionText) return;
+    const entries = Object.entries(item.answers).map(([memberId, answer]) => {
+      const snap = item.memberSnapshots[memberId] ?? members.find((m) => m.id === memberId);
+      return {
+        nickname: snap?.nickname ?? 'Member',
+        avatar: (snap?.avatar ?? 'cat') as AvatarId,
+        answer,
+        reaction: item.reactions[memberId],
+      };
+    });
+    const out = generatePromptPolaroid({
+      lang,
+      packId: item.packId,
+      question: questionText,
+      entries,
+      revealedAt: item.revealedAt,
+    });
+    if (out) onOpenPolaroid(out);
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Pack Selector + Custom Prompt Toggle (Zero KPI Badge) */}
+      <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3">
+        <div>
+          <h2 className="font-serif-editorial text-lg font-semibold flex items-center gap-2">
+            <Sparkles className="w-4 h-4" style={{ color: 'var(--terracotta)' }} />
+            {t(lang, '盲盒默契翻牌', 'Blind Prompt Flip')}
+          </h2>
+          <p className="text-xs mt-0.5" style={{ color: 'var(--ink-soft)' }}>
+            {t(
+              lang,
+              '各自悄悄作答，两人都锁好答案的瞬间同时翻牌，并可存下拍立得留念',
+              'Answer privately — both cards flip together once locked, ready to save as a Polaroid'
+            )}
+          </p>
+        </div>
+
+        {/* 4 Curated Packs */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {PROMPT_PACKS.map((pack) => {
+            const active = selectedPack === pack.id && !showCustomInput;
+            return (
+              <button
+                key={pack.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => handleSelectPack(pack.id as Exclude<PromptPackId, 'custom'>)}
+                className="min-h-[54px] p-2.5 rounded-xl text-left transition-all cursor-pointer active:scale-[0.97]"
+                style={{
+                  backgroundColor: active ? 'var(--sage-soft)' : 'var(--bg-muted)',
+                  border: `1.5px solid ${active ? 'var(--sage)' : 'transparent'}`,
+                }}
+              >
+                <div className="text-xs font-semibold" style={{ color: active ? 'var(--sage)' : 'var(--ink)' }}>
+                  {t(lang, pack.label.zh, pack.label.en)}
+                </div>
+                <div className="text-[11px] mt-0.5 line-clamp-1" style={{ color: 'var(--ink-soft)' }}>
+                  {t(lang, pack.tagline.zh, pack.tagline.en)}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {packSwitchHint && (
+          <p role="status" className="text-xs px-1" style={{ color: 'var(--sage)' }}>
+            {packSwitchHint}
+          </p>
+        )}
+
+        {/* Custom Question Composer */}
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowCustomInput((v) => !v)}
+            className="inline-flex items-center gap-1.5 min-h-[36px] text-xs font-medium cursor-pointer"
+            style={{ color: 'var(--sage)' }}
+          >
+            <PenLine className="w-3.5 h-3.5" />
+            {showCustomInput
+              ? t(lang, '收起自定义出题', 'Close custom prompt')
+              : t(lang, '想问点更私人的？自己出一道盲答题', 'Want to ask your own? Write a custom prompt')}
+          </button>
+
+          {showCustomInput && (
+            <form onSubmit={handleLaunchCustom} className="mt-2 flex flex-col sm:flex-row gap-2">
+              <label htmlFor={customInputId} className="sr-only">
+                {t(lang, '输入自定义盲答题', 'Enter custom blind prompt')}
+              </label>
+              <input
+                id={customInputId}
+                type="text"
+                maxLength={140}
+                value={customDraft}
+                onChange={(e) => setCustomDraft(e.target.value)}
+                placeholder={t(lang, '写下想一起盲答的问题（如：明天最想吃什么？）', 'Type any question for both of you to answer blindly...')}
+                className="flex-1 min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm"
+                style={{
+                  backgroundColor: 'var(--bg-muted)',
+                  color: 'var(--ink)',
+                  border: '1px solid var(--border-warm)',
+                }}
+              />
+              <button
+                type="submit"
+                disabled={!customDraft.trim()}
+                className="min-h-[44px] px-4 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer disabled:opacity-45 shrink-0"
+                style={{
+                  backgroundColor: confirmCustomReplace ? 'var(--terracotta-fill)' : 'var(--sage-fill)',
+                  color: confirmCustomReplace ? 'var(--on-terracotta)' : 'var(--on-sage)',
+                }}
+              >
+                {confirmCustomReplace
+                  ? t(lang, '再点确认替换当前题', 'Tap again to replace')
+                  : t(lang, '发到桌面', 'Deal card')}
+              </button>
+            </form>
+          )}
+        </div>
+      </section>
+
+      {/* Active Blind Prompt Card */}
+      <section className="flip-perspective">
+        {!promptRound || !currentQuestion ? (
+          <div className="nook-card rounded-[24px] p-7 text-center space-y-4">
+            <div
+              className="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center"
+              style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}
+            >
+              <Sparkles className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="font-serif-editorial text-xl font-semibold">
+                {t(lang, '抽一张今晚的盲盒题卡吧', 'Draw a blind prompt card')}
+              </h3>
+              <p className="text-xs max-w-sm mx-auto" style={{ color: 'var(--ink-soft)' }}>
+                {t(
+                  lang,
+                  '已按你们的相处氛围备好题库，也随时可以自己出题',
+                  'Matched to your nook vibe — plus custom questions anytime'
+                )}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => dealCardFromPack(selectedPack)}
+              className="inline-flex items-center gap-2 min-h-[48px] px-6 rounded-full text-sm font-semibold cursor-pointer transition-transform active:scale-95"
+              style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+            >
+              <RefreshCw className="w-4 h-4" />
+              {t(lang, '抽一张题卡', 'Draw a card')}
+            </button>
+          </div>
+        ) : (
+          <div
+            key={`${promptRound.roundId}-${promptRound.revealed ? 'revealed' : 'blind'}`}
+            className={`nook-card rounded-[24px] p-5 sm:p-6 space-y-5 flip-card-inner ${
+              promptRound.revealed ? 'flip-card-revealed' : ''
+            }`}
+          >
+            {/* Card Header */}
+            <div className="flex items-center justify-between gap-2">
+              <span
+                className="text-xs font-semibold px-3 py-1 rounded-full"
+                style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}
+              >
+                {promptRound.packId === 'custom'
+                  ? t(lang, '自定义提问', 'Custom Prompt')
+                  : (() => {
+                      const p = PROMPT_PACKS.find((x) => x.id === promptRound.packId);
+                      return p ? t(lang, p.label.zh, p.label.en) : '';
+                    })()}
+              </span>
+
+              {/* Hide duplicate Next Card button when revealed footer button is shown */}
+              {!promptRound.revealed && (
+                <button
+                  type="button"
+                  onClick={handleRequestNextCard}
+                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-full text-xs font-semibold cursor-pointer transition-colors"
+                  style={{
+                    backgroundColor: confirmReplace ? 'var(--terracotta-fill)' : 'var(--bg-muted)',
+                    color: confirmReplace ? 'var(--on-terracotta)' : 'var(--ink-soft)',
+                  }}
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  {confirmReplace
+                    ? t(lang, '再点确认换题', 'Tap again to replace')
+                    : t(lang, '换一题', 'Next card')}
+                </button>
+              )}
+            </div>
+
+            {/* Question Text */}
+            <div className="space-y-1.5">
+              <h3 className="font-serif-editorial text-xl sm:text-2xl font-semibold leading-snug">
+                {currentQuestion.text}
+              </h3>
+              <p className="text-xs" style={{ color: 'var(--ink-faint)' }}>
+                {currentQuestion.hint}
+              </p>
+            </div>
+
+            {/* Blind Input Phase vs Revealed Phase */}
+            {!promptRound.revealed ? (
+              <div className="space-y-4">
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-xs"
+                  style={{ backgroundColor: 'var(--bg-muted)' }}
+                >
+                  <div className="flex items-center gap-2">
+                    <Lock className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--sage)' }} />
+                    <span style={{ color: 'var(--ink-soft)' }}>
+                      {!partner
+                        ? t(lang, '你可以先写下答案，发链接给 TA 进房后瞬间翻牌', 'Lock yours in — send the link so your +1 can flip it with you')
+                        : partnerSubmitted
+                        ? t(lang, `${partner.nickname} 已锁好答案 ✨ 就等你啦`, `${partner.nickname} locked in their answer ✨ waiting on you`)
+                        : partnerTyping
+                        ? t(lang, `${partner.nickname} 正在悄悄打字思考…`, `${partner.nickname} is typing quietly...`)
+                        : t(lang, `等待 ${partner.nickname} 写下答案`, `Waiting for ${partner.nickname}'s answer`)}
+                    </span>
+                  </div>
+                  {partnerSubmitted && (
+                    <span className="text-[11px] font-semibold shrink-0" style={{ color: 'var(--terracotta)' }}>
+                      {t(lang, '已锁好', 'LOCKED')}
+                    </span>
+                  )}
+                </div>
+
+                {selfSubmitted && !editingLocked ? (
+                  <div
+                    className="p-4 rounded-2xl space-y-3"
+                    style={{
+                      backgroundColor: 'var(--sage-soft)',
+                      border: '1px solid var(--sage)',
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold" style={{ color: 'var(--sage)' }}>
+                        ✓ {t(lang, '答案已锁好，等对方提交后同步翻牌', 'Answer sealed — flips when both submit')}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setEditingLocked(true)}
+                        className="inline-flex items-center gap-1 min-h-[34px] px-2.5 rounded-full text-xs font-medium cursor-pointer"
+                        style={{ backgroundColor: 'var(--bg-card)', color: 'var(--sage)' }}
+                      >
+                        <Edit3 className="w-3 h-3" />
+                        {t(lang, '修改', 'Edit')}
+                      </button>
+                    </div>
+                    <p className="text-sm leading-relaxed whitespace-pre-wrap">{promptRound.answers[selfId]}</p>
+
+                    {!partner && (
+                      <button
+                        type="button"
+                        onClick={onInvitePartner}
+                        className="inline-flex items-center gap-1.5 min-h-[42px] px-4 rounded-full text-xs font-semibold cursor-pointer transition-transform active:scale-95"
+                        style={{
+                          backgroundColor: copiedInvite ? 'var(--sage-fill)' : 'var(--terracotta-fill)',
+                          color: copiedInvite ? 'var(--on-sage)' : 'var(--on-terracotta)',
+                        }}
+                      >
+                        {copiedInvite ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
+                        {copiedInvite
+                          ? t(lang, '邀请文案已复制，发给 TA 吧 ✓', 'Copied! Send it to your +1 ✓')
+                          : t(lang, '把链接发给 TA，一起翻开这张牌', 'Send link to flip this card together')}
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <label htmlFor={answerInputId} className="sr-only">
+                      {t(lang, '输入你的回答', 'Write your private answer')}
+                    </label>
+                    <textarea
+                      id={answerInputId}
+                      rows={3}
+                      maxLength={400}
+                      value={draft}
+                      onChange={(e) => handleDraftChange(e.target.value)}
+                      onKeyDown={(e) => {
+                        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && draft.trim()) {
+                          e.preventDefault();
+                          handleSubmit();
+                        }
+                      }}
+                      placeholder={t(lang, '悄悄写下你的想法，翻牌前对方完全看不到…', 'Write quietly — hidden until both of you submit...')}
+                      className="w-full p-3.5 rounded-2xl text-base sm:text-sm resize-none leading-relaxed"
+                      style={{
+                        backgroundColor: 'var(--bg-muted)',
+                        color: 'var(--ink)',
+                        border: '1px solid var(--border-warm)',
+                      }}
+                    />
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs tabular-nums" style={{ color: 'var(--ink-faint)' }}>
+                        {draft.length}/400
+                      </span>
+                      <div className="flex items-center gap-2">
+                        {editingLocked && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDraft(promptRound.answers[selfId] ?? '');
+                              setEditingLocked(false);
+                            }}
+                            className="min-h-[44px] px-3.5 rounded-full text-xs font-medium cursor-pointer"
+                            style={{ color: 'var(--ink-soft)' }}
+                          >
+                            {t(lang, '取消', 'Cancel')}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={!draft.trim()}
+                          onClick={handleSubmit}
+                          className="inline-flex items-center gap-1.5 min-h-[44px] px-5 rounded-full text-sm font-semibold cursor-pointer transition-all active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed"
+                          style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          {editingLocked ? t(lang, '更新答案', 'Update answer') : t(lang, '锁好答案', 'Lock in answer')}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              /* Revealed Dual Cards */
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {Object.entries(promptRound.answers).map(([memberId, answer]) => {
+                    const member = members.find((m) => m.id === memberId);
+                    const isSelf = memberId === selfId;
+                    const reaction = promptRound.reactions[memberId];
+                    const reactionMeta = reaction ? REACTIONS.find((r) => r.id === reaction) : null;
+
+                    return (
+                      <div
+                        key={memberId}
+                        className="rounded-2xl p-4 space-y-3 flex flex-col justify-between"
+                        style={{
+                          backgroundColor: isSelf ? 'var(--sage-soft)' : 'var(--terracotta-soft)',
+                          border: `1px solid ${isSelf ? 'var(--sage)' : 'var(--terracotta)'}`,
+                        }}
+                      >
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <AvatarIcon avatar={member?.avatar ?? 'cat'} size={28} />
+                              <span className="text-xs font-semibold truncate">
+                                {member?.nickname ?? 'Member'}
+                              </span>
+                            </div>
+                            {reactionMeta && (
+                              <span
+                                className="text-xs px-2.5 py-0.5 rounded-full"
+                                style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink)' }}
+                              >
+                                {reactionMeta.emoji} {t(lang, reactionMeta.zh, reactionMeta.en)}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-sm leading-relaxed whitespace-pre-wrap">{answer}</p>
+                        </div>
+
+                        {!isSelf && (
+                          <div className="flex items-center gap-1.5 pt-1 flex-wrap">
+                            {REACTIONS.map((r) => {
+                              const active = reaction === r.id;
+                              return (
+                                <button
+                                  key={r.id}
+                                  type="button"
+                                  aria-label={t(
+                                    lang,
+                                    active ? `取消「${r.zh}」贴纸` : `贴上「${r.zh}」贴纸`,
+                                    active ? `Remove ${r.en} reaction` : `React with ${r.en}`
+                                  )}
+                                  aria-pressed={active}
+                                  onClick={() => onReact(promptRound.roundId, memberId, r.id)}
+                                  className="min-h-[38px] px-2.5 rounded-full inline-flex items-center gap-1 text-xs font-medium transition-transform active:scale-95 cursor-pointer"
+                                  style={{
+                                    backgroundColor: active ? 'var(--bg-card)' : 'var(--bg-muted)',
+                                    color: active ? 'var(--terracotta)' : 'var(--ink-soft)',
+                                    border: `1.5px solid ${active ? 'var(--terracotta)' : 'var(--border-warm)'}`,
+                                  }}
+                                >
+                                  <span className="text-sm leading-none">{r.emoji}</span>
+                                  <span>{t(lang, r.zh, r.en)}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Polaroid Preview Export & Next Card CTA */}
+                <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleExportCurrent}
+                    className="inline-flex items-center gap-2 min-h-[44px] px-5 rounded-full text-sm font-semibold cursor-pointer transition-transform active:scale-95"
+                    style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                  >
+                    <Download className="w-4 h-4" />
+                    {t(lang, '生成双人拍立得', 'Save Polaroid')}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => dealCardFromPack(selectedPack)}
+                    className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-full text-sm font-medium cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--bg-muted)',
+                      color: 'var(--ink)',
+                    }}
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    {t(lang, '再抽下一张', 'Draw next card')}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Revealed History Archive */}
+      {promptHistory.length > 0 && (
+        <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3">
+          <button
+            type="button"
+            onClick={() => setShowHistory((v) => !v)}
+            aria-expanded={showHistory}
+            className="w-full min-h-[36px] flex items-center justify-between text-left cursor-pointer"
+          >
+            <span className="text-sm font-semibold">
+              {t(lang, `已翻开的默契卡片（${promptHistory.length}）`, `Revealed Prompt Keepsakes (${promptHistory.length})`)}
+            </span>
+            <span className="text-xs font-medium" style={{ color: 'var(--ink-soft)' }}>
+              {showHistory ? t(lang, '收起', 'Hide') : t(lang, '展开回顾', 'View all')}
+            </span>
+          </button>
+
+          {showHistory && (
+            <div className="space-y-3 pt-1">
+              {promptHistory.map((item) => {
+                const card = getPromptById(item.promptId);
+                const qText = item.customQuestion ?? (card ? (lang === 'zh' ? card.zh : card.en) : null);
+                if (!qText) return null;
+                return (
+                  <div
+                    key={item.roundId}
+                    className="rounded-2xl p-3.5 space-y-2.5"
+                    style={{ backgroundColor: 'var(--bg-muted)' }}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-sm font-serif-editorial font-semibold">{qText}</p>
+                      <button
+                        type="button"
+                        onClick={() => handleExportHistory(item)}
+                        aria-label={t(lang, '生成拍立得长图', 'Preview Polaroid')}
+                        className="shrink-0 w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer"
+                        style={{ backgroundColor: 'var(--bg-card)', color: 'var(--sage)' }}
+                      >
+                        <Download className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {Object.entries(item.answers).map(([mid, ans]) => {
+                        const snap = item.memberSnapshots[mid];
+                        const rId = item.reactions[mid];
+                        const rMeta = rId ? REACTIONS.find((r) => r.id === rId) : null;
+                        return (
+                          <div
+                            key={mid}
+                            className="p-2.5 rounded-xl text-xs space-y-1"
+                            style={{ backgroundColor: 'var(--bg-card)' }}
+                          >
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="font-semibold truncate" style={{ color: 'var(--ink-soft)' }}>
+                                {snap?.nickname ?? 'Member'}
+                              </span>
+                              {rMeta && (
+                                <span
+                                  className="text-[11px] px-2 py-0.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink)' }}
+                                >
+                                  {rMeta.emoji} {t(lang, rMeta.zh, rMeta.en)}
+                                </span>
+                              )}
+                            </div>
+                            <p className="leading-relaxed">{ans}</p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

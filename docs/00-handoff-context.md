@@ -1,0 +1,59 @@
+# 新窗口无缝衔接说明（Handoff Context）
+
+> 本文档用于在新对话窗口或新机器上 10 秒恢复 TwoNook 全部上下文与下一步行动。
+
+## 1. 项目由来（2026-12-15 立项）
+
+- **参考与洞察**：调研 **Buni（原火花Memo）** 及 Widgetable / SumOne / Bunny 等双人互动应用后，发现该赛道天然具备 **1 拉 1 强裂变** 与高情绪留存，但现有产品普遍存在 4 大痛点：
+  1. 强迫下载 App 与繁琐配对（另一半流失率极高）；
+  2. 每日打卡/断火花制造“电子 KPI 焦虑”；
+  3. 强绑“粉红恋爱风”导致朋友/闺蜜/搭子社死，且分手即卸载；
+  4. 题库刷完很快闲置、基础功能会员墙吃相难看。
+- **TwoNook 破局方案**：
+  - **免下载 Web / PWA**：微信发一条链接 3 秒同屏开房，零注册零下载；
+  - **统一场景承载 A + B + C 三层体验**：一扇随昼夜变化的**共享治愈窗台**（互动自然长出盆栽/台灯/打盹小猫，永不枯萎）+ **无声陪伴**（同听雨声/同步专注/指尖微碰）+ **趣味裂变**（双人盲答翻牌出 PNG 长图 + 同屏实时涂鸦拍立得）。
+- **品牌与域名**：已正式注册 **`twonook.com`**（7 字母，“两个人的安静角落” ✅）。
+
+## 2. 当前已完成事项
+
+- [x] 完成 Buni（原火花Memo）及同类双人互动赛道竞品痛点调研。
+- [x] 完成 169 个 `.com` 候选词 RDAP + `whois` 双重实测，并正式完成主域名 **`twonook.com`** 注册（详见 `docs/01-domain-research.md`）。
+- [x] 完成 TwoNook 产品蓝图、反 KPI 窗台成长体系与 Cloudflare Durable Objects 实时架构设计（详见 `docs/02-product-blueprint.md`）。
+- [x] 建立独立项目目录 `/Users/peakom/peak/twonook` 与 `AGENTS.md`。
+- [x] **MVP v1.0 全栈编码完成并实测通过（2026-12-15）**：
+  - **一体化 Cloudflare Workers + Durable Objects（WebSocket Hibernation + SQLite）后端**：`src/worker/index.ts`、`src/worker/NookRoom.ts`、`wrangler.jsonc`；支持 8 位高熵房号、可选 4 位 SHA-256 口令、满 2 人防陌生人闯入与手动锁定房间、断线自动重连。
+  - **3 秒零摩擦开房/入房 + PWA + 中英双语 + 昼夜自适应主题**：`src/web/components/LandingView.tsx`、`JoinRoomView.tsx`、`RoomView.tsx`；本地打包 `Fraunces` + `Plus Jakarta Sans` 字体（零外链阻塞），移动端输入全量 `text-base sm:text-sm` 防 Safari 自动放大。
+  - **共享治愈窗台 SVG 主舞台（反 KPI 6 阶段成长）**：`src/web/components/WindowsillStage.tsx`，自动随昼夜与白噪音切换窗外细雨/暖炉光晕/晚风飘叶；按互动暖意点永不衰减解锁 6 阶段物件（陶土盆 → 嫩绿盆栽 → 琥珀台灯 → 两杯热茶 → 可点击呼噜的打盹小猫 → 玻璃风铃与萤火虫），附带轻状态气泡与记忆标本抽屉。
+  - **模块 1 · 无声陪伴**：`QuietPresencePanel.tsx` + `src/web/lib/audioEngine.ts`（纯 Web Audio API 4 音轨合成，`-12 dBFS` RMS 归一化 + `DynamicsCompressorNode` 限幅 + Safari `audioSession.type = 'playback'` 兼容，双端独立音量/静音 + 4 种同心水波纹指尖微碰 + 15/25/45m 同屏专注钟）。
+  - **模块 2 · 盲盒默契翻牌**：`BlindPromptPanel.tsx` + `src/shared/prompts.ts`（4 套双语题包共 48 题；翻牌前服务端严格屏蔽对方答案；双人提交瞬间同步 3D 翻牌、心动贴纸、历史归档 + 纯前端 Canvas 2D `1080×1440` 3:4 拍立得 PNG 导出）。
+  - **模块 3 · 同屏接力画板 & 纸条墙**：`DoodleWallPanel.tsx` + `src/web/lib/polaroidExport.ts`（毫秒级 WebSocket 笔触流式同步、5 支莫兰迪画笔/橡皮/撤销/清空、钉上最近 12 张纸条墙、导出 `1080×1440` 拍立得明信片 PNG）。
+  - **MVP v1.1 全套体验打磨完成（2026-12-15）**：
+    - **拍立得 PNG 预览弹窗（微信 / iOS Safari 友好）**：`PolaroidPreviewModal.tsx` + `polaroidExport.ts` 升级，支持手机端长按存相册、原生 `navigator.share` 转发与桌面下载，并使用手绘质感首字母徽章替代系统 Emoji。
+    - **窗台氛围与解锁仪式感**：`WindowsillStage.tsx` 新增亚麻窗帘、斜射窗光、夜色远处灯火、可切换天色胶囊（随时间/晨光/午后/晚霞/星空）、解锁新阶段庆祝提示条，以及 1 人房间下「等待入座」卡片一键复制邀请。
+    - **双人实时临场感与无限可玩性**：`DoodleWallPanel.tsx` 新增对方落笔实时光点光标；`BlindPromptPanel.tsx` 新增「自定义出题」与 1 人锁答邀请引导；`audioEngine.ts` 升级双层 LFO 呼吸雨声/暖炉/林风；`NookRoom.ts` 增加 90 天静默自动清理 Alarm；`RoomView.tsx` 增加弱网重连条；`index.html` 补齐 OG/分享 Meta。
+  - **MVP v1.2 品牌升级与 1 对多角落切换 + 接受邀请实时感知（2026-12-15）**：
+    - 全站中文心智统一升级为「**角落**」（`TwoNook · 两个人的安静角落`），覆盖全关系零社死。
+    - **1 对多无缝切换**：新增 `POST /api/rooms/status` 批量状态接口、房间顶部 `NookSwitcher.tsx` 下拉切换器与首页实时状态卡片（最多记 12 个独立 1 对 1 角落，支持本地备注名，实时显示「对方在线 / 已接受邀请 / 等待接受邀请 / 待翻牌」）。
+    - **接受邀请明确提醒**：对方首次接受邀请推门进入或再次上线时，实时触发飘字庆祝提示 + 轻柔提示音 + 微震 + 后台标签页标题提醒。
+  - **MVP v1.3 视觉与交互全面打磨上线（2026-12-15，基于 Impeccable 双代理评审）**：
+    - **首屏叙事重构**：`LandingView.tsx` + `LandingWindowsillHero.tsx` 去掉 SaaS 3 卡片模板与标题胶囊，首屏直接展示可试听细雨/切夜色的活窗台，手机 `390×844` 与桌面 `1280×800` 首屏一屏直达主按钮；首页失效房间状态修复并支持一键移除。
+    - **对比度与无障碍达标**：`index.css` 拆分语义填充色令牌，彻底修复夜间模式主按钮与日间陶土/浅字/placeholder 对比度（`impeccable detect` 零对比度报错）；统一封装 `ModalDialog.tsx`（`Esc` 关闭、ARIA dialog、iPhone 安全区留白）；补齐 `:focus-visible`、`aria-live`、`prefers-reduced-motion` 及 `transform-box: fill-box` SVG 基点修复。
+    - **彻底反 KPI 与陪伴减负**：移除各模块 `+1/+2/+3` 暖意积分角标与窗台 `0/3` 分数，窗台小物以自然惊喜成长；陪伴页改为轻量指尖微碰条 + 播放时才展开音量条 + 可折叠专注钟（附完成温柔收尾提示）；盲盒默认题包自动跟随角落氛围。
+    - **手机单手拇指 Dock 与防误触**：房间顶栏精简为 4 个舒展按钮（语言/昼夜收进设置）；移动端底部固定 3-Tab 单手 Dock（含 `safe-area-inset-bottom`）；全 Tab 保持挂载不丢草稿；题包切换防覆盖进行中的题目、盲答翻牌前支持修改、清空画板与删纸条改为两步确认；支持跨浏览器回归链接（`?reclaim=`）解决微信切 Safari 座位找回；夜间涂鸦画板改为护眼暖羊皮纸底色。
+    - **微信双通道实时容灾（WebSocket + HTTP/2 自动兜底）**：`NookRoom.ts`、`index.ts` 与 `useNookSocket.ts` 新增 `/api/rooms/:id/{join,snapshot,action}` HTTPS 通道；进房即刻复用浏览器已有 HTTP/2 连接秒开窗台，后台并行升级 `wss://`，即使在微信 WebView 或国内弱网 `wss://` 握手遇阻也 100% 流畅同步微碰、听雨、翻牌与涂鸦。
+  - **MVP v1.4 全量 23 项评审精修与稳定性加固（2026-12-15，Impeccable Run #2 全部 F1–F23 闭环）**：
+    - **协议与传输硬核加固**：修复 `ModalDialog` 轮询期间反复抢焦点（`F1`）并补齐 `Tab/Shift+Tab` 焦点陷阱；修复跨浏览器 `?reclaim=` 回归链接覆盖真实昵称/头像的问题（`F2`）；过期/不存在房间返回 `ROOM_NOT_FOUND` 并自动清理本地记录给出清晰引导（`F3`）；`/api/rooms/status` 传入 `memberIds` 排除自身心跳，彻底消除单人房「对方在线」误报（`F5`）；HTTP/2 轮询模式新增原子化 `stroke_commit`、笔迹乐观缓存防闪烁与 `recentCatPet` 同步（`F6`）。
+    - **微信端与 Canvas 拍立得精修**：微信内置浏览器自动隐藏失效 `<a download>`，展示真实长按存图引导（`F4`）；拍立得/明信片导出改为精确 4:3 画布零拉伸、CJK+Latin 智能折行防溢出、6 套矢量手绘头像、本地打包字体及联合署名（`F7`）；涂鸦画板改为透明画布叠加 CSS 点阵纸，橡皮擦不再擦花点阵且撤销严格限定为本人上一笔（`F18`）。
+    - **全关系中立与微交互精修**：首页默认选中中性「自由角落」、去掉重复昼夜开关、太阳右移避免与「试听细雨」重叠、头像角标提示可点（`F9/F10/F16/F23`）；受邀加入页新增实时窗台预览与「TA 此刻正在窗台等你」在线感知（`F8`）；房间 2/2 满员后顶栏「邀请 TA」自动变为一键昼夜切换图标，设置弹窗重构为「我的与外观 / 角落与隐私」双栏并支持本机移除记录与内联复制兜底（`F9/F17/F22`）；窗台状态精简为 4 项单行均分零换行，陪伴页新增 `serverNow` 时钟校准、双端幂等专注完成奖励与 `<24h` 离线微碰回显（`F12/F14/F15/F21`）；翻牌贴纸支持二次点击取消并在历史归档展示，题库切换与自定义出题防误覆盖（`F13/F19`）；全站中文态清除残留英文徽章，补齐 `public/og-card.svg` 与动态 `<meta name="theme-color">`（`F11/F20/F22`）。
+  - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 本地 `wrangler dev` 10 项端到端 API 断言测试 + `impeccable` 桌面/移动多屏截图审查全部通过。
+
+## 3. 当前状态与下一步计划
+
+目前处于 **MVP v1.4 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）：
+
+1. **手机双端真实体验验证（`https://twonook.com`）**：
+   - 微信内置浏览器与 iOS Safari 实测：3 秒进房、Web Audio 细雨/炉火播放、指尖微碰水波纹、盲答同时翻牌预览拍立得长按保存、同屏涂鸦笔尖光点、PWA 添加到主屏幕。
+2. **Phase 2 留存与扩展（按需迭代）**：
+   - 30 天双人时间胶囊（写信锁存到期双开）；
+   - 更多窗台场景主题（海边木屋 / 雨夜书房 / 春日阳台）；
+   - 接入轻量化访问统计（Cloudflare Web Analytics，零 Cookie 无弹窗）。

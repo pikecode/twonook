@@ -1,0 +1,587 @@
+import { useId, useState } from 'react';
+import { AVATARS, buildInviteMessage, t } from '@shared/i18n';
+import type { AvatarId, Lang, RoomSnapshot } from '@shared/protocol';
+import { WINDOWSILL_MILESTONES } from '@shared/windowsill';
+import {
+  Check,
+  Copy,
+  Globe,
+  Link2,
+  Lock,
+  Moon,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Sun,
+  Trash2,
+  Unlock,
+} from 'lucide-react';
+import { AvatarIcon } from './AvatarIcon';
+import { ModalDialog } from './ModalDialog';
+
+interface KeepsakesModalProps {
+  lang: Lang;
+  warmthPoints: number;
+  onClose: () => void;
+}
+
+export function KeepsakesModal({ lang, warmthPoints, onClose }: KeepsakesModalProps) {
+  return (
+    <ModalDialog
+      lang={lang}
+      title={
+        <span className="inline-flex items-center gap-2">
+          <Sparkles className="w-4 h-4" style={{ color: 'var(--terracotta)' }} />
+          {t(lang, '窗台记忆标本', 'Windowsill Keepsakes')}
+        </span>
+      }
+      subtitle={t(
+        lang,
+        '没有断签惩罚，也没有需要完成的打卡任务。你们待在一起的时光会悄悄留在窗台上，永不枯萎。',
+        'No broken streaks, no chores to grind. Your quiet moments naturally stay on the sill and never wilt.'
+      )}
+      onClose={onClose}
+    >
+      <div className="space-y-2.5">
+        {WINDOWSILL_MILESTONES.map((m) => {
+          const unlocked = warmthPoints >= m.points;
+          return (
+            <div
+              key={m.id}
+              className="flex items-start gap-3 p-3.5 rounded-2xl"
+              style={{
+                backgroundColor: unlocked ? 'var(--sage-soft)' : 'var(--bg-muted)',
+                border: `1px solid ${unlocked ? 'var(--sage)' : 'var(--border-warm)'}`,
+                opacity: unlocked ? 1 : 0.78,
+              }}
+            >
+              <div
+                className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 mt-0.5"
+                style={{
+                  backgroundColor: unlocked ? 'var(--sage-fill)' : 'var(--bg-card)',
+                  color: unlocked ? 'var(--on-sage)' : 'var(--ink-faint)',
+                }}
+              >
+                {unlocked ? <Check className="w-3.5 h-3.5" /> : '·'}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold">{t(lang, m.title.zh, m.title.en)}</span>
+                  <span
+                    className="text-xs font-medium"
+                    style={{ color: unlocked ? 'var(--sage)' : 'var(--ink-faint)' }}
+                  >
+                    {unlocked ? t(lang, '已长出', 'Bloomed') : t(lang, '静候时光', 'In time')}
+                  </span>
+                </div>
+                <p className="text-xs mt-0.5 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                  {t(lang, m.desc.zh, m.desc.en)}
+                </p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </ModalDialog>
+  );
+}
+
+interface SettingsModalProps {
+  lang: Lang;
+  isDark: boolean;
+  snapshot: RoomSnapshot;
+  selfId: string;
+  customLabel: string;
+  initialTab?: 'me' | 'nook';
+  showInviteFallback?: boolean;
+  onToggleLang: () => void;
+  onToggleTheme: () => void;
+  onUpdateCustomLabel: (label: string) => void;
+  onUpdateProfile: (nickname: string, avatar: AvatarId) => void;
+  onUpdateSettings: (settings: { locked?: boolean; passcode?: string }) => void;
+  onForgetRoom: () => void;
+  onClose: () => void;
+}
+
+export function SettingsModal({
+  lang,
+  isDark,
+  snapshot,
+  selfId,
+  customLabel,
+  initialTab = 'me',
+  showInviteFallback = false,
+  onToggleLang,
+  onToggleTheme,
+  onUpdateCustomLabel,
+  onUpdateProfile,
+  onUpdateSettings,
+  onForgetRoom,
+  onClose,
+}: SettingsModalProps) {
+  const self = snapshot.members.find((m) => m.id === selfId);
+  const [tab, setTab] = useState<'me' | 'nook'>(initialTab);
+  const [nickname, setNickname] = useState(self?.nickname ?? '');
+  const [avatar, setAvatar] = useState<AvatarId>(self?.avatar ?? 'cat');
+  const [labelDraft, setLabelDraft] = useState(customLabel);
+  const [passcodeInput, setPasscodeInput] = useState('');
+  const [passcodeFeedback, setPasscodeFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [copiedReclaim, setCopiedReclaim] = useState(false);
+  const [inviteManualCopy, setInviteManualCopy] = useState(showInviteFallback);
+  const [reclaimManualCopy, setReclaimManualCopy] = useState(false);
+  const [savedProfile, setSavedProfile] = useState(false);
+  const [confirmForget, setConfirmForget] = useState(false);
+
+  const labelId = useId();
+  const nickId = useId();
+  const passId = useId();
+
+  const roomUrl = `${window.location.origin}/r/${snapshot.roomId}`;
+  const inviteText = buildInviteMessage(lang, self?.nickname ?? 'Someone', roomUrl, snapshot.hasPasscode);
+  const reclaimUrl = `${window.location.origin}/r/${snapshot.roomId}?reclaim=${encodeURIComponent(selfId)}`;
+
+  const handleCopyInvite = async () => {
+    try {
+      await navigator.clipboard.writeText(inviteText);
+      setCopied(true);
+      setInviteManualCopy(false);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setInviteManualCopy(true);
+    }
+  };
+
+  const handleCopyReclaim = async () => {
+    try {
+      await navigator.clipboard.writeText(reclaimUrl);
+      setCopiedReclaim(true);
+      setReclaimManualCopy(false);
+      window.setTimeout(() => setCopiedReclaim(false), 2400);
+    } catch {
+      setReclaimManualCopy(true);
+    }
+  };
+
+  const handleSaveProfile = () => {
+    const clean = nickname.trim();
+    if (!clean) {
+      setProfileError(t(lang, '昵称不能为空哦', 'Nickname cannot be empty'));
+      return;
+    }
+    setProfileError(null);
+    onUpdateCustomLabel(labelDraft);
+    onUpdateProfile(clean, avatar);
+    setSavedProfile(true);
+    window.setTimeout(() => setSavedProfile(false), 1800);
+  };
+
+  const handleSavePasscode = () => {
+    const clean = passcodeInput.trim();
+    if (clean === '') {
+      if (!snapshot.hasPasscode) {
+        setPasscodeFeedback({ type: 'err', text: t(lang, '请输入 4 位数字口令', 'Enter a 4-digit passcode') });
+        return;
+      }
+      onUpdateSettings({ passcode: '' });
+      setPasscodeFeedback({ type: 'ok', text: t(lang, '已清除口令 ✓', 'Passcode cleared ✓') });
+      window.setTimeout(() => setPasscodeFeedback(null), 2200);
+      return;
+    }
+    if (!/^\d{4}$/.test(clean)) {
+      setPasscodeFeedback({ type: 'err', text: t(lang, '口令必须是 4 位纯数字', 'Passcode must be exactly 4 digits') });
+      return;
+    }
+    onUpdateSettings({ passcode: clean });
+    setPasscodeInput('');
+    setPasscodeFeedback({ type: 'ok', text: t(lang, '4 位口令已生效 ✓', '4-digit passcode saved ✓') });
+    window.setTimeout(() => setPasscodeFeedback(null), 2200);
+  };
+
+  return (
+    <ModalDialog
+      lang={lang}
+      title={t(lang, '角落设置', 'Nook Settings')}
+      subtitle={
+        <span>
+          {t(lang, '房号', 'Room ID')}: <span className="font-mono font-semibold">{snapshot.roomId}</span>
+        </span>
+      }
+      onClose={onClose}
+    >
+      {/* 2-Tab Segmented Switcher */}
+      <div
+        role="tablist"
+        aria-label={t(lang, '设置分类', 'Settings sections')}
+        className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl"
+        style={{ backgroundColor: 'var(--bg-muted)', border: '1px solid var(--border-warm)' }}
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'me'}
+          onClick={() => setTab('me')}
+          className="min-h-[40px] rounded-xl text-xs font-semibold cursor-pointer transition-all"
+          style={{
+            backgroundColor: tab === 'me' ? 'var(--bg-card)' : 'transparent',
+            color: tab === 'me' ? 'var(--ink)' : 'var(--ink-soft)',
+            boxShadow: tab === 'me' ? '0 1px 6px rgba(0,0,0,0.06)' : 'none',
+          }}
+        >
+          {t(lang, '我的与外观', 'Me & Display')}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'nook'}
+          onClick={() => setTab('nook')}
+          className="min-h-[40px] rounded-xl text-xs font-semibold cursor-pointer transition-all"
+          style={{
+            backgroundColor: tab === 'nook' ? 'var(--bg-card)' : 'transparent',
+            color: tab === 'nook' ? 'var(--ink)' : 'var(--ink-soft)',
+            boxShadow: tab === 'nook' ? '0 1px 6px rgba(0,0,0,0.06)' : 'none',
+          }}
+        >
+          {t(lang, '角落与隐私', 'Nook & Privacy')}
+        </button>
+      </div>
+
+      {tab === 'me' ? (
+        <div className="space-y-4">
+          {/* Display Preferences */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={onToggleLang}
+              className="min-h-[44px] px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg-muted)',
+                color: 'var(--ink)',
+                border: '1px solid var(--border-warm)',
+              }}
+            >
+              <Globe className="w-3.5 h-3.5" />
+              {lang === 'zh' ? '语言：中文 → EN' : 'Lang: EN → 中文'}
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              className="min-h-[44px] px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg-muted)',
+                color: 'var(--ink)',
+                border: '1px solid var(--border-warm)',
+              }}
+            >
+              {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+              {isDark ? t(lang, '切到暖日纸感', 'Switch to Day') : t(lang, '切到暖灯夜色', 'Switch to Night')}
+            </button>
+          </div>
+
+          {/* Unified Profile + Local Label */}
+          <div className="space-y-2.5 pt-2" style={{ borderTop: '1px solid var(--border-warm)' }}>
+            <label htmlFor={nickId} className="text-xs font-semibold block">
+              {t(lang, '我的昵称与手绘头像', 'My Nickname & Avatar')}
+            </label>
+            <input
+              id={nickId}
+              type="text"
+              maxLength={24}
+              value={nickname}
+              onChange={(e) => {
+                setNickname(e.target.value);
+                if (profileError) setProfileError(null);
+              }}
+              className="w-full min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm"
+              style={{
+                backgroundColor: 'var(--bg-muted)',
+                color: 'var(--ink)',
+                border: '1px solid var(--border-warm)',
+              }}
+            />
+            {profileError && (
+              <p role="alert" className="text-xs" style={{ color: 'var(--terracotta)' }}>
+                {profileError}
+              </p>
+            )}
+            <div className="grid grid-cols-6 gap-1.5">
+              {AVATARS.map((a) => (
+                <button
+                  key={a.id}
+                  type="button"
+                  onClick={() => setAvatar(a.id)}
+                  aria-pressed={avatar === a.id}
+                  aria-label={t(lang, a.zh, a.en)}
+                  className="min-h-[54px] p-1 rounded-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer"
+                  style={{
+                    backgroundColor: avatar === a.id ? 'var(--sage-soft)' : 'var(--bg-muted)',
+                    border: `1.5px solid ${avatar === a.id ? 'var(--sage)' : 'transparent'}`,
+                  }}
+                >
+                  <AvatarIcon avatar={a.id} size={28} />
+                  <span className="text-[10px]">{t(lang, a.zh, a.en)}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-1.5 pt-1">
+              <label htmlFor={labelId} className="text-xs font-semibold block" style={{ color: 'var(--ink-soft)' }}>
+                {t(lang, '角落备注名（仅自己可见，区分不同的人）', 'Local Nook Label (private to you)')}
+              </label>
+              <input
+                id={labelId}
+                type="text"
+                maxLength={20}
+                value={labelDraft}
+                onChange={(e) => setLabelDraft(e.target.value)}
+                placeholder={t(lang, '例如：和小满 / 深夜学习搭子', 'e.g. With Mia / Study Buddy')}
+                className="w-full min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm"
+                style={{
+                  backgroundColor: 'var(--bg-muted)',
+                  color: 'var(--ink)',
+                  border: '1px solid var(--border-warm)',
+                }}
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={handleSaveProfile}
+              className="w-full min-h-[44px] rounded-xl text-xs font-semibold cursor-pointer"
+              style={{
+                backgroundColor: 'var(--sage-fill)',
+                color: 'var(--on-sage)',
+              }}
+            >
+              {savedProfile ? t(lang, '已保存更新 ✓', 'Saved ✓') : t(lang, '保存我的资料与备注', 'Save profile & label')}
+            </button>
+          </div>
+
+          {/* Personal Cross-Browser Return Link */}
+          <div
+            className="rounded-2xl p-3.5 space-y-2 text-xs"
+            style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}
+          >
+            <div className="flex items-start gap-2">
+              <Smartphone className="w-4 h-4 shrink-0 mt-0.5" />
+              <p className="leading-relaxed">
+                {t(
+                  lang,
+                  '想从微信切到 Safari 添加到主屏幕？先复制「专属回归链接」去浏览器打开，即可保留原座位。',
+                  'Switching from WeChat to Safari? Copy your personal return link below so you keep your exact seat.'
+                )}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleCopyReclaim}
+              className="w-full min-h-[40px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--sage)', border: '1px solid var(--sage)' }}
+            >
+              {copiedReclaim ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
+              {copiedReclaim
+                ? t(lang, '专属回归链接已复制 ✓（请勿转发）', 'Personal link copied ✓ (keep private)')
+                : t(lang, '复制我的跨浏览器回归链接', 'Copy my personal return link')}
+            </button>
+            {reclaimManualCopy && (
+              <div className="space-y-1 pt-1">
+                <p className="text-[11px]">{t(lang, '长按或全选下方链接复制：', 'Select and copy your private link:')}</p>
+                <input
+                  type="text"
+                  readOnly
+                  value={reclaimUrl}
+                  onFocus={(e) => e.currentTarget.select()}
+                  aria-label={t(lang, '我的专属回归链接', 'My personal return link')}
+                  className="w-full min-h-[40px] px-3 rounded-xl text-base sm:text-xs font-mono"
+                  style={{
+                    backgroundColor: 'var(--bg-card)',
+                    color: 'var(--ink)',
+                    border: '1px solid var(--border-warm)',
+                  }}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Forget Room on This Device */}
+          <div className="pt-2" style={{ borderTop: '1px solid var(--border-warm)' }}>
+            {!confirmForget ? (
+              <button
+                type="button"
+                onClick={() => setConfirmForget(true)}
+                className="w-full min-h-[42px] rounded-xl text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                style={{ color: 'var(--ink-faint)' }}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {t(lang, '从本设备移除这个角落记录', 'Forget this nook on this device')}
+              </button>
+            ) : (
+              <div
+                className="rounded-2xl p-3 space-y-2.5"
+                style={{ backgroundColor: 'var(--terracotta-soft)', border: '1px solid var(--terracotta)' }}
+              >
+                <p className="text-xs leading-relaxed" style={{ color: 'var(--ink)' }}>
+                  {t(
+                    lang,
+                    '这会清除本设备上的座位凭证和列表记录（不影响房间本身，如有回归链接可再进入）。确认移除吗？',
+                    'This clears your local seat and list entry on this device (the room itself remains intact). Remove?'
+                  )}
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmForget(false)}
+                    className="flex-1 min-h-[40px] rounded-xl text-xs font-semibold cursor-pointer"
+                    style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-soft)' }}
+                  >
+                    {t(lang, '先留着', 'Cancel')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onForgetRoom}
+                    className="flex-1 min-h-[40px] rounded-xl text-xs font-semibold cursor-pointer"
+                    style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+                  >
+                    {t(lang, '确认移除', 'Yes, forget')}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {/* Invite Link Card */}
+          <div className="rounded-2xl p-3.5 space-y-2.5" style={{ backgroundColor: 'var(--bg-muted)' }}>
+            <div className="text-xs font-semibold">{t(lang, '邀请另一位（免下载 3 秒进入）', 'Invite your +1 (3s browser join)')}</div>
+            <div className="text-xs font-mono truncate px-3 py-2 rounded-xl" style={{ backgroundColor: 'var(--bg-card)' }}>
+              {roomUrl}
+            </div>
+            <button
+              type="button"
+              onClick={handleCopyInvite}
+              className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl text-xs font-semibold cursor-pointer"
+              style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+            >
+              {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied
+                ? t(lang, '已复制温暖邀请文案 ✓', 'Warm invite copied ✓')
+                : t(lang, '一键复制微信/短信邀请文案', 'Copy warm invite message')}
+            </button>
+            {inviteManualCopy && (
+              <div className="space-y-1 pt-1">
+                <p className="text-[11px]" style={{ color: 'var(--ink-soft)' }}>
+                  {t(lang, '当前浏览器不支持自动复制，请长按或全选下方文案：', 'Select and copy the invite message below:')}
+                </p>
+                <textarea
+                  readOnly
+                  rows={3}
+                  value={inviteText}
+                  onFocus={(e) => e.currentTarget.select()}
+                  aria-label={t(lang, '邀请文案', 'Invite message')}
+                  className="w-full p-2.5 rounded-xl text-base sm:text-xs leading-relaxed resize-none"
+                  style={{
+                    backgroundColor: 'var(--bg-card)',
+                    color: 'var(--ink)',
+                    border: '1px solid var(--border-warm)',
+                  }}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Privacy & Room Lock */}
+          <div className="space-y-3 pt-2" style={{ borderTop: '1px solid var(--border-warm)' }}>
+            <div className="text-xs font-semibold flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5" style={{ color: 'var(--sage)' }} />
+              {t(lang, '隐私与访问保护', 'Privacy & Protection')}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onUpdateSettings({ locked: !snapshot.locked })}
+              className="w-full flex items-center justify-between gap-2 p-3 min-h-[54px] rounded-2xl text-left cursor-pointer"
+              style={{ backgroundColor: 'var(--bg-muted)' }}
+            >
+              <div className="flex items-center gap-2.5">
+                {snapshot.locked ? (
+                  <Lock className="w-4 h-4 shrink-0" style={{ color: 'var(--terracotta)' }} />
+                ) : (
+                  <Unlock className="w-4 h-4 shrink-0" style={{ color: 'var(--sage)' }} />
+                )}
+                <div>
+                  <div className="text-xs font-semibold">
+                    {snapshot.locked
+                      ? t(lang, '角落已锁定（仅现有成员可进）', 'Nook is locked (members only)')
+                      : t(lang, '满 2 人后锁定角落', 'Lock nook to current members')}
+                  </div>
+                  <div className="text-[11px]" style={{ color: 'var(--ink-soft)' }}>
+                    {t(lang, '开启后即使链接转发也不会有陌生人闯入', 'Blocks any new visitor even with the URL')}
+                  </div>
+                </div>
+              </div>
+              <span
+                className="text-xs font-semibold px-2.5 py-1 rounded-full shrink-0"
+                style={{
+                  backgroundColor: snapshot.locked ? 'var(--terracotta-fill)' : 'var(--bg-card)',
+                  color: snapshot.locked ? 'var(--on-terracotta)' : 'var(--ink-soft)',
+                }}
+              >
+                {snapshot.locked ? t(lang, '已开启', 'ON') : t(lang, '未开启', 'OFF')}
+              </span>
+            </button>
+
+            <div className="space-y-1.5">
+              <label htmlFor={passId} className="sr-only">
+                {t(lang, '4 位数字口令', '4-digit passcode')}
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id={passId}
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={passcodeInput}
+                  onChange={(e) => {
+                    setPasscodeInput(e.target.value.replace(/\D/g, '').slice(0, 4));
+                    if (passcodeFeedback) setPasscodeFeedback(null);
+                  }}
+                  placeholder={
+                    snapshot.hasPasscode
+                      ? t(lang, '输入新 4 位口令，留空点清除', 'New 4-digit code (blank clears)')
+                      : t(lang, '可选：设置 4 位数字入房口令', 'Optional: set 4-digit passcode')
+                  }
+                  className="flex-1 min-w-0 min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm"
+                  style={{
+                    backgroundColor: 'var(--bg-muted)',
+                    color: 'var(--ink)',
+                    border: '1px solid var(--border-warm)',
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={handleSavePasscode}
+                  className="min-h-[44px] px-4 rounded-xl text-xs font-semibold cursor-pointer shrink-0"
+                  style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink)', border: '1px solid var(--border-warm)' }}
+                >
+                  {passcodeInput ? t(lang, '设置', 'Set') : snapshot.hasPasscode ? t(lang, '清除', 'Clear') : t(lang, '保存', 'Save')}
+                </button>
+              </div>
+              {passcodeFeedback && (
+                <p
+                  role="status"
+                  className="text-xs px-1"
+                  style={{ color: passcodeFeedback.type === 'ok' ? 'var(--sage)' : 'var(--terracotta)' }}
+                >
+                  {passcodeFeedback.text}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </ModalDialog>
+  );
+}

@@ -1,0 +1,619 @@
+import { useEffect, useId, useState } from 'react';
+import { AVATARS, t, VIBES } from '@shared/i18n';
+import type {
+  AvatarId,
+  CreateRoomResponse,
+  Lang,
+  RelationshipVibe,
+  RoomMetaResponse,
+} from '@shared/protocol';
+import { audioEngine } from '@web/lib/audioEngine';
+import {
+  loadGlobalProfile,
+  loadRecentRooms,
+  loadRoomMemberIdMap,
+  recordRecentRoom,
+  removeRecentRoom,
+  saveRoomProfile,
+  type RecentRoom,
+} from '@web/lib/storage';
+import { ArrowRight, Globe, KeyRound, Moon, Pencil, Sun, X } from 'lucide-react';
+import { AvatarIcon } from './AvatarIcon';
+import { LandingWindowsillHero } from './LandingWindowsillHero';
+
+interface LandingViewProps {
+  lang: Lang;
+  isDark: boolean;
+  onToggleLang: () => void;
+  onToggleTheme: () => void;
+  onEnterRoom: (roomId: string) => void;
+}
+
+export function LandingView({
+  lang,
+  isDark,
+  onToggleLang,
+  onToggleTheme,
+  onEnterRoom,
+}: LandingViewProps) {
+  const savedProfile = loadGlobalProfile();
+  const [recentRooms, setRecentRooms] = useState<RecentRoom[]>(() => loadRecentRooms());
+  const [roomStatuses, setRoomStatuses] = useState<Record<string, RoomMetaResponse>>({});
+
+  const [nickname, setNickname] = useState(savedProfile?.nickname ?? '');
+  const [avatar, setAvatar] = useState<AvatarId>(savedProfile?.avatar ?? 'cat');
+  const [showAvatarPicker, setShowAvatarPicker] = useState(false);
+  const [vibe, setVibe] = useState<RelationshipVibe>('justus');
+  const [showPasscode, setShowPasscode] = useState(false);
+  const [passcode, setPasscode] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+
+  const [joinCode, setJoinCode] = useState('');
+  const [joinError, setJoinError] = useState<string | null>(null);
+
+  const nicknameId = useId();
+  const joinId = useId();
+
+  useEffect(() => {
+    return () => {
+      audioEngine.stop();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (recentRooms.length === 0) return;
+    let active = true;
+    const roomIds = recentRooms.map((r) => r.roomId);
+    fetch('/api/rooms/status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        roomIds,
+        memberIds: loadRoomMemberIdMap(roomIds),
+      }),
+    })
+      .then((r) => r.json() as Promise<{ rooms?: RoomMetaResponse[] }>)
+      .then((data) => {
+        if (!active || !Array.isArray(data.rooms)) return;
+        const map: Record<string, RoomMetaResponse> = {};
+        for (const item of data.rooms) map[item.roomId] = item;
+        setRoomStatuses(map);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [recentRooms.length]);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = nickname.trim();
+    if (!cleanName) {
+      setCreateError(t(lang, '先给自己取个温柔的昵称吧', 'Please enter a nickname first'));
+      return;
+    }
+    if (passcode && !/^\d{4}$/.test(passcode)) {
+      setCreateError(t(lang, '口令需要是 4 位数字哦', 'Passcode must be 4 digits'));
+      return;
+    }
+
+    audioEngine.stop();
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const res = await fetch('/api/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nickname: cleanName,
+          avatar,
+          vibe,
+          passcode: passcode || undefined,
+        }),
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(err.error || t(lang, '创建失败，请稍后再试', 'Could not open nook, please retry'));
+      }
+      const data = (await res.json()) as CreateRoomResponse;
+      saveRoomProfile(data.roomId, {
+        memberId: data.memberId,
+        nickname: cleanName,
+        avatar,
+      });
+      recordRecentRoom(data.roomId, { vibe });
+      onEnterRoom(data.roomId);
+    } catch (err) {
+      setCreateError(
+        err instanceof Error
+          ? err.message
+          : t(lang, '创建失败，请稍后重试', 'Could not create nook, please try again')
+      );
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleJoinByCode = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = joinCode.trim();
+    if (!trimmed) {
+      setJoinError(t(lang, '请粘贴房号或邀请链接', 'Paste a room code or invite link'));
+      return;
+    }
+    const match = trimmed.match(/\/r\/([a-z0-9]{6,12})/i) ?? trimmed.match(/^([a-z0-9]{6,12})$/i);
+    if (!match) {
+      setJoinError(
+        t(lang, '没有识别到有效房号，试试粘贴完整链接', 'No valid room code found — try pasting the full link')
+      );
+      return;
+    }
+    setJoinError(null);
+    audioEngine.stop();
+    onEnterRoom(match[1].toLowerCase());
+  };
+
+  const handleForgetRoom = (roomId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    removeRecentRoom(roomId);
+    setRecentRooms((prev) => prev.filter((r) => r.roomId !== roomId));
+  };
+
+  const currentAvatarLabel = AVATARS.find((a) => a.id === avatar);
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      {/* Compact Header */}
+      <header className="w-full max-w-5xl mx-auto px-4 pt-3.5 pb-1 flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <img src="/icon.svg" alt="TwoNook" className="w-8 h-8 rounded-xl" />
+          <span className="font-serif-editorial text-lg font-semibold tracking-tight">TwoNook</span>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onToggleLang}
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-full text-xs font-medium cursor-pointer transition-colors"
+            style={{
+              backgroundColor: 'var(--bg-card)',
+              border: '1px solid var(--border-warm)',
+              color: 'var(--ink-soft)',
+            }}
+          >
+            <Globe className="w-3.5 h-3.5" />
+            {lang === 'zh' ? 'EN' : '中文'}
+          </button>
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label={t(lang, '切换昼夜氛围', 'Toggle day and night theme')}
+            className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors"
+            style={{
+              backgroundColor: 'var(--bg-card)',
+              border: '1px solid var(--border-warm)',
+              color: 'var(--ink-soft)',
+            }}
+          >
+            {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+        </div>
+      </header>
+
+      {/* Main Editorial Two-Column Sanctuary (Single Column on Mobile, Above-the-Fold CTA on Both!) */}
+      <main className="flex-1 w-full max-w-5xl mx-auto px-4 py-3 sm:py-6 space-y-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-start">
+          {/* Left Stage: Living Windowsill Hero + Calm Editorial Copy */}
+          <section className="lg:col-span-7 space-y-4">
+            <LandingWindowsillHero lang={lang} isDark={isDark} />
+
+            <div className="space-y-2 px-0.5">
+              <h1 className="font-serif-editorial text-2xl sm:text-4xl font-semibold leading-[1.18]">
+                {t(lang, '两个人的安静角落', 'A quiet nook for two.')}
+              </h1>
+              <p
+                className="text-sm sm:text-base leading-relaxed max-w-xl"
+                style={{ color: 'var(--ink-soft)' }}
+              >
+                {t(
+                  lang,
+                  '免下载发链接 3 秒进入。同听一场窗外细雨、轻碰水波纹、玩几道盲盒默契翻牌、一起涂鸦，静静养一扇永不枯萎的治愈窗台。',
+                  'Share a link and step inside in 3 seconds. Listen to rain together, send soft ripples, flip blind prompts, sketch side by side, and grow a windowsill that never wilts.'
+                )}
+              </p>
+            </div>
+
+            {/* Understated Editorial Cues (Desktop only above fold, no icon-tile SaaS boxes) */}
+            <dl
+              className="hidden lg:grid grid-cols-3 gap-5 pt-3"
+              style={{ borderTop: '1px solid var(--border-warm)' }}
+            >
+              <div>
+                <dt className="font-serif-editorial text-sm font-semibold">
+                  {t(lang, '同听细雨与轻碰', 'Rain & soft ripples')}
+                </dt>
+                <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                  {t(lang, '四条即时环境音与静心陪伴钟，不说话也不尴尬。', 'Synced rain, hearth & quiet timers for wordless company.')}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-serif-editorial text-sm font-semibold">
+                  {t(lang, '双人盲答翻牌', 'Blind prompt flips')}
+                </dt>
+                <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                  {t(lang, '48 道双语题加自由出题，同时翻牌并存下拍立得。', '48 curated prompts plus custom questions, saved as Polaroids.')}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-serif-editorial text-sm font-semibold">
+                  {t(lang, '永不断签的窗台', 'Zero-streak windowsill')}
+                </dt>
+                <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                  {t(lang, '没有火花熄灭或打卡压力，相处久了自然长出风景。', 'No dying streaks or chores — keepsakes bloom naturally.')}
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          {/* Right Column: Compact 3-Second Create Form (CTA Above the Fold!) */}
+          <section className="lg:col-span-5 space-y-3.5">
+            <form onSubmit={handleCreate} className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3.5">
+              <div>
+                <h2 className="font-serif-editorial text-lg font-semibold">
+                  {t(lang, '点亮一扇窗台', 'Light up a window')}
+                </h2>
+                <p className="text-xs mt-0.5" style={{ color: 'var(--ink-soft)' }}>
+                  {t(lang, '无需注册手机号，起个昵称就能生成专属链接', 'No signup — pick a name and share your private link')}
+                </p>
+              </div>
+
+              {/* Nickname + Inline Tappable Avatar Badge */}
+              <div className="space-y-1.5">
+                <label htmlFor={nicknameId} className="text-xs font-semibold block" style={{ color: 'var(--ink-soft)' }}>
+                  {t(lang, '你的昵称与头像', 'Your nickname & avatar')}
+                </label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAvatarPicker((v) => !v)}
+                    aria-expanded={showAvatarPicker}
+                    aria-label={t(
+                      lang,
+                      `切换头像（当前：${currentAvatarLabel?.zh ?? '小猫'}）`,
+                      `Change avatar (current: ${currentAvatarLabel?.en ?? 'Cat'})`
+                    )}
+                    className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 cursor-pointer transition-transform active:scale-95 relative"
+                    style={{
+                      backgroundColor: 'var(--sage-soft)',
+                      border: '1.5px solid var(--sage)',
+                    }}
+                  >
+                    <AvatarIcon avatar={avatar} size={36} />
+                    <span
+                      aria-hidden="true"
+                      className="w-[18px] h-[18px] rounded-full flex items-center justify-center absolute -bottom-1 -right-1 shadow-sm"
+                      style={{
+                        backgroundColor: 'var(--bg-card)',
+                        border: '1px solid var(--border-warm)',
+                        color: 'var(--ink-soft)',
+                      }}
+                    >
+                      <Pencil className="w-2.5 h-2.5" />
+                    </span>
+                  </button>
+
+                  <input
+                    id={nicknameId}
+                    type="text"
+                    maxLength={24}
+                    value={nickname}
+                    onChange={(e) => {
+                      setNickname(e.target.value);
+                      if (createError) setCreateError(null);
+                    }}
+                    placeholder={t(lang, '例如：阿柚 / 小满 / Mia', 'e.g. Mia, Kai, Peaches')}
+                    className="flex-1 min-w-0 min-h-[48px] px-3.5 rounded-2xl text-base sm:text-sm"
+                    style={{
+                      backgroundColor: 'var(--bg-muted)',
+                      color: 'var(--ink)',
+                      border: '1px solid var(--border-warm)',
+                    }}
+                  />
+                </div>
+
+                {/* Progressive Disclosure Avatar Picker */}
+                {showAvatarPicker && (
+                  <div className="grid grid-cols-6 gap-1.5 pt-1.5">
+                    {AVATARS.map((item) => {
+                      const selected = avatar === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setAvatar(item.id);
+                            setShowAvatarPicker(false);
+                          }}
+                          aria-label={t(lang, item.zh, item.en)}
+                          aria-pressed={selected}
+                          className="min-h-[48px] p-1 rounded-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-all"
+                          style={{
+                            backgroundColor: selected ? 'var(--sage-soft)' : 'var(--bg-muted)',
+                            border: `1.5px solid ${selected ? 'var(--sage)' : 'transparent'}`,
+                          }}
+                        >
+                          <AvatarIcon avatar={item.id} size={28} />
+                          <span className="text-[10px]" style={{ color: 'var(--ink-soft)' }}>
+                            {t(lang, item.zh, item.en)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Compact 4-Option Relationship Vibe */}
+              <div className="space-y-1.5">
+                <span className="text-xs font-semibold block" style={{ color: 'var(--ink-soft)' }}>
+                  {t(lang, '相处氛围（全关系友好）', 'Vibe (for any pair)')}
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {VIBES.map((v) => {
+                    const selected = vibe === v.id;
+                    return (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={() => setVibe(v.id)}
+                        aria-pressed={selected}
+                        className="min-h-[44px] px-3 py-2 rounded-xl text-left transition-all cursor-pointer active:scale-[0.98]"
+                        style={{
+                          backgroundColor: selected ? 'var(--terracotta-soft)' : 'var(--bg-muted)',
+                          border: `1.5px solid ${selected ? 'var(--terracotta)' : 'transparent'}`,
+                        }}
+                      >
+                        <div
+                          className="text-xs font-semibold"
+                          style={{ color: selected ? 'var(--terracotta)' : 'var(--ink)' }}
+                        >
+                          {t(lang, v.zh, v.en)}
+                        </div>
+                        <div className="text-[11px] truncate" style={{ color: 'var(--ink-soft)' }}>
+                          {t(lang, v.descZh, v.descEn)}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {createError && (
+                <p
+                  role="alert"
+                  className="text-xs font-medium px-3 py-2 rounded-xl"
+                  style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}
+                >
+                  {createError}
+                </p>
+              )}
+
+              {/* Primary CTA — Always Visible Above the Fold! */}
+              <button
+                type="submit"
+                disabled={creating}
+                className="w-full min-h-[48px] rounded-2xl text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-[0.99] disabled:opacity-60"
+                style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+              >
+                <span>
+                  {creating ? t(lang, '正在点亮窗台…', 'Opening your nook...') : t(lang, '留一个两人角落', 'Create a Nook')}
+                </span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+
+              {/* Optional 4-digit Passcode Toggle tucked neatly below CTA */}
+              <div className="pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => setShowPasscode((v) => !v)}
+                  className="inline-flex items-center gap-1.5 min-h-[40px] text-xs font-medium cursor-pointer"
+                  style={{ color: 'var(--ink-soft)' }}
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  {showPasscode
+                    ? t(lang, '收起 4 位角落口令', 'Hide optional passcode')
+                    : t(lang, '可选：加一道 4 位角落口令', 'Optional: add a 4-digit passcode')}
+                </button>
+
+                {showPasscode && (
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
+                    aria-label={t(lang, '4 位数字口令', '4-digit passcode')}
+                    value={passcode}
+                    onChange={(e) => setPasscode(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    placeholder={t(lang, '输入 4 位数字（例如 1024）', '4 digits (e.g. 1024)')}
+                    className="mt-1.5 w-full min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm"
+                    style={{
+                      backgroundColor: 'var(--bg-muted)',
+                      color: 'var(--ink)',
+                      border: '1px solid var(--border-warm)',
+                    }}
+                  />
+                )}
+              </div>
+            </form>
+
+            {/* Join Existing Room by Code or Pasted WeChat Invite */}
+            <form onSubmit={handleJoinByCode} className="nook-card rounded-[20px] p-3.5 space-y-2">
+              <label htmlFor={joinId} className="sr-only">
+                {t(lang, '输入房号或邀请链接', 'Enter room code or invite link')}
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id={joinId}
+                  type="text"
+                  value={joinCode}
+                  onChange={(e) => {
+                    setJoinCode(e.target.value);
+                    if (joinError) setJoinError(null);
+                  }}
+                  placeholder={t(lang, '粘贴房号或邀请链接', 'Paste a room code or invite link')}
+                  className="flex-1 min-w-0 min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm"
+                  style={{
+                    backgroundColor: 'var(--bg-muted)',
+                    color: 'var(--ink)',
+                    border: '1px solid var(--border-warm)',
+                  }}
+                />
+                <button
+                  type="submit"
+                  className="min-h-[44px] px-4 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer transition-opacity shrink-0"
+                  style={{
+                    backgroundColor: joinCode.trim() ? 'var(--terracotta-fill)' : 'var(--bg-muted)',
+                    color: joinCode.trim() ? 'var(--on-terracotta)' : 'var(--ink-soft)',
+                    border: '1px solid var(--border-warm)',
+                  }}
+                >
+                  {t(lang, '进入角落', 'Join')}
+                </button>
+              </div>
+              {joinError && (
+                <p role="alert" className="text-xs px-1" style={{ color: 'var(--terracotta)' }}>
+                  {joinError}
+                </p>
+              )}
+            </form>
+
+            {/* Recent 1-on-1 Nooks with Live Status & Remove Button */}
+            {recentRooms.length > 0 && (
+              <div className="nook-card rounded-[20px] p-4 space-y-2.5">
+                <div className="flex items-center justify-between px-0.5">
+                  <span className="text-xs font-semibold" style={{ color: 'var(--ink-soft)' }}>
+                    {t(lang, '我的 1 对 1 角落', 'My 1-on-1 Nooks')}
+                  </span>
+                  <span className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>
+                    {t(lang, '实时状态', 'Live status')}
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {recentRooms.map((r) => {
+                    const meta = roomStatuses[r.roomId];
+                    const expired = meta && !meta.exists;
+                    const partnerJoined = Boolean(meta?.exists && (meta.memberCount ?? 0) >= 2);
+                    const partnerOnline = Boolean(meta?.exists && meta.partnerOnline);
+                    const title =
+                      r.customLabel ||
+                      (r.partnerName
+                        ? t(lang, `与 ${r.partnerName}`, `With ${r.partnerName}`)
+                        : meta?.memberNames && meta.memberNames.length >= 2
+                        ? meta.memberNames.join(' & ')
+                        : `#${r.roomId}`);
+
+                    return (
+                      <div
+                        key={r.roomId}
+                        className="flex items-center gap-1.5 rounded-xl px-3 py-2"
+                        style={{
+                          backgroundColor: 'var(--bg-muted)',
+                          border: '1px solid var(--border-warm)',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          disabled={Boolean(expired)}
+                          onClick={() => onEnterRoom(r.roomId)}
+                          className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed min-h-[36px]"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold truncate">{title}</div>
+                            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                              {!meta ? (
+                                <span className="text-[11px] font-mono" style={{ color: 'var(--ink-faint)' }}>
+                                  #{r.roomId}
+                                </span>
+                              ) : expired ? (
+                                <span className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>
+                                  {t(lang, '已过期清理', 'Expired')}
+                                </span>
+                              ) : partnerOnline ? (
+                                <span className="text-[11px] font-semibold" style={{ color: 'var(--sage)' }}>
+                                  ● {t(lang, '对方在线', 'Partner online')}
+                                </span>
+                              ) : partnerJoined ? (
+                                <span className="text-[11px]" style={{ color: 'var(--sage)' }}>
+                                  ✓ {t(lang, '已接受邀请', 'Joined')}
+                                </span>
+                              ) : (
+                                <span className="text-[11px]" style={{ color: 'var(--terracotta)' }}>
+                                  {t(lang, '等待对方接受邀请', 'Waiting for invite')}
+                                </span>
+                              )}
+                              {meta?.exists && meta.hasPendingPrompt && (
+                                <span className="text-[11px]" style={{ color: 'var(--terracotta)' }}>
+                                  · {t(lang, '有待翻牌', 'Prompt waiting')}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          {!expired && <ArrowRight className="w-3.5 h-3.5 shrink-0 opacity-60" />}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => handleForgetRoom(r.roomId, e)}
+                          aria-label={t(lang, `从列表移除 ${title}`, `Remove ${title} from list`)}
+                          className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                          style={{ color: 'var(--ink-faint)' }}
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Mobile Editorial Summary Lines (Clean Typography, Zero Boxed SaaS Cards) */}
+        <dl
+          className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 lg:hidden"
+          style={{ borderTop: '1px solid var(--border-warm)' }}
+        >
+          <div>
+            <dt className="font-serif-editorial text-sm font-semibold">
+              {t(lang, '同听细雨与轻碰', 'Rain & soft ripples')}
+            </dt>
+            <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+              {t(lang, '四条即时环境音与静心陪伴钟，不说话也不尴尬。', 'Synced rain, hearth & quiet timers for wordless company.')}
+            </dd>
+          </div>
+          <div>
+            <dt className="font-serif-editorial text-sm font-semibold">
+              {t(lang, '双人盲答翻牌', 'Blind prompt flips')}
+            </dt>
+            <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+              {t(lang, '48 道双语题加自由出题，同时翻牌并存下拍立得。', '48 curated prompts plus custom questions, saved as Polaroids.')}
+            </dd>
+          </div>
+          <div>
+            <dt className="font-serif-editorial text-sm font-semibold">
+              {t(lang, '永不断签的窗台', 'Zero-streak windowsill')}
+            </dt>
+            <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+              {t(lang, '没有火花熄灭或打卡压力，相处久了自然长出风景。', 'No dying streaks or chores — keepsakes bloom naturally.')}
+            </dd>
+          </div>
+        </dl>
+      </main>
+
+      <footer className="py-5 text-center text-xs" style={{ color: 'var(--ink-faint)' }}>
+        TwoNook · {t(lang, '无焦虑打卡 · 温柔陪伴', 'No streaks, no guilt — just quiet company')}
+      </footer>
+    </div>
+  );
+}

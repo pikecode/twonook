@@ -1,0 +1,305 @@
+export type Lang = 'zh' | 'en';
+
+export type RelationshipVibe = 'couple' | 'besties' | 'study' | 'justus';
+
+export type AvatarId = 'cat' | 'rabbit' | 'bear' | 'cloud' | 'star' | 'teacup';
+
+export type MoodId = 'rain' | 'slacking' | 'busy' | 'sleepy' | 'none';
+
+export type NudgeId = 'missing' | 'hug' | 'water' | 'breath';
+
+export type SoundTrackId = 'rain' | 'fireplace' | 'wind' | 'pink';
+
+export type PromptPackId = 'couple' | 'besties' | 'icebreaker' | 'latenight' | 'custom';
+
+export type ReactionId = 'heart' | 'leaf' | 'sparkle' | 'laugh';
+
+export interface RoomMember {
+  id: string;
+  nickname: string;
+  avatar: AvatarId;
+  mood: MoodId;
+  online: boolean;
+  joinedAt: number;
+  lastSeenAt: number;
+}
+
+export interface SoundscapeState {
+  active: boolean;
+  track: SoundTrackId;
+  startedBy: string | null;
+  startedAt: number | null;
+}
+
+export interface FocusState {
+  active: boolean;
+  durationSec: number;
+  endsAt: number | null;
+  label: string;
+  startedBy: string | null;
+  rewarded?: boolean;
+}
+
+export interface PromptRoundState {
+  roundId: string;
+  packId: PromptPackId;
+  promptId: string;
+  customQuestion?: string;
+  startedBy: string;
+  createdAt: number;
+  /** Member IDs that have locked in an answer (never exposes text before reveal). */
+  submittedIds: string[];
+  /** Member IDs currently typing. */
+  typingIds: string[];
+  revealed: boolean;
+  revealedAt: number | null;
+  answers: Record<string, string>;
+  reactions: Record<string, ReactionId>;
+}
+
+export interface PromptHistoryItem {
+  roundId: string;
+  packId: PromptPackId;
+  promptId: string;
+  customQuestion?: string;
+  revealedAt: number;
+  answers: Record<string, string>;
+  reactions: Record<string, ReactionId>;
+  memberSnapshots: Record<string, { nickname: string; avatar: AvatarId }>;
+}
+
+export interface DoodlePoint {
+  /** Normalized 0..1 coordinates so every screen size draws identically */
+  x: number;
+  y: number;
+}
+
+export interface DoodleStroke {
+  id: string;
+  authorId: string;
+  color: string;
+  width: number;
+  isEraser?: boolean;
+  points: DoodlePoint[];
+}
+
+export interface WallNote {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar: AvatarId;
+  caption: string;
+  strokes: DoodleStroke[];
+  createdAt: number;
+}
+
+export interface NudgeEvent {
+  id: string;
+  nudgeId: NudgeId;
+  fromId: string;
+  fromName: string;
+  fromAvatar: AvatarId;
+  createdAt: number;
+}
+
+export interface CatPetEvent {
+  byId: string;
+  byName: string;
+  at: number;
+}
+
+export interface RoomSnapshot {
+  roomId: string;
+  vibe: RelationshipVibe;
+  createdAt: number;
+  serverNow?: number;
+  hasPasscode: boolean;
+  locked: boolean;
+  warmthPoints: number;
+  members: RoomMember[];
+  soundscape: SoundscapeState;
+  focus: FocusState;
+  promptRound: PromptRoundState | null;
+  promptHistory: PromptHistoryItem[];
+  doodleStrokes: DoodleStroke[];
+  wallNotes: WallNote[];
+  recentNudge: NudgeEvent | null;
+  recentCatPet?: CatPetEvent | null;
+}
+
+export interface CreateRoomRequest {
+  nickname: string;
+  avatar: AvatarId;
+  vibe: RelationshipVibe;
+  passcode?: string;
+}
+
+export interface CreateRoomResponse {
+  roomId: string;
+  memberId: string;
+}
+
+export interface RoomMetaResponse {
+  exists: boolean;
+  roomId: string;
+  vibe?: RelationshipVibe;
+  hasPasscode?: boolean;
+  locked?: boolean;
+  memberCount?: number;
+  onlineCount?: number;
+  partnerOnline?: boolean;
+  memberNames?: string[];
+  warmthPoints?: number;
+  hasPendingPrompt?: boolean;
+  soundscapeActive?: boolean;
+  soundscapeTrack?: SoundTrackId;
+}
+
+// Client -> Server WebSocket messages
+export type ClientMessage =
+  | {
+      type: 'join';
+      memberId: string;
+      nickname: string;
+      avatar: AvatarId;
+      passcode?: string;
+      reclaim?: boolean;
+    }
+  | {
+      type: 'update_profile';
+      nickname: string;
+      avatar: AvatarId;
+    }
+  | {
+      type: 'set_mood';
+      mood: MoodId;
+    }
+  | {
+      type: 'send_nudge';
+      nudgeId: NudgeId;
+    }
+  | {
+      type: 'pet_cat';
+    }
+  | {
+      type: 'set_soundscape';
+      active: boolean;
+      track: SoundTrackId;
+    }
+  | {
+      type: 'set_focus';
+      action: 'start' | 'stop' | 'complete';
+      durationSec?: number;
+      label?: string;
+    }
+  | {
+      type: 'draw_prompt';
+      packId: PromptPackId;
+      promptId: string;
+      customQuestion?: string;
+    }
+  | {
+      type: 'prompt_typing';
+      isTyping: boolean;
+    }
+  | {
+      type: 'submit_prompt';
+      roundId: string;
+      answer: string;
+    }
+  | {
+      type: 'react_prompt';
+      roundId: string;
+      targetMemberId: string;
+      reaction: ReactionId;
+    }
+  | {
+      type: 'stroke_start';
+      stroke: DoodleStroke;
+    }
+  | {
+      type: 'stroke_append';
+      strokeId: string;
+      points: DoodlePoint[];
+    }
+  | {
+      type: 'stroke_end';
+      strokeId: string;
+    }
+  | {
+      type: 'stroke_commit';
+      stroke: DoodleStroke;
+    }
+  | {
+      type: 'doodle_undo';
+    }
+  | {
+      type: 'doodle_clear';
+    }
+  | {
+      type: 'pin_note';
+      caption: string;
+    }
+  | {
+      type: 'delete_note';
+      noteId: string;
+    }
+  | {
+      type: 'update_room_settings';
+      locked?: boolean;
+      vibe?: RelationshipVibe;
+      passcode?: string;
+    }
+  | {
+      type: 'ping';
+    };
+
+// Server -> Client WebSocket messages
+export type ServerMessage =
+  | {
+      type: 'snapshot';
+      snapshot: RoomSnapshot;
+      selfId: string;
+    }
+  | {
+      type: 'error';
+      code:
+        | 'PASSCODE_REQUIRED'
+        | 'PASSCODE_INVALID'
+        | 'ROOM_LOCKED'
+        | 'ROOM_FULL'
+        | 'ROOM_NOT_FOUND'
+        | 'BAD_REQUEST';
+      message: string;
+    }
+  | {
+      type: 'nudge';
+      event: NudgeEvent;
+      warmthPoints: number;
+    }
+  | {
+      type: 'cat_petted';
+      byId: string;
+      byName: string;
+      at: number;
+    }
+  | {
+      type: 'stroke_start';
+      stroke: DoodleStroke;
+    }
+  | {
+      type: 'stroke_append';
+      strokeId: string;
+      points: DoodlePoint[];
+    }
+  | {
+      type: 'stroke_end';
+      strokeId: string;
+    }
+  | {
+      type: 'stroke_commit';
+      stroke: DoodleStroke;
+    }
+  | {
+      type: 'pong';
+    };
