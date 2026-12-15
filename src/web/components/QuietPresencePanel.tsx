@@ -112,11 +112,13 @@ export function QuietPresencePanel({
   const [remainingSec, setRemainingSec] = useState<number>(0);
   const [recentTappedNudge, setRecentTappedNudge] = useState<NudgeId | null>(null);
   const [whisperDraft, setWhisperDraft] = useState<string>('');
+  const [whisperComposerOpen, setWhisperComposerOpen] = useState<boolean>(false);
   const [showAllWhispers, setShowAllWhispers] = useState<boolean>(false);
   const completedRef = useRef(false);
   const clockOffsetRef = useRef(0);
   const focusLabelId = useId();
   const whisperInputId = useId();
+  const whisperInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (typeof serverNow === 'number' && Number.isFinite(serverNow)) {
@@ -234,138 +236,169 @@ export function QuietPresencePanel({
           })()}
       </section>
 
-      {/* 1.5. Async Sill Whispers (Leave a calm paper note for when the other person returns!) */}
-      <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="font-serif-editorial text-base font-semibold flex items-center gap-2">
-            <StickyNote className="w-4 h-4" style={{ color: 'var(--terracotta)' }} />
-            {t(lang, '角落留言条', 'Sill Notes')}
-          </h2>
-          {whispers.length > 2 ? (
-            <button
-              type="button"
-              onClick={() => setShowAllWhispers((v) => !v)}
-              className="text-xs font-medium cursor-pointer min-h-[32px] px-2"
-              style={{ color: 'var(--sage)' }}
-            >
-              {showAllWhispers
-                ? t(lang, '收起', 'Show less')
-                : t(lang, `展开全部（${whispers.length}）`, `View all (${whispers.length})`)}
-            </button>
-          ) : (
-            <span className="text-xs" style={{ color: 'var(--ink-faint)' }}>
-              {t(lang, '不在场也能看到', 'Saved for later')}
+      {/* 1.5. Async Sill Whispers — Compact 1-line bar when empty, auto-expands when notes exist! */}
+      {whispers.length === 0 && !whisperComposerOpen ? (
+        <button
+          type="button"
+          onClick={() => {
+            setWhisperComposerOpen(true);
+            window.setTimeout(() => whisperInputRef.current?.focus(), 40);
+          }}
+          className="w-full nook-card rounded-2xl px-4 min-h-[46px] flex items-center justify-between gap-2 text-left cursor-pointer transition-all active:scale-[0.99]"
+        >
+          <span className="inline-flex items-center gap-2 min-w-0">
+            <StickyNote className="w-4 h-4 shrink-0" style={{ color: 'var(--terracotta)' }} />
+            <span className="text-xs sm:text-sm truncate" style={{ color: 'var(--ink-soft)' }}>
+              {t(lang, '给不在场的 TA 留张窗台纸条…', 'Leave a note on the sill for later...')}
             </span>
-          )}
-        </div>
-
-        {visibleWhispers.length > 0 && (
-          <div className="space-y-2">
-            {visibleWhispers.map((w) => {
-              const isSelf = w.authorId === selfId;
-              const isFreshFromPartner = !isSelf && w.createdAt > seenWhisperBaseline;
-              const likedByMe = Boolean(w.likedBy?.includes(selfId));
-              const likedByPartner = Boolean(w.likedBy?.some((id) => id !== w.authorId));
-              return (
-                <div
-                  key={w.id}
-                  className="rounded-2xl px-3 py-2.5 flex items-start gap-2.5"
-                  style={{
-                    backgroundColor: isFreshFromPartner ? 'var(--terracotta-soft)' : 'var(--bg-muted)',
-                    border: `1px solid ${isFreshFromPartner ? 'var(--terracotta)' : 'transparent'}`,
-                  }}
-                >
-                  <AvatarIcon avatar={w.authorAvatar} size={24} className="mt-0.5 shrink-0" />
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-xs font-semibold truncate">{w.authorName}</span>
-                      <span className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>
-                        · {formatRelativeAgo(lang, w.createdAt)}
-                      </span>
-                      {isFreshFromPartner && (
-                        <span
-                          className="text-[10px] font-semibold px-1.5 py-0.2 rounded-full"
-                          style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
-                        >
-                          {t(lang, '新留言', 'New')}
-                        </span>
-                      )}
-                      {isSelf && likedByPartner && (
-                        <span
-                          className="inline-flex items-center gap-0.5 text-[11px] font-medium px-1.5 py-0.2 rounded-full"
-                          style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}
-                        >
-                          <Heart className="w-2.5 h-2.5 fill-current" />
-                          {t(lang, '对方已暖心收到', 'Hearted')}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-sm leading-relaxed break-words whitespace-pre-wrap">{w.text}</p>
-                  </div>
-                  {isSelf ? (
-                    <button
-                      type="button"
-                      onClick={() => onDeleteWhisper(w.id)}
-                      aria-label={t(lang, '收回这条留言', 'Remove my note')}
-                      className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 cursor-pointer transition-opacity opacity-60 hover:opacity-100"
-                      style={{ color: 'var(--ink-faint)' }}
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => onToggleWhisperLike(w.id)}
-                      aria-pressed={likedByMe}
-                      aria-label={
-                        likedByMe
-                          ? t(lang, '取消小红心', 'Remove heart')
-                          : t(lang, '给这条留言贴个小红心', 'Heart this note')
-                      }
-                      className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-transform active:scale-90"
-                      style={{
-                        backgroundColor: likedByMe ? 'var(--bg-card)' : 'transparent',
-                        color: likedByMe ? 'var(--terracotta)' : 'var(--ink-faint)',
-                      }}
-                    >
-                      <Heart className={`w-4 h-4 ${likedByMe ? 'fill-current' : ''}`} />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+          </span>
+          <span className="text-xs font-semibold shrink-0" style={{ color: 'var(--sage)' }}>
+            {t(lang, '写一句', 'Write')}
+          </span>
+        </button>
+      ) : (
+        <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-serif-editorial text-base font-semibold flex items-center gap-2">
+              <StickyNote className="w-4 h-4" style={{ color: 'var(--terracotta)' }} />
+              {t(lang, '角落留言条', 'Sill Notes')}
+            </h2>
+            {whispers.length > 2 ? (
+              <button
+                type="button"
+                onClick={() => setShowAllWhispers((v) => !v)}
+                className="text-xs font-medium cursor-pointer min-h-[32px] px-2"
+                style={{ color: 'var(--sage)' }}
+              >
+                {showAllWhispers
+                  ? t(lang, '收起', 'Show less')
+                  : t(lang, `展开全部（${whispers.length}）`, `View all (${whispers.length})`)}
+              </button>
+            ) : whispers.length === 0 ? (
+              <button
+                type="button"
+                onClick={() => setWhisperComposerOpen(false)}
+                className="text-xs font-medium cursor-pointer min-h-[32px] px-2"
+                style={{ color: 'var(--ink-faint)' }}
+              >
+                {t(lang, '收起', 'Hide')}
+              </button>
+            ) : (
+              <span className="text-xs" style={{ color: 'var(--ink-faint)' }}>
+                {t(lang, '不在场也能看到', 'Saved for later')}
+              </span>
+            )}
           </div>
-        )}
 
-        <form onSubmit={handleSubmitWhisper} className="flex items-center gap-2">
-          <label htmlFor={whisperInputId} className="sr-only">
-            {t(lang, '给对方留一句话', 'Leave a short note')}
-          </label>
-          <input
-            id={whisperInputId}
-            type="text"
-            maxLength={160}
-            value={whisperDraft}
-            onChange={(e) => setWhisperDraft(e.target.value)}
-            placeholder={t(lang, '给 TA 留一句话…', 'Leave a short note...')}
-            className="flex-1 min-w-0 min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm"
-            style={{
-              backgroundColor: 'var(--bg-muted)',
-              color: 'var(--ink)',
-              border: '1px solid var(--border-warm)',
-            }}
-          />
-          <button
-            type="submit"
-            disabled={!whisperDraft.trim()}
-            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-xl text-xs font-semibold cursor-pointer transition-transform active:scale-95 disabled:opacity-45 shrink-0"
-            style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
-          >
-            <Send className="w-3.5 h-3.5" />
-            <span>{t(lang, '留纸条', 'Send')}</span>
-          </button>
-        </form>
-      </section>
+          {visibleWhispers.length > 0 && (
+            <div className="space-y-2">
+              {visibleWhispers.map((w) => {
+                const isSelf = w.authorId === selfId;
+                const isFreshFromPartner = !isSelf && w.createdAt > seenWhisperBaseline;
+                const likedByMe = Boolean(w.likedBy?.includes(selfId));
+                const likedByPartner = Boolean(w.likedBy?.some((id) => id !== w.authorId));
+                return (
+                  <div
+                    key={w.id}
+                    className="rounded-2xl px-3 py-2.5 flex items-start gap-2.5"
+                    style={{
+                      backgroundColor: isFreshFromPartner ? 'var(--terracotta-soft)' : 'var(--bg-muted)',
+                      border: `1px solid ${isFreshFromPartner ? 'var(--terracotta)' : 'transparent'}`,
+                    }}
+                  >
+                    <AvatarIcon avatar={w.authorAvatar} size={24} className="mt-0.5 shrink-0" />
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs font-semibold truncate">{w.authorName}</span>
+                        <span className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>
+                          · {formatRelativeAgo(lang, w.createdAt)}
+                        </span>
+                        {isFreshFromPartner && (
+                          <span
+                            className="text-[10px] font-semibold px-1.5 py-0.2 rounded-full"
+                            style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+                          >
+                            {t(lang, '新留言', 'New')}
+                          </span>
+                        )}
+                        {isSelf && likedByPartner && (
+                          <span
+                            className="inline-flex items-center gap-0.5 text-[11px] font-medium px-1.5 py-0.2 rounded-full"
+                            style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}
+                          >
+                            <Heart className="w-2.5 h-2.5 fill-current" />
+                            {t(lang, '对方已暖心收到', 'Hearted')}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-sm leading-relaxed break-words whitespace-pre-wrap">{w.text}</p>
+                    </div>
+                    {isSelf ? (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteWhisper(w.id)}
+                        aria-label={t(lang, '收回这条留言', 'Remove my note')}
+                        className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 cursor-pointer transition-opacity opacity-60 hover:opacity-100"
+                        style={{ color: 'var(--ink-faint)' }}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onToggleWhisperLike(w.id)}
+                        aria-pressed={likedByMe}
+                        aria-label={
+                          likedByMe
+                            ? t(lang, '取消小红心', 'Remove heart')
+                            : t(lang, '给这条留言贴个小红心', 'Heart this note')
+                        }
+                        className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-transform active:scale-90"
+                        style={{
+                          backgroundColor: likedByMe ? 'var(--bg-card)' : 'transparent',
+                          color: likedByMe ? 'var(--terracotta)' : 'var(--ink-faint)',
+                        }}
+                      >
+                        <Heart className={`w-4 h-4 ${likedByMe ? 'fill-current' : ''}`} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <form onSubmit={handleSubmitWhisper} className="flex items-center gap-2">
+            <label htmlFor={whisperInputId} className="sr-only">
+              {t(lang, '给对方留一句话', 'Leave a short note')}
+            </label>
+            <input
+              ref={whisperInputRef}
+              id={whisperInputId}
+              type="text"
+              maxLength={160}
+              value={whisperDraft}
+              onChange={(e) => setWhisperDraft(e.target.value)}
+              placeholder={t(lang, '给 TA 留一句话…', 'Leave a short note...')}
+              className="flex-1 min-w-0 min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm"
+              style={{
+                backgroundColor: 'var(--bg-muted)',
+                color: 'var(--ink)',
+                border: '1px solid var(--border-warm)',
+              }}
+            />
+            <button
+              type="submit"
+              disabled={!whisperDraft.trim()}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-xl text-xs font-semibold cursor-pointer transition-transform active:scale-95 disabled:opacity-45 shrink-0"
+              style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>{t(lang, '留纸条', 'Send')}</span>
+            </button>
+          </form>
+        </section>
+      )}
 
       {/* 2. Synced Soundscape (Primary Quiet Card — Volume Slider Appears Only When Active!) */}
       <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3.5">
