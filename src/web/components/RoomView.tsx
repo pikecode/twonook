@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { NUDGES, t } from '@shared/i18n';
 import type {
   AvatarId,
@@ -45,15 +45,27 @@ import {
 } from 'lucide-react';
 import { BlindPromptPanel } from './BlindPromptPanel';
 import { DoodleWallPanel, type RemoteCursorState } from './DoodleWallPanel';
-import { FeedbackModal } from './FeedbackModal';
-import { InviteShareModal } from './InviteShareModal';
 import { JoinRoomView } from './JoinRoomView';
 import { NookSwitcher } from './NookSwitcher';
 import { NudgeStageOverlay } from './NudgeAnimations';
-import { PolaroidPreviewModal } from './PolaroidPreviewModal';
 import { QuietPresencePanel } from './QuietPresencePanel';
-import { KeepsakesModal, SettingsModal } from './RoomModals';
 import { WindowsillStage } from './WindowsillStage';
+
+const FeedbackModal = lazy(() =>
+  import('./FeedbackModal').then((m) => ({ default: m.FeedbackModal }))
+);
+const InviteShareModal = lazy(() =>
+  import('./InviteShareModal').then((m) => ({ default: m.InviteShareModal }))
+);
+const PolaroidPreviewModal = lazy(() =>
+  import('./PolaroidPreviewModal').then((m) => ({ default: m.PolaroidPreviewModal }))
+);
+const KeepsakesModal = lazy(() =>
+  import('./RoomModals').then((m) => ({ default: m.KeepsakesModal }))
+);
+const SettingsModal = lazy(() =>
+  import('./RoomModals').then((m) => ({ default: m.SettingsModal }))
+);
 
 type ActiveTab = 'presence' | 'prompt' | 'doodle';
 
@@ -1152,74 +1164,76 @@ export function RoomView({
         </div>
       </nav>
 
-      {/* Accessible Modals */}
-      {showKeepsakes && (
-        <KeepsakesModal
-          lang={lang}
-          warmthPoints={snapshot.warmthPoints}
-          onClose={() => setShowKeepsakes(false)}
-        />
-      )}
+      {/* Accessible Modals (Lazy-loaded so initial room bundle stays lean on mobile!) */}
+      <Suspense fallback={null}>
+        {showKeepsakes && (
+          <KeepsakesModal
+            lang={lang}
+            warmthPoints={snapshot.warmthPoints}
+            onClose={() => setShowKeepsakes(false)}
+          />
+        )}
 
-      {showSettings && (
-        <SettingsModal
-          lang={lang}
-          isDark={isDark}
-          snapshot={snapshot}
-          selfId={selfId}
-          customLabel={customLabel}
-          initialTab={settingsTab}
-          showInviteFallback={showInviteFallback}
-          onToggleLang={onToggleLang}
-          onToggleTheme={onToggleTheme}
-          onUpdateCustomLabel={(label) => {
-            setCustomLabel(label.trim());
-            updateRecentRoomLabel(snapshot.roomId, label);
-          }}
-          onUpdateProfile={(nickname, avatar) =>
-            send({ type: 'update_profile', nickname, avatar })
-          }
-          onUpdateSettings={(settings) =>
-            send({ type: 'update_room_settings', ...settings })
-          }
-          onForgetRoom={() => {
-            removeRecentRoom(snapshot.roomId);
-            clearRoomProfile(snapshot.roomId);
-            setShowSettings(false);
-            onBackHome();
-          }}
-          onOpenInviteModal={() => {
-            setShowSettings(false);
-            setShowInviteModal(true);
-          }}
-          onClose={() => {
-            setShowSettings(false);
-            setShowInviteFallback(false);
-          }}
-        />
-      )}
+        {showSettings && (
+          <SettingsModal
+            lang={lang}
+            isDark={isDark}
+            snapshot={snapshot}
+            selfId={selfId}
+            customLabel={customLabel}
+            initialTab={settingsTab}
+            showInviteFallback={showInviteFallback}
+            onToggleLang={onToggleLang}
+            onToggleTheme={onToggleTheme}
+            onUpdateCustomLabel={(label) => {
+              setCustomLabel(label.trim());
+              updateRecentRoomLabel(snapshot.roomId, label);
+            }}
+            onUpdateProfile={(nickname, avatar) =>
+              send({ type: 'update_profile', nickname, avatar })
+            }
+            onUpdateSettings={(settings) =>
+              send({ type: 'update_room_settings', ...settings })
+            }
+            onForgetRoom={() => {
+              removeRecentRoom(snapshot.roomId);
+              clearRoomProfile(snapshot.roomId);
+              setShowSettings(false);
+              onBackHome();
+            }}
+            onOpenInviteModal={() => {
+              setShowSettings(false);
+              setShowInviteModal(true);
+            }}
+            onClose={() => {
+              setShowSettings(false);
+              setShowInviteFallback(false);
+            }}
+          />
+        )}
 
-      {polaroidPreview && (
-        <PolaroidPreviewModal
-          lang={lang}
-          polaroid={polaroidPreview}
-          onClose={() => setPolaroidPreview(null)}
-        />
-      )}
+        {polaroidPreview && (
+          <PolaroidPreviewModal
+            lang={lang}
+            polaroid={polaroidPreview}
+            onClose={() => setPolaroidPreview(null)}
+          />
+        )}
 
-      {showInviteModal && (
-        <InviteShareModal
-          lang={lang}
-          snapshot={snapshot}
-          selfId={selfId}
-          onCopied={handleMarkCopied}
-          onClose={() => setShowInviteModal(false)}
-        />
-      )}
+        {showInviteModal && (
+          <InviteShareModal
+            lang={lang}
+            snapshot={snapshot}
+            selfId={selfId}
+            onCopied={handleMarkCopied}
+            onClose={() => setShowInviteModal(false)}
+          />
+        )}
 
-      {showFeedback && (
-        <FeedbackModal lang={lang} page="room" onClose={() => setShowFeedback(false)} />
-      )}
+        {showFeedback && (
+          <FeedbackModal lang={lang} page="room" onClose={() => setShowFeedback(false)} />
+        )}
+      </Suspense>
     </div>
   );
 }

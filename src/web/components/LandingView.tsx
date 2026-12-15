@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useState } from 'react';
 import { AVATARS, t, VIBES } from '@shared/i18n';
 import type {
   AvatarId,
@@ -21,8 +21,11 @@ import {
 } from '@web/lib/storage';
 import { ArrowRight, Globe, KeyRound, MessageSquareHeart, Moon, Pencil, Sun, X } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
-import { FeedbackModal } from './FeedbackModal';
 import { LandingWindowsillHero } from './LandingWindowsillHero';
+
+const FeedbackModal = lazy(() =>
+  import('./FeedbackModal').then((m) => ({ default: m.FeedbackModal }))
+);
 
 interface LandingViewProps {
   lang: Lang;
@@ -646,7 +649,9 @@ export function LandingView({
       </footer>
 
       {showFeedback && (
-        <FeedbackModal lang={lang} page="home" onClose={() => setShowFeedback(false)} />
+        <Suspense fallback={null}>
+          <FeedbackModal lang={lang} page="home" onClose={() => setShowFeedback(false)} />
+        </Suspense>
       )}
     </div>
   );
