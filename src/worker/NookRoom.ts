@@ -214,8 +214,21 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     return set;
   }
 
+  private getMemberActiveMap(): Record<string, number> {
+    return this.getKV<Record<string, number>>('member_active') ?? {};
+  }
+
+  private recordMemberActive(memberId: string, now: number): void {
+    const map = this.getMemberActiveMap();
+    // Throttle persistent KV writes to at most once every 3s per member (keeps stroke_append cheap)
+    if (now - (map[memberId] ?? 0) < 3000) return;
+    map[memberId] = now;
+    this.setKV('member_active', map);
+  }
+
   private getMembers(): RoomMember[] {
     const onlineIds = this.getOnlineMemberIds();
+    const activeMap = this.getMemberActiveMap();
     const now = Date.now();
     const rows = [
       ...this.sql.exec<{
@@ -237,7 +250,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         mood: (VALID_MOODS.has(r.mood as MoodId) ? r.mood : 'none') as MoodId,
         online: onlineIds.has(r.id) || isHttpOnline,
         joinedAt: r.joined_at,
-        lastSeenAt: r.last_seen_at,
+        lastSeenAt: Math.max(r.last_seen_at, httpSeen),
+        lastActiveAt: activeMap[r.id],
       };
     });
   }
@@ -944,6 +958,9 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     const now = Date.now();
     this.stateSeq++;
     this.sql.exec('UPDATE members SET last_seen_at = ? WHERE id = ?', now, memberId);
+    if (msg.type !== 'update_room_settings') {
+      this.recordMemberActive(memberId, now);
+    }
     void this.touchActivityAndScheduleCleanup();
     let nudgeEvent: NudgeEvent | undefined;
     let catPetted: { byId: string; byName: string; at: number } | undefined;
@@ -1537,6 +1554,9 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           this.activeStrokes.delete(id);
         }
       }
+      // Update last_seen_at & clear bootstrap HTTP heartbeat on disconnect so departure reflects immediately
+      this.sql.exec('UPDATE members SET last_seen_at = ? WHERE id = ?', Date.now(), att.memberId);
+      this.httpHeartbeats.delete(att.memberId);
       ws.serializeAttachment({ memberId: null } satisfies WsAttachment);
       this.stateSeq++;
       this.broadcastSnapshots();

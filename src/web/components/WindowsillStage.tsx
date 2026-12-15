@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { MOODS, t } from '@shared/i18n';
 import type { Lang, MoodId, RoomMember, SoundscapeState } from '@shared/protocol';
 import { getUnlockedStageIndex, WINDOWSILL_MILESTONES } from '@shared/windowsill';
@@ -19,6 +19,9 @@ interface WindowsillStageProps {
   localMuted: boolean;
   isDark: boolean;
   compact?: boolean;
+  serverClockOffset?: number;
+  partnerLocalActiveAt?: number | null;
+  partnerDrawing?: boolean;
   catWiggling: boolean;
   catBubbleText: string | null;
   copiedInvite: boolean;
@@ -62,6 +65,35 @@ const AROMA_WHISPERS = [
   { zh: '烛光轻轻摇曳，今晚的角落格外安心~', en: 'Candlelight flickers softly — extra cozy tonight~' },
 ];
 
+function formatGentleAway(lang: Lang, lastSeenAt: number | undefined, nowMs: number, compact = false): string {
+  if (!lastSeenAt || lastSeenAt <= 0) {
+    return compact
+      ? t(lang, '暂离', 'away')
+      : t(lang, '暂时离开 · 留盏灯等 TA', 'Away · lamp stays on');
+  }
+  const diffSec = Math.max(0, Math.floor((nowMs - lastSeenAt) / 1000));
+  if (diffSec < 120) {
+    return compact
+      ? t(lang, '刚刚还在', 'just here')
+      : t(lang, '刚刚还在 · 留盏灯等 TA', 'Just stepped away');
+  }
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) {
+    return compact
+      ? t(lang, `${mins}分钟前来过`, `${mins}m ago`)
+      : t(lang, `${mins} 分钟前来过`, `Here ${mins}m ago`);
+  }
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) {
+    return compact
+      ? t(lang, `${hrs}小时前来过`, `${hrs}h ago`)
+      : t(lang, `${hrs} 小时前来过`, `Here ${hrs}h ago`);
+  }
+  return compact
+    ? t(lang, '暂离', 'away')
+    : t(lang, '暂时离开 · 留盏灯等 TA', 'Away · lamp stays on');
+}
+
 export function WindowsillStage({
   lang,
   warmthPoints,
@@ -71,6 +103,9 @@ export function WindowsillStage({
   localMuted,
   isDark,
   compact = false,
+  serverClockOffset = 0,
+  partnerLocalActiveAt = null,
+  partnerDrawing = false,
   catWiggling,
   catBubbleText,
   copiedInvite,
@@ -85,6 +120,12 @@ export function WindowsillStage({
   const [aromaIndex, setAromaIndex] = useState(0);
   const [aromaBubble, setAromaBubble] = useState<string | null>(null);
   const [aromaGlow, setAromaGlow] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowTick(Date.now()), 20_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const handleTapAroma = () => {
     const nextIdx = (aromaIndex + 1) % AROMA_WHISPERS.length;
@@ -115,6 +156,13 @@ export function WindowsillStage({
 
   const selfMember = members.find((m) => m.id === selfId) ?? null;
   const partnerMember = members.find((m) => m.id !== selfId) ?? null;
+
+  const syncedNow = nowTick + serverClockOffset;
+  const partnerActiveAt = Math.max(partnerMember?.lastActiveAt ?? 0, partnerLocalActiveAt ?? 0);
+  const partnerJustActive = Boolean(
+    partnerMember?.online &&
+      (partnerDrawing || (partnerActiveAt > 0 && syncedNow - partnerActiveAt < 90_000))
+  );
 
   const getMoodMeta = (mood: MoodId) => MOODS.find((m) => m.id === mood) ?? null;
 
@@ -156,8 +204,16 @@ export function WindowsillStage({
             <p className="text-[11px] truncate" style={{ color: 'var(--ink-soft)' }}>
               {partnerMember
                 ? partnerMember.online
-                  ? t(lang, `${partnerMember.nickname} 在线 · 点此看窗台`, `${partnerMember.nickname} online · view sill`)
-                  : t(lang, `${partnerMember.nickname} 暂离 · 点此看窗台`, `${partnerMember.nickname} away · view sill`)
+                  ? partnerDrawing
+                    ? t(lang, `${partnerMember.nickname} 正在动笔 · 点此看窗台`, `${partnerMember.nickname} drawing · view sill`)
+                    : partnerJustActive
+                    ? t(lang, `${partnerMember.nickname} 刚刚活跃 · 点此看窗台`, `${partnerMember.nickname} just active · view sill`)
+                    : t(lang, `${partnerMember.nickname} 在线 · 点此看窗台`, `${partnerMember.nickname} online · view sill`)
+                  : t(
+                      lang,
+                      `${partnerMember.nickname} ${formatGentleAway(lang, partnerMember.lastSeenAt, syncedNow, true)} · 点此看窗台`,
+                      `${partnerMember.nickname} ${formatGentleAway(lang, partnerMember.lastSeenAt, syncedNow, true)} · view sill`
+                    )
                 : t(lang, '等待对方入座 · 点此回窗台', 'Waiting for +1 · view sill')}
             </p>
           </div>
@@ -825,13 +881,31 @@ export function WindowsillStage({
                 />
               </div>
               <div className="min-w-0 flex-1">
-                <span className="text-sm font-semibold truncate block">{partnerMember.nickname}</span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-sm font-semibold truncate">{partnerMember.nickname}</span>
+                  {partnerJustActive && (
+                    <span
+                      className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-full shrink-0"
+                      style={{
+                        backgroundColor: 'var(--terracotta-soft)',
+                        color: 'var(--terracotta)',
+                      }}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" aria-hidden="true" />
+                      {partnerDrawing
+                        ? t(lang, '动笔中', 'Drawing')
+                        : t(lang, '刚刚活跃', 'Just active')}
+                    </span>
+                  )}
+                </div>
                 <p className="text-xs truncate" style={{ color: 'var(--ink-soft)' }}>
                   {partnerMember.online
-                    ? getMoodMeta(partnerMember.mood)
+                    ? partnerDrawing
+                      ? t(lang, '正在画板上动笔…', 'Sketching on the pad...')
+                      : getMoodMeta(partnerMember.mood)
                       ? `${getMoodMeta(partnerMember.mood)!.emoji} ${t(lang, getMoodMeta(partnerMember.mood)!.zh, getMoodMeta(partnerMember.mood)!.en)}`
                       : t(lang, '此刻也在角落里', 'Here with you')
-                    : t(lang, '暂时离开 · 留盏灯等 TA', 'Away · lamp stays on')}
+                    : formatGentleAway(lang, partnerMember.lastSeenAt, syncedNow)}
                 </p>
               </div>
             </div>

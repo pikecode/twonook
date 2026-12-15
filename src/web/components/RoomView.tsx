@@ -142,6 +142,8 @@ export function RoomView({
   const [catWiggling, setCatWiggling] = useState(false);
   const [catBubbleText, setCatBubbleText] = useState<string | null>(null);
   const [remoteCursor, setRemoteCursor] = useState<RemoteCursorState | null>(null);
+  const [partnerLocalActiveAt, setPartnerLocalActiveAt] = useState<number | null>(null);
+  const [serverClockOffset, setServerClockOffset] = useState(0);
 
   const [localVolume, setLocalVolume] = useState(0.72);
   const [localMuted, setLocalMuted] = useState(false);
@@ -163,6 +165,7 @@ export function RoomView({
   const membersRef = useRef<{ id: string; nickname: string }[]>([]);
   const selfIdRef = useRef<string | null>(identity?.memberId ?? null);
   const lastSavedProfileKeyRef = useRef<string | null>(null);
+  const serverClockOffsetRef = useRef(0);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -202,6 +205,9 @@ export function RoomView({
       audioEngine.playGentleChime('nudge');
 
       const isSelf = event.fromId === selfIdRef.current;
+      if (!isSelf) {
+        setPartnerLocalActiveAt(Date.now() + serverClockOffsetRef.current);
+      }
       const message = isSelf
         ? lang === 'zh'
           ? `你轻轻碰了碰角落：${meta.zh}`
@@ -228,6 +234,9 @@ export function RoomView({
     (info: { byId: string; byName: string }) => {
       setCatWiggling(true);
       const isSelf = info.byId === selfIdRef.current;
+      if (!isSelf) {
+        setPartnerLocalActiveAt(Date.now() + serverClockOffsetRef.current);
+      }
       setCatBubbleText(
         isSelf
           ? lang === 'zh'
@@ -254,6 +263,7 @@ export function RoomView({
 
   const handleRemoteStrokeStart = useCallback(
     (stroke: DoodleStroke) => {
+      setPartnerLocalActiveAt(Date.now() + serverClockOffsetRef.current);
       const author = membersRef.current.find((m) => m.id === stroke.authorId);
       const name = author?.nickname ?? 'TA';
       const cursorColor = stroke.isEraser ? '#6A655C' : stroke.color || '#9D5536';
@@ -269,6 +279,7 @@ export function RoomView({
 
   const handleRemoteStrokeAppend = useCallback(
     (strokeId: string, points: DoodlePoint[]) => {
+      setPartnerLocalActiveAt(Date.now() + serverClockOffsetRef.current);
       const pt = points[points.length - 1];
       if (!pt) return;
       const meta = remoteStrokeAuthorRef.current.get(strokeId);
@@ -309,6 +320,11 @@ export function RoomView({
     if (snapshot) {
       setConnectTimedOut(false);
       membersRef.current = snapshot.members.map((m) => ({ id: m.id, nickname: m.nickname }));
+      if (snapshot.serverNow) {
+        const offset = snapshot.serverNow - Date.now();
+        serverClockOffsetRef.current = offset;
+        setServerClockOffset(offset);
+      }
       return;
     }
     if (!identity) return;
@@ -957,6 +973,9 @@ export function RoomView({
           localMuted={localMuted}
           isDark={isDark}
           compact={activeTab !== 'presence'}
+          serverClockOffset={serverClockOffset}
+          partnerLocalActiveAt={partnerLocalActiveAt}
+          partnerDrawing={Boolean(remoteCursor)}
           catWiggling={catWiggling}
           catBubbleText={catBubbleText}
           copiedInvite={copiedInvite}
