@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import type { Lang } from '@shared/protocol';
 import {
   loadLang,
@@ -7,9 +7,14 @@ import {
   saveThemePref,
   type ThemePreference,
 } from '@web/lib/storage';
-import { AdminFeedbackView } from './components/AdminFeedbackView';
 import { LandingView } from './components/LandingView';
-import { RoomView } from './components/RoomView';
+
+const RoomView = lazy(() =>
+  import('./components/RoomView').then((m) => ({ default: m.RoomView }))
+);
+const AdminFeedbackView = lazy(() =>
+  import('./components/AdminFeedbackView').then((m) => ({ default: m.AdminFeedbackView }))
+);
 
 function parseRoomIdFromPath(pathname: string): string | null {
   const match = pathname.match(/^\/r\/([a-z0-9]{6,12})\/?$/i);
@@ -98,22 +103,34 @@ export function App() {
     saveThemePref(next);
   };
 
+  const loadingFallback = (
+    <div className="min-h-screen flex flex-col items-center justify-center gap-3 px-4">
+      <img src="/icon.svg" alt="TwoNook" className="w-11 h-11 rounded-2xl animate-pulse" />
+    </div>
+  );
+
   if (isAdminFeedback) {
-    return <AdminFeedbackView onBackHome={navigateHome} />;
+    return (
+      <Suspense fallback={loadingFallback}>
+        <AdminFeedbackView onBackHome={navigateHome} />
+      </Suspense>
+    );
   }
 
   if (roomId) {
     return (
-      <RoomView
-        key={roomId}
-        roomId={roomId}
-        lang={lang}
-        isDark={isDark}
-        onToggleLang={handleToggleLang}
-        onToggleTheme={handleToggleTheme}
-        onBackHome={navigateHome}
-        onSwitchRoom={navigateToRoom}
-      />
+      <Suspense fallback={loadingFallback}>
+        <RoomView
+          key={roomId}
+          roomId={roomId}
+          lang={lang}
+          isDark={isDark}
+          onToggleLang={handleToggleLang}
+          onToggleTheme={handleToggleTheme}
+          onBackHome={navigateHome}
+          onSwitchRoom={navigateToRoom}
+        />
+      </Suspense>
     );
   }
 

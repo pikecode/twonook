@@ -11,6 +11,23 @@ export interface Env {
 
 const FEEDBACK_DO_NAME = '__feedback_inbox__';
 
+function isLinkPreviewCrawler(ua: string): boolean {
+  return /MicroMessenger|QQ\/|Weibo|Twitterbot|facebookexternalhit|Facebot|Slackbot|TelegramBot|Discordbot|WhatsApp|LinkedInBot|Applebot|Lark|Feishu|DingTalk|Googlebot|bingbot|YisouSpider|Sogou|Baiduspider|curl|bot|crawler|spider|preview/i.test(
+    ua
+  );
+}
+
+// Note: WeChat's in-app webview UA also contains MicroMessenger, so distinguish
+// actual preview bots or non-browser link scrapers from normal interactive mobile loads:
+function shouldInjectDynamicOg(request: Request): boolean {
+  const ua = request.headers.get('User-Agent') ?? '';
+  // Normal interactive mobile browsers inside WeChat/Safari send Sec-Fetch-Dest: document + Sec-Fetch-Mode: navigate
+  const secFetchMode = request.headers.get('Sec-Fetch-Mode') ?? '';
+  if (secFetchMode === 'navigate' && /Mobile|iPhone|Android/i.test(ua)) {
+    return false;
+  }
+  return isLinkPreviewCrawler(ua);
+}
 function detectDeviceHint(ua: string): string {
   const s = ua || '';
   const isWeChat = /MicroMessenger/i.test(s);
@@ -305,11 +322,15 @@ export default {
       return stub.fetch(request);
     }
 
-    // Dynamic OG meta tags for /r/:roomId invite links (WeChat, iMessage, QQ, X, Feishu)
+    // Dynamic OG meta tags for /r/:roomId invite links — only query DO for link preview crawlers
+    // so real human mobile browsers receive static SPA HTML with zero extra DO roundtrip!
     const roomPageMatch = url.pathname.match(/^\/r\/([a-z0-9]{6,12})\/?$/i);
     if (roomPageMatch && request.method === 'GET' && env.ASSETS) {
       const roomId = roomPageMatch[1].toLowerCase();
       const assetRes = await env.ASSETS.fetch(new Request(new URL('/', url.origin), request));
+      if (!shouldInjectDynamicOg(request)) {
+        return assetRes;
+      }
       try {
         const stub = env.NOOK_ROOMS.get(env.NOOK_ROOMS.idFromName(roomId));
         const metaRes = await stub.fetch(
