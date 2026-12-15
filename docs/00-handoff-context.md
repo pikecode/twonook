@@ -64,11 +64,14 @@
     - **全站 1 键分享外露 & 音频引擎 v2 锁屏保活（v1.9）**：
       - **分享传播入口外露**：首页顶栏/底部与 2/2 满员房顶栏均常驻「分享」直达按钮，新增 `ShareSiteModal.tsx`（3 套口语种草文案 + `1080×1440` 品牌二维码海报 PNG），房间内分享弹窗支持一键切换「喊 TA 回角落 / 安利 TwoNook 给朋友」。
       - **高辨识度 6 音轨 + 锁屏后台保活**：`audioEngine.ts` 升级为纯前端 32kHz 立体声 PCM 合成 WAV Blob + 持久化 HTML5 `<audio loop playsinline>` + `MediaSession` 锁屏播放控件（手机 Safari / PWA 锁屏后持续播放、彻底解决 Web Audio 突然中断失声）；彻底拉开「窗外细雨（3.8kHz 绵密雨丝）」与「暖炉柴火（515Hz 低频火光 + 干脆木柴爆裂声）」听感差异，并新增 **「泉水叮咚（冒泡变频 + 五声水滴）」** 与 **「治愈颂钵（174/220Hz 非谐泛音 + 拍频共振）」** 共 6 条可自由叠音音轨。
-  - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 本地 `wrangler dev` 端到端 API 断言测试 + `impeccable` 多屏截图审查全部通过，代码已纳入 Git 并同步至 `https://github.com/pikecode/twonook.git`。
+    - **多角落邀请列表智能跟进升级 & 圣诞节日特别版（v1.10）**：
+      - **多角落智能排序与状态跟进**：`NookRoom.ts` 升级成员鉴权版 `/internal/meta`（仅本房成员可见，严守隐私边界），新增对方头像/轻状态/相对最后活跃时间、未读留言摘要、最近未看微碰、翻牌待回应与慢递信待拆提示；全新 `NookListContent.tsx`（首页卡片与房内 `NookSwitcher` 共用）支持按紧急度自动置顶（待跟进 > 在线 > 最近活跃 > 待接受 > 已过期）、`全部 / 待跟进 / 在线 / 待接受` 快捷筛选、`去回应 →` 与待接受房间 1 键 `发邀请` 复制、手动刷新与两步防误删；房间顶部切换胶囊支持 25 秒后台轻轮询并在有其它角落待跟进时亮起未读数字徽章。
+      - **圣诞节日特别版**：`WindowsillStage.tsx` 新增双端同步的圣诞窗台装扮（12 月默认开启，左下角 `圣诞` 胶囊一键切换）：窗外柔雪飘落、窗拱松枝彩灯花环、右侧手绘针织圣诞袜与可点击闪光叮咚响的迷你圣诞树（同步广播 `tree` 互动与 `jingle` 铃声）；`audioEngine.ts` 新增第 7 条 16 秒立体声八音盒 **「铃儿响叮当」**（支持锁屏播放及与暖炉/细雨叠音）；`prompts.ts` 新增 **「🎄 圣诞限定」** 12 道双语圣诞礼物/冬夜愿望/默契快选盲答题（全站扩充至 7 大题包共 116 题）。
+  - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 本地 `wrangler dev` 端到端 Playwright 验证 + 音频声学验证 + 移动端 `390×844` 视觉验收全部通过，代码已纳入 Git 并部署至 `https://twonook.com`。
 
 ## 3. 当前状态与下一步计划
 
-目前处于 **MVP v1.9 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）：
+目前处于 **MVP v1.10 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）：
 
 1. **手机双端真实体验验证（`https://twonook.com`）**：
    - 微信内置浏览器与 iOS Safari 实测：3 秒进房、Web Audio 细雨/炉火播放、指尖微碰水波纹、盲答同时翻牌预览拍立得长按保存、同屏涂鸦笔尖光点、PWA 添加到主屏幕。

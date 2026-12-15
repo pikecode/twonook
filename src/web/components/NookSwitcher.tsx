@@ -1,16 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { t } from '@shared/i18n';
 import type { Lang, RoomMetaResponse } from '@shared/protocol';
 import {
   loadRecentRooms,
   loadRoomMemberIdMap,
-  loadRoomProfile,
-  loadRoomSeenState,
   removeRecentRoom,
   type RecentRoom,
 } from '@web/lib/storage';
-import { Check, ChevronDown, Plus, Sparkles, X } from 'lucide-react';
+import { ChevronDown, Plus } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
+import { evaluateNook, NookListContent } from './NookListContent';
 
 interface NookSwitcherProps {
   lang: Lang;
@@ -33,102 +32,74 @@ export function NookSwitcher({
   onCreateNew,
 }: NookSwitcherProps) {
   const [open, setOpen] = useState(false);
-  const [rooms, setRooms] = useState<RecentRoom[]>([]);
+  const [rooms, setRooms] = useState<RecentRoom[]>(() => loadRecentRooms());
   const [statuses, setStatuses] = useState<Record<string, RoomMetaResponse>>({});
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    if (!open) return;
+  const fetchStatuses = useCallback(async (showSpinner = true) => {
     const recent = loadRecentRooms();
     setRooms(recent);
     if (recent.length === 0) return;
 
-    let active = true;
-    setLoading(true);
-    const roomIds = recent.map((r) => r.roomId);
-    fetch('/api/rooms/status', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        roomIds,
-        memberIds: loadRoomMemberIdMap(roomIds),
-      }),
-    })
-      .then((r) => r.json() as Promise<{ rooms?: RoomMetaResponse[] }>)
-      .then((data) => {
-        if (!active || !Array.isArray(data.rooms)) return;
+    if (showSpinner) setLoading(true);
+    try {
+      const roomIds = recent.map((r) => r.roomId);
+      const res = await fetch('/api/rooms/status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roomIds,
+          memberIds: loadRoomMemberIdMap(roomIds),
+        }),
+      });
+      const data = (await res.json()) as { rooms?: RoomMetaResponse[] };
+      if (Array.isArray(data.rooms)) {
         const map: Record<string, RoomMetaResponse> = {};
         for (const item of data.rooms) {
           map[item.roomId] = item;
         }
         setStatuses(map);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+      }
+    } catch {
+      // ignore transient network errors
+    } finally {
+      if (showSpinner) setLoading(false);
+    }
+  }, []);
 
-    return () => {
-      active = false;
-    };
-  }, [open, currentRoomId]);
+  // Refresh immediately whenever modal opens
+  useEffect(() => {
+    if (open) {
+      void fetchStatuses(true);
+    }
+  }, [open, currentRoomId, fetchStatuses]);
+
+  // Gentle background check every 25s when user has >= 2 nooks so other conversations never go unnoticed
+  useEffect(() => {
+    const recent = loadRecentRooms();
+    setRooms(recent);
+    if (recent.length < 2) return;
+
+    void fetchStatuses(false);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) {
+        void fetchStatuses(false);
+      }
+    }, 25_000);
+    return () => window.clearInterval(timer);
+  }, [currentRoomId, fetchStatuses]);
+
+  const otherFollowUpCount = useMemo(() => {
+    return rooms.filter((r) => {
+      if (r.roomId === currentRoomId) return false;
+      const ev = evaluateNook(r, statuses[r.roomId], currentRoomId);
+      return ev.needsFollowUp;
+    }).length;
+  }, [rooms, statuses, currentRoomId]);
 
   const handleRemove = (roomId: string) => {
     removeRecentRoom(roomId);
     setRooms((prev) => prev.filter((r) => r.roomId !== roomId));
-  };
-
-  const renderStatusBadge = (room: RecentRoom) => {
-    const meta = statuses[room.roomId];
-    if (!meta) {
-      return (
-        <span className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>
-          {loading ? '…' : `#${room.roomId}`}
-        </span>
-      );
-    }
-    if (!meta.exists) {
-      return (
-        <span className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>
-          {t(lang, '已过期清理', 'Expired')}
-        </span>
-      );
-    }
-
-    const partnerOnline = Boolean(meta.partnerOnline);
-    const partnerJoined = (meta.memberCount ?? 1) >= 2;
-
-    if (partnerOnline) {
-      return (
-        <span
-          className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full"
-          style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}
-        >
-          <span className="w-1.5 h-1.5 rounded-full bg-[#4D8B66]" />
-          {t(lang, '对方在线', 'Online now')}
-        </span>
-      );
-    }
-
-    if (partnerJoined) {
-      return (
-        <span
-          className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full"
-          style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-soft)' }}
-        >
-          ✓ {t(lang, '已接受邀请', 'Joined')}
-        </span>
-      );
-    }
-
-    return (
-      <span
-        className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full"
-        style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}
-      >
-        {t(lang, '等待接受邀请', 'Waiting for invite')}
-      </span>
-    );
   };
 
   return (
@@ -139,7 +110,7 @@ export function NookSwitcher({
         className="flex items-center gap-2 min-h-[40px] px-3 rounded-xl text-left cursor-pointer transition-colors min-w-0 flex-1 max-w-[230px] sm:max-w-[280px]"
         style={{
           backgroundColor: 'var(--bg-card)',
-          border: '1px solid var(--border-warm)',
+          border: `1px solid ${otherFollowUpCount > 0 ? 'var(--terracotta)' : 'var(--border-warm)'}`,
         }}
         title={t(lang, '切换不同人的 1 对 1 角落', 'Switch between your 1-on-1 nooks')}
       >
@@ -154,6 +125,22 @@ export function NookSwitcher({
           }}
         />
         <span className="text-sm font-semibold truncate">{currentTitle}</span>
+        {otherFollowUpCount > 0 && (
+          <span
+            className="min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold inline-flex items-center justify-center shrink-0"
+            style={{
+              backgroundColor: 'var(--terracotta-fill)',
+              color: 'var(--on-terracotta)',
+            }}
+            aria-label={t(
+              lang,
+              `还有 ${otherFollowUpCount} 个角落有待跟进动态`,
+              `${otherFollowUpCount} other nooks have updates`
+            )}
+          >
+            {otherFollowUpCount}
+          </span>
+        )}
         <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-65 ml-auto" />
       </button>
 
@@ -163,94 +150,25 @@ export function NookSwitcher({
           title={t(lang, '我的 1 对 1 角落', 'My 1-on-1 Nooks')}
           subtitle={t(
             lang,
-            '每个角落独立陪伴一个人，实时查看对方是否已接受邀请',
-            'Each nook is private to one pair — check live invite & online status'
+            '自动把「有新留言 / 等你翻牌 / 在线」的角落排在最前，不错过每个人的回应',
+            'Sorted by unread notes, pending flips & live presence so you never miss a reply'
           )}
           onClose={() => setOpen(false)}
         >
-          <div className="space-y-2">
-            {rooms.map((room) => {
-              const isCurrent = room.roomId === currentRoomId;
-              const meta = statuses[room.roomId];
-              const expired = meta && !meta.exists;
-              const myMemberId = loadRoomProfile(room.roomId)?.memberId;
-              const seenState = loadRoomSeenState(room.roomId);
-              const hasNewWhisper = Boolean(
-                !isCurrent &&
-                  meta?.exists &&
-                  meta.latestWhisper &&
-                  meta.latestWhisper.authorId !== myMemberId &&
-                  meta.latestWhisper.createdAt > (seenState.lastWhisperAt ?? 0)
-              );
-              const displayName =
-                room.customLabel ||
-                (room.partnerName
-                  ? t(lang, `与 ${room.partnerName}`, `With ${room.partnerName}`)
-                  : meta?.memberNames && meta.memberNames.length >= 2
-                  ? meta.memberNames.join(' & ')
-                  : t(lang, `角落 #${room.roomId}`, `Nook #${room.roomId}`));
-
-              return (
-                <div
-                  key={room.roomId}
-                  className="flex items-center gap-1.5 rounded-2xl p-2"
-                  style={{
-                    backgroundColor: isCurrent ? 'var(--sage-soft)' : 'var(--bg-muted)',
-                    border: `1px solid ${isCurrent ? 'var(--sage)' : 'var(--border-warm)'}`,
-                  }}
-                >
-                  <button
-                    type="button"
-                    disabled={Boolean(expired)}
-                    onClick={() => {
-                      setOpen(false);
-                      if (!isCurrent) onSelectRoom(room.roomId);
-                    }}
-                    className="flex-1 min-w-0 flex items-center justify-between gap-2 px-1.5 py-1 text-left cursor-pointer disabled:opacity-60"
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-sm font-semibold truncate">{displayName}</span>
-                        {isCurrent && <Check className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--sage)' }} />}
-                      </div>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {renderStatusBadge(room)}
-                        {meta?.exists && meta.hasPendingPrompt && (
-                          <span
-                            className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full"
-                            style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}
-                          >
-                            <Sparkles className="w-2.5 h-2.5" />
-                            {t(lang, '有待翻牌', 'Prompt waiting')}
-                          </span>
-                        )}
-                        {hasNewWhisper && (
-                          <span
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full"
-                            style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}
-                          >
-                            ● {t(lang, '有新留言', 'New note')}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </button>
-
-                  {!isCurrent && (
-                    <button
-                      type="button"
-                      onClick={() => handleRemove(room.roomId)}
-                      aria-label={t(lang, `移除 ${displayName}`, `Remove ${displayName}`)}
-                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 cursor-pointer"
-                      style={{ color: 'var(--ink-faint)' }}
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          <NookListContent
+            lang={lang}
+            rooms={rooms}
+            statuses={statuses}
+            loading={loading}
+            currentRoomId={currentRoomId}
+            compactHeader
+            onSelectRoom={(id) => {
+              setOpen(false);
+              if (id !== currentRoomId) onSelectRoom(id);
+            }}
+            onRemoveRoom={handleRemove}
+            onRefresh={() => void fetchStatuses(true)}
+          />
 
           <button
             type="button"

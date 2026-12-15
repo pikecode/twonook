@@ -332,6 +332,11 @@ export function RoomView({
         bubble = isSelf
           ? t(lang, '轻放黑胶唱针 · 暖音流淌~', 'Needle dropped on the mini vinyl~')
           : t(lang, `${event.byName} 转起了窗台黑胶唱片 ♪`, `${event.byName} spun the mini vinyl ♪`);
+      } else if (event.target === 'tree') {
+        audioEngine.playGentleChime('jingle');
+        bubble = isSelf
+          ? t(lang, '点亮了窗台小圣诞树 · 叮叮当~ 🎄', 'Sparkled the Christmas tree · jingle~ 🎄')
+          : t(lang, `${event.byName} 轻点了窗台小圣诞树 · 圣诞快乐 🎄`, `${event.byName} sparkled the Christmas tree 🎄`);
       } else {
         audioEngine.playGentleChime('nudge');
         bubble = isSelf
@@ -1101,6 +1106,7 @@ export function RoomView({
           compact={activeTab !== 'presence'}
           lampOn={snapshot.lampOn ?? true}
           windowScene={snapshot.windowScene ?? 'hills'}
+          festiveTheme={snapshot.festiveTheme ?? 'none'}
           serverClockOffset={serverClockOffset}
           partnerLocalActiveAt={partnerLocalActiveAt}
           partnerDrawing={Boolean(remoteCursor)}
@@ -1110,6 +1116,7 @@ export function RoomView({
           onPetCat={() => send({ type: 'pet_cat' })}
           onPokeSill={(target) => send({ type: 'poke_sill', target })}
           onChangeWindowScene={(scene) => send({ type: 'set_window_scene', scene })}
+          onToggleFestive={(festiveTheme) => send({ type: 'set_festive_theme', festiveTheme })}
           onOpenKeepsakes={() => setShowKeepsakes(true)}
           onSelectMood={(mood) => send({ type: 'set_mood', mood })}
           onInvitePartner={handleOpenInvite}

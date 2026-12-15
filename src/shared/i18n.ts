@@ -74,6 +74,7 @@ export const SOUND_TRACKS: {
 }[] = [
   { id: 'rain', zh: '窗外细雨', en: 'Window Rain', descZh: '绵密雨丝轻敲窗檐', descEn: 'Soft rain tapping the glass' },
   { id: 'fireplace', zh: '暖炉柴火', en: 'Hearth Fire', descZh: '干脆木柴噼啪爆裂', descEn: 'Dry wood pops & warm hearth' },
+  { id: 'christmas', zh: '铃儿响叮当', en: 'Jingle Bells', descZh: '温暖八音盒圣诞旋律', descEn: 'Cozy music-box Jingle Bells' },
   { id: 'stream', zh: '泉水叮咚', en: 'Spring Brook', descZh: '清澈山泉冒泡叮咚', descEn: 'Clear bubbling mountain stream' },
   { id: 'bowl', zh: '治愈颂钵', en: 'Singing Bowl', descZh: '空灵泛音与长尾共振', descEn: 'Resonant Tibetan bowl overtones' },
   { id: 'wind', zh: '夜晚林风', en: 'Night Breeze', descZh: '起伏松林呼啸晚风', descEn: 'Sweeping gusts through night pines' },
