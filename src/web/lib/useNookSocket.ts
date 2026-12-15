@@ -57,6 +57,7 @@ export function useNookSocket({
   const httpHealthyRef = useRef(false);
   const reconnectTimerRef = useRef<number | null>(null);
   const pingTimerRef = useRef<number | null>(null);
+  const pongTimerRef = useRef<number | null>(null);
   const pollTimerRef = useRef<number | null>(null);
   const attemptsRef = useRef(0);
   const fatalErrorRef = useRef(false);
@@ -344,16 +345,35 @@ export function useNookSocket({
       void pollOnce();
     }, 2400);
 
+    const sendPingWithTimeout = (ws: WebSocket) => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      try {
+        ws.send(JSON.stringify({ type: 'ping' } satisfies ClientMessage));
+      } catch {
+        wsReadyRef.current = false;
+        ws.close();
+        return;
+      }
+      if (pongTimerRef.current) window.clearTimeout(pongTimerRef.current);
+      pongTimerRef.current = window.setTimeout(() => {
+        pongTimerRef.current = null;
+        if (wsRef.current === ws && !cancelled) {
+          wsReadyRef.current = false;
+          try {
+            ws.close();
+          } catch {
+            // ignore
+          }
+        }
+      }, 8000);
+    };
+
     const onVisibility = () => {
       if (document.hidden || fatalErrorRef.current || cancelled) return;
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN && wsReadyRef.current) {
         // Immediately probe WS liveness after returning from iOS/WeChat background
-        try {
-          ws.send(JSON.stringify({ type: 'ping' } satisfies ClientMessage));
-        } catch {
-          wsReadyRef.current = false;
-        }
+        sendPingWithTimeout(ws);
       }
       // Also send an immediate HTTP heartbeat/snapshot check if WS isn't ready
       if (!wsReadyRef.current) {
@@ -400,13 +420,12 @@ export function useNookSocket({
 
         if (pingTimerRef.current) window.clearInterval(pingTimerRef.current);
         pingTimerRef.current = window.setInterval(() => {
-          if (ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: 'ping' } satisfies ClientMessage));
-          }
+          sendPingWithTimeout(ws);
         }, 25000);
       };
 
       ws.onmessage = (ev) => {
+        if (cancelled || wsRef.current !== ws) return;
         if (typeof ev.data !== 'string') return;
         let msg: ServerMessage;
         try {
@@ -465,6 +484,10 @@ export function useNookSocket({
             break;
 
           case 'pong':
+            if (pongTimerRef.current) {
+              window.clearTimeout(pongTimerRef.current);
+              pongTimerRef.current = null;
+            }
             break;
         }
       };
@@ -474,6 +497,10 @@ export function useNookSocket({
         if (pingTimerRef.current) {
           window.clearInterval(pingTimerRef.current);
           pingTimerRef.current = null;
+        }
+        if (pongTimerRef.current) {
+          window.clearTimeout(pongTimerRef.current);
+          pongTimerRef.current = null;
         }
         if (cancelled || fatalErrorRef.current) return;
         attemptsRef.current += 1;
@@ -497,8 +524,10 @@ export function useNookSocket({
       document.removeEventListener('visibilitychange', onVisibility);
       if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
       if (pingTimerRef.current) window.clearInterval(pingTimerRef.current);
+      if (pongTimerRef.current) window.clearTimeout(pongTimerRef.current);
       if (pollTimerRef.current) window.clearInterval(pollTimerRef.current);
       if (wsRef.current) {
+        wsRef.current.onmessage = null;
         wsRef.current.onclose = null;
         wsRef.current.close();
         wsRef.current = null;

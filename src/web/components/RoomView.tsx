@@ -125,6 +125,7 @@ export function RoomView({
   const [showSettings, setShowSettings] = useState(false);
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
+  const [autoOpenReclaim, setAutoOpenReclaim] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'me' | 'nook'>('me');
   const [showInviteFallback, setShowInviteFallback] = useState(false);
   const [polaroidPreview, setPolaroidPreview] = useState<ExportedPolaroid | null>(null);
@@ -161,6 +162,7 @@ export function RoomView({
   const remoteStrokeAuthorRef = useRef<Map<string, { name: string; color: string }>>(new Map());
   const membersRef = useRef<{ id: string; nickname: string }[]>([]);
   const selfIdRef = useRef<string | null>(identity?.memberId ?? null);
+  const lastSavedProfileKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -316,17 +318,22 @@ export function RoomView({
 
   useEffect(() => {
     if (!snapshot || !selfId) return;
+    if (identity?.memberId && selfId !== identity.memberId) return;
     const self = snapshot.members.find((m) => m.id === selfId);
     const partner = snapshot.members.find((m) => m.id !== selfId);
     if (self) {
-      saveRoomProfile(roomId, {
-        memberId: self.id,
-        nickname: self.nickname,
-        avatar: self.avatar,
-      });
+      const profileKey = `${self.id}:${self.nickname}:${self.avatar}`;
+      if (lastSavedProfileKeyRef.current !== profileKey) {
+        lastSavedProfileKeyRef.current = profileKey;
+        saveRoomProfile(roomId, {
+          memberId: self.id,
+          nickname: self.nickname,
+          avatar: self.avatar,
+        });
+      }
     }
     recordRecentRoom(roomId, { partnerName: partner?.nickname, vibe: snapshot.vibe });
-  }, [roomId, snapshot?.members, snapshot?.vibe, selfId]);
+  }, [roomId, snapshot?.members, snapshot?.vibe, selfId, identity?.memberId]);
 
   useEffect(() => {
     const restoreTitle = () => {
@@ -678,10 +685,18 @@ export function RoomView({
         lang={lang}
         isDark={isDark}
         initialError={errorMsg}
+        initialShowReclaim={autoOpenReclaim}
         onToggleLang={onToggleLang}
         onToggleTheme={onToggleTheme}
         onBackHome={onBackHome}
         onConfirmJoin={(nextId) => {
+          setAutoOpenReclaim(false);
+          lastSavedProfileKeyRef.current = `${nextId.memberId}:${nextId.nickname}:${nextId.avatar}`;
+          saveRoomProfile(roomId, {
+            memberId: nextId.memberId,
+            nickname: nextId.nickname,
+            avatar: nextId.avatar,
+          });
           setIdentity(nextId);
         }}
       />
@@ -1239,8 +1254,20 @@ export function RoomView({
             onUpdateSettings={(settings) =>
               send({ type: 'update_room_settings', ...settings })
             }
+            onDirectSwitchSeat={(nextId) => {
+              lastSavedProfileKeyRef.current = `${nextId.memberId}:${nextId.nickname}:${nextId.avatar}`;
+              saveRoomProfile(snapshot.roomId, {
+                memberId: nextId.memberId,
+                nickname: nextId.nickname,
+                avatar: nextId.avatar,
+              });
+              setShowSettings(false);
+              setIdentity(nextId);
+            }}
             onSwitchSeat={() => {
+              lastSavedProfileKeyRef.current = null;
               clearRoomProfile(snapshot.roomId);
+              setAutoOpenReclaim(true);
               setShowSettings(false);
               setIdentity(null);
             }}
