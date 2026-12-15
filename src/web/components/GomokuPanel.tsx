@@ -1,0 +1,298 @@
+import { useState } from 'react';
+import { t } from '@shared/i18n';
+import type { GomokuState, Lang, RoomMember } from '@shared/protocol';
+import { triggerHaptic } from '@web/lib/storage';
+import { RefreshCw, Sparkles, Trophy } from 'lucide-react';
+import { AvatarIcon } from './AvatarIcon';
+
+const SIZE = 11;
+const STAR_POINTS = new Set([2 * SIZE + 2, 2 * SIZE + 8, 5 * SIZE + 5, 8 * SIZE + 2, 8 * SIZE + 8]);
+
+interface GomokuPanelProps {
+  lang: Lang;
+  gomoku: GomokuState | null;
+  members: RoomMember[];
+  selfId: string;
+  onMove: (index: number) => void;
+  onReset: (swapFirst?: boolean) => void;
+}
+
+export function GomokuPanel({
+  lang,
+  gomoku,
+  members,
+  selfId,
+  onMove,
+  onReset,
+}: GomokuPanelProps) {
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  const board = gomoku?.board ?? Array<number>(SIZE * SIZE).fill(0);
+  const p1 = members.find((m) => m.id === (gomoku?.player1Id ?? selfId)) ?? members[0];
+  const p2 =
+    members.find((m) => m.id === gomoku?.player2Id) ??
+    members.find((m) => m.id !== p1?.id) ??
+    null;
+
+  const myStone: 1 | 2 =
+    !gomoku
+      ? 1
+      : gomoku.player1Id === selfId
+      ? 1
+      : gomoku.player2Id === selfId || !gomoku.player2Id
+      ? 2
+      : 1;
+
+  const isMyTurn = !gomoku ? true : gomoku.winner === 0 && gomoku.turn === myStone;
+  const winSet = new Set(gomoku?.winningLine ?? []);
+
+  const score1 = (p1 && gomoku?.scores?.[p1.id]) || 0;
+  const score2 = (p2 && gomoku?.scores?.[p2.id]) || 0;
+
+  const winnerMember =
+    gomoku?.winner === 1 ? p1 : gomoku?.winner === 2 ? p2 : null;
+
+  const handleCellClick = (idx: number) => {
+    if (!isMyTurn || board[idx] !== 0) return;
+    triggerHaptic(12);
+    onMove(idx);
+  };
+
+  return (
+    <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3.5">
+      {/* Header + Scoreboard */}
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h2 className="font-serif-editorial text-lg font-semibold">
+            {t(lang, '窗台温柔五子棋', 'Cozy 11×11 Gomoku')}
+          </h2>
+          <p className="text-xs mt-0.5" style={{ color: 'var(--ink-soft)' }}>
+            {t(lang, '支持实时对弈与错峰慢下，走完一步就能先忙别的', 'Play live or async — make a move anytime, no clock')}
+          </p>
+        </div>
+        {(score1 > 0 || score2 > 0) && (
+          <div
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold tabular-nums shrink-0"
+            style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink)' }}
+          >
+            <Trophy className="w-3.5 h-3.5" style={{ color: 'var(--amber)' }} />
+            <span>{score1}</span>
+            <span style={{ color: 'var(--ink-faint)' }}>:</span>
+            <span>{score2}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Player Turn Indicator Cards */}
+      <div className="grid grid-cols-2 gap-2">
+        {[
+          {
+            stone: 1 as const,
+            member: p1,
+            color: '#3D5B4D',
+            label: t(lang, '青玉先手', 'Sage · 1st'),
+            active: !gomoku ? true : gomoku.winner === 0 && gomoku.turn === 1,
+          },
+          {
+            stone: 2 as const,
+            member: p2,
+            color: '#B85C3B',
+            label: t(lang, '暖陶后手', 'Clay · 2nd'),
+            active: Boolean(gomoku && gomoku.winner === 0 && gomoku.turn === 2),
+          },
+        ].map(({ stone, member, color, label, active }) => (
+          <div
+            key={stone}
+            className="flex items-center gap-2 p-2.5 rounded-2xl transition-all"
+            style={{
+              backgroundColor: active ? 'var(--sage-soft)' : 'var(--bg-muted)',
+              border: `1.5px solid ${active ? color : 'transparent'}`,
+            }}
+          >
+            <span
+              className="w-4 h-4 rounded-full shrink-0 shadow-sm"
+              style={{
+                background: `radial-gradient(circle at 35% 30%, rgba(255,255,255,0.45), ${color} 68%)`,
+              }}
+              aria-hidden="true"
+            />
+            {member && <AvatarIcon avatar={member.avatar} size={24} />}
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-semibold truncate">
+                {member?.nickname ?? t(lang, '等待对方入座', 'Waiting +1')}
+              </div>
+              <div className="text-[10px] truncate" style={{ color: active ? color : 'var(--ink-faint)' }}>
+                {active
+                  ? member?.id === selfId
+                    ? t(lang, '轮到你落子啦', 'Your turn!')
+                    : t(lang, '等待对方落子', 'Their turn')
+                  : label}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Winner Celebration Strip */}
+      {gomoku && gomoku.winner !== 0 && (
+        <div
+          role="status"
+          className="rounded-2xl p-3.5 flex items-center justify-between gap-2"
+          style={{ backgroundColor: 'var(--terracotta-soft)', border: '1px solid var(--terracotta)' }}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Sparkles className="w-4 h-4 shrink-0" style={{ color: 'var(--terracotta)' }} />
+            <span className="text-xs sm:text-sm font-semibold truncate" style={{ color: 'var(--ink)' }}>
+              {gomoku.winner === 3
+                ? t(lang, '棋逢对手，这局势均力敌平局啦！', 'A cozy draw — evenly matched!')
+                : winnerMember?.id === selfId
+                ? t(lang, '五子连珠！这一局你赢啦 🎉', 'Five in a row — you won! 🎉')
+                : t(lang, `五子连珠！「${winnerMember?.nickname ?? '对方'}」拿下这局 🎉`, `Five in a row — ${winnerMember?.nickname ?? 'Partner'} wins! 🎉`)}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(12);
+              onReset(true);
+            }}
+            className="min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 cursor-pointer"
+            style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+          >
+            {t(lang, '换手再来', 'Rematch')}
+          </button>
+        </div>
+      )}
+
+      {/* 11x11 Warm Wood Board (generous touch targets on 390px mobile!) */}
+      <div
+        className="w-full max-w-[380px] mx-auto aspect-square rounded-2xl p-2 sm:p-3 relative select-none touch-manipulation shadow-inner"
+        style={{
+          backgroundColor: '#E8D8BE',
+          border: '1.5px solid rgba(120, 88, 52, 0.35)',
+        }}
+      >
+        <div className="w-full h-full grid grid-cols-11 grid-rows-11 relative">
+          {board.map((cell, idx) => {
+            const row = Math.floor(idx / SIZE);
+            const col = idx % SIZE;
+            const isLast = gomoku?.lastMove === idx;
+            const isWinCell = winSet.has(idx);
+            const isStar = STAR_POINTS.has(idx);
+            const canPlace = isMyTurn && cell === 0;
+
+            return (
+              <button
+                key={idx}
+                type="button"
+                disabled={!canPlace && cell === 0}
+                onClick={() => handleCellClick(idx)}
+                aria-label={`${row + 1}-${col + 1}`}
+                className={`relative flex items-center justify-center p-0 border-0 bg-transparent focus:outline-none ${
+                  canPlace ? 'cursor-pointer' : 'cursor-default'
+                }`}
+              >
+                {/* Horizontal grid line */}
+                <span
+                  aria-hidden="true"
+                  className="absolute h-[1px] pointer-events-none"
+                  style={{
+                    backgroundColor: 'rgba(104, 76, 46, 0.45)',
+                    left: col === 0 ? '50%' : 0,
+                    right: col === SIZE - 1 ? '50%' : 0,
+                    top: '50%',
+                  }}
+                />
+                {/* Vertical grid line */}
+                <span
+                  aria-hidden="true"
+                  className="absolute w-[1px] pointer-events-none"
+                  style={{
+                    backgroundColor: 'rgba(104, 76, 46, 0.45)',
+                    top: row === 0 ? '50%' : 0,
+                    bottom: row === SIZE - 1 ? '50%' : 0,
+                    left: '50%',
+                  }}
+                />
+                {/* Star point dot */}
+                {isStar && cell === 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="w-1.5 h-1.5 rounded-full pointer-events-none z-0"
+                    style={{ backgroundColor: 'rgba(104, 76, 46, 0.55)' }}
+                  />
+                )}
+                {/* Stone */}
+                {cell !== 0 && (
+                  <span
+                    className={`w-[82%] h-[82%] rounded-full z-10 shadow-sm transition-transform ${
+                      isWinCell ? 'scale-105 ring-2 ring-[#F6D07A]' : ''
+                    }`}
+                    style={{
+                      background:
+                        cell === 1
+                          ? 'radial-gradient(circle at 32% 28%, #6D9783, #314C3F 72%)'
+                          : 'radial-gradient(circle at 32% 28%, #E39575, #A44D2E 72%)',
+                    }}
+                  >
+                    {isLast && (
+                      <span
+                        className="block w-2 h-2 rounded-full mx-auto mt-[calc(50%-4px)]"
+                        style={{ backgroundColor: '#FCF9F4', opacity: 0.9 }}
+                      />
+                    )}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Footer Actions */}
+      <div className="flex items-center justify-between gap-2 pt-1">
+        <span className="text-[11px]" style={{ color: 'var(--ink-soft)' }}>
+          {gomoku && gomoku.moveCount > 0
+            ? t(lang, `已落子 ${gomoku.moveCount} 手`, `${gomoku.moveCount} moves played`)
+            : t(lang, '点任意交叉点直接开局（先手青玉）', 'Tap any intersection to start')}
+        </span>
+
+        {gomoku && gomoku.moveCount > 0 && (
+          !confirmReset ? (
+            <button
+              type="button"
+              onClick={() => setConfirmReset(true)}
+              className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-xl text-xs font-medium cursor-pointer"
+              style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              {t(lang, '重新开局', 'New game')}
+            </button>
+          ) : (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setConfirmReset(false)}
+                className="min-h-[34px] px-2.5 rounded-xl text-xs font-medium cursor-pointer"
+                style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
+              >
+                {t(lang, '取消', 'Cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmReset(false);
+                  onReset(true);
+                }}
+                className="min-h-[34px] px-3 rounded-xl text-xs font-semibold cursor-pointer"
+                style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+              >
+                {t(lang, '确认重开', 'Confirm')}
+              </button>
+            </div>
+          )
+        )}
+      </div>
+    </section>
+  );
+}

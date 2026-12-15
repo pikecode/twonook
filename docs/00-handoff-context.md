@@ -78,11 +78,16 @@
       - **彻底关闭无凭证离线点选座位后门**：`NookRoom.ts` `/internal/reclaim` 永久移除免密 `seatIndex/nickname` 认领路径，强制校验本人 **4 位个人座位码**（连错 5 次自动锁定 15 分钟防爆破 `429 RATE_LIMITED`）；`RoomModals.tsx` 移除房内一键切入对方身份按钮，仅保留退出重新验证。
       - **满员/锁定房间对外完全脱敏**：`/internal/meta` 对非本房成员自动隐藏满员/锁定房间的成员昵称、头像、在线人数与留言预览（同时阻止 OG 卡片泄露），防止外人社工猜身份。
       - **进房 1 次性座位码与云端备份轻提醒**：`JoinRoomView.tsx` 找回座位直连 `NookVaultModal` 一键拉回身份；`RoomView.tsx` 在未开启云端备份时展示可关闭的 1 行个人座位码与云端备份快捷条。
-  - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 11 项身份安全断言 + 5 项云端角落簿断言 + 6 项零免密顶号防爆破断言全部通过，代码已推送至 `git@github.com:pikecode/twonook.git` 并部署至 `https://twonook.com`。
+    - **趣味玩法与强停留升级（v2.0）**：
+      - **30 秒默契 5 连测 + 3:4 报告拍立得**：新增 `src/shared/quizzes.ts`（4 套 5 题零打字双语测验包：圣诞默契/日常同频/心底话/闺蜜搭子）与 `SyncQuizPanel.tsx`（服务端在双人全部作答前严格屏蔽对方选项；双锁揭晓 5 题逐项对比与正向评级；`polaroidExport.ts` 新增 `generateQuizReportPolaroid()` 一键生成 `1080×1440` 默契度报告长图）；集成至 `BlindPromptPanel.tsx` 顶栏双模式切换。
+      - **双人你画我猜 + 不限时 11×11 温柔五子棋**：新增 `src/shared/pictionaryWords.ts`（44 个趣味双语词库与模糊命中判定）与 `GomokuPanel.tsx`（11×11 暖木棋盘、青玉 vs 暖陶棋子、四方向五子连珠判定与金环高亮、双端计分与换手再来）；`DoodleWallPanel.tsx` 升级为 `自由画板 / 你画我猜 / 五子棋` 3 模式切换（你画我猜词条由 `NookRoom.ts` 服务端严格脱敏，支持首字提示与连胜统计）。
+      - **第 1 天即活起来的共享窗台小猫 & 今日窗台一签**：`WindowsillStage.tsx` 移除小猫 Stage 5 门槛，新房首日即可在窗台点击共享小猫打开 `CatCompanionModal.tsx`（喂小鱼干只增不减、挠下巴、5 套双端同步装扮：原味/圣诞帽/暖围巾/小领结/酷墨镜、同步改名）；新增 `src/shared/dailyContent.ts`（12 签反 KPI 暖心签文，UTC+8 按日自然刷新，零断签惩罚）。
+      - **首屏直达互动入口（PlayHubStrip）**：`PlayHubStrip.tsx` 紧贴窗台下方，一键直达 `默契 5 连测 / 你画我猜 / 五子棋`（实时动态徽章提示「等你答完 / TA 在画 / 轮到你」）与可展开的 `今日窗台一签`，底部 Tab 3 升级为「涂鸦游乐」。
+  - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 5 大 v2.0 引擎后端 E2E & 服务端脱敏断言 + Playwright `390×844` 移动端 5 幕实机视觉验证（0 报错、0 溢出）全部通过，代码已推送至 `git@github.com:pikecode/twonook.git` 并部署至 `https://twonook.com`。
 
 ## 3. 当前状态与下一步计划
 
-目前处于 **MVP v1.13 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
+目前处于 **v2.0 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
 
 - 系统设计与全栈架构：[docs/03-system-architecture.md](03-system-architecture.md)
 - 本地开发、发布与运维：[docs/04-deployment-and-ops.md](04-deployment-and-ops.md)
