@@ -229,15 +229,16 @@ export default {
       });
     }
 
-    // HTTPS Fallback: Poll snapshot + heartbeat
+    // HTTPS Fallback: Poll snapshot + heartbeat (supports incremental ?since= unchanged short-circuit!)
     const snapMatch = url.pathname.match(/^\/api\/rooms\/([a-z0-9]{6,12})\/snapshot$/i);
     if (snapMatch && request.method === 'GET') {
       const roomId = snapMatch[1].toLowerCase();
       const memberId = url.searchParams.get('memberId') ?? '';
+      const since = url.searchParams.get('since') ?? '';
       const id = env.NOOK_ROOMS.idFromName(roomId);
       const stub = env.NOOK_ROOMS.get(id);
       const res = await stub.fetch(
-        `https://nook.internal/internal/snapshot?memberId=${encodeURIComponent(memberId)}`
+        `https://nook.internal/internal/snapshot?memberId=${encodeURIComponent(memberId)}&since=${encodeURIComponent(since)}`
       );
       return new Response(res.body, {
         status: res.status,
