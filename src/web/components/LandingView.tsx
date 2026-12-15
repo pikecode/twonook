@@ -12,6 +12,8 @@ import {
   loadGlobalProfile,
   loadRecentRooms,
   loadRoomMemberIdMap,
+  loadRoomProfile,
+  loadRoomSeenState,
   recordRecentRoom,
   removeRecentRoom,
   saveRoomProfile,
@@ -504,6 +506,14 @@ export function LandingView({
                     const expired = meta && !meta.exists;
                     const partnerJoined = Boolean(meta?.exists && (meta.memberCount ?? 0) >= 2);
                     const partnerOnline = Boolean(meta?.exists && meta.partnerOnline);
+                    const myMemberId = loadRoomProfile(r.roomId)?.memberId;
+                    const seenState = loadRoomSeenState(r.roomId);
+                    const hasNewWhisper = Boolean(
+                      meta?.exists &&
+                        meta.latestWhisper &&
+                        meta.latestWhisper.authorId !== myMemberId &&
+                        meta.latestWhisper.createdAt > (seenState.lastWhisperAt ?? 0)
+                    );
                     const title =
                       r.customLabel ||
                       (r.partnerName
@@ -554,6 +564,11 @@ export function LandingView({
                               {meta?.exists && meta.hasPendingPrompt && (
                                 <span className="text-[11px]" style={{ color: 'var(--terracotta)' }}>
                                   · {t(lang, '有待翻牌', 'Prompt waiting')}
+                                </span>
+                              )}
+                              {hasNewWhisper && (
+                                <span className="text-[11px] font-semibold" style={{ color: 'var(--terracotta)' }}>
+                                  · {t(lang, '有新留言', 'New note')}
                                 </span>
                               )}
                             </div>

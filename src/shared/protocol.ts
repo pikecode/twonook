@@ -108,6 +108,15 @@ export interface CatPetEvent {
   at: number;
 }
 
+export interface WhisperNote {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar: AvatarId;
+  text: string;
+  createdAt: number;
+}
+
 export interface RoomSnapshot {
   roomId: string;
   vibe: RelationshipVibe;
@@ -123,6 +132,7 @@ export interface RoomSnapshot {
   promptHistory: PromptHistoryItem[];
   doodleStrokes: DoodleStroke[];
   wallNotes: WallNote[];
+  whispers: WhisperNote[];
   recentNudge: NudgeEvent | null;
   recentCatPet?: CatPetEvent | null;
 }
@@ -153,6 +163,12 @@ export interface RoomMetaResponse {
   hasPendingPrompt?: boolean;
   soundscapeActive?: boolean;
   soundscapeTrack?: SoundTrackId;
+  latestWhisper?: {
+    id: string;
+    authorId: string;
+    authorName: string;
+    createdAt: number;
+  } | null;
 }
 
 // Client -> Server WebSocket messages
@@ -243,6 +259,14 @@ export type ClientMessage =
   | {
       type: 'delete_note';
       noteId: string;
+    }
+  | {
+      type: 'send_whisper';
+      text: string;
+    }
+  | {
+      type: 'delete_whisper';
+      whisperId: string;
     }
   | {
       type: 'update_room_settings';
