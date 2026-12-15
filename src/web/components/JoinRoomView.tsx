@@ -1,11 +1,12 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AVATARS, t, VIBES } from '@shared/i18n';
 import type { AvatarId, Lang, RoomMetaResponse } from '@shared/protocol';
-import { createMemberId, loadGlobalProfile } from '@web/lib/storage';
+import { createMemberId, loadGlobalProfile, loadRoomProfile } from '@web/lib/storage';
 import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Cloud,
   Globe,
   KeyRound,
   Lock,
@@ -17,6 +18,10 @@ import {
 } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
 import { LandingWindowsillHero } from './LandingWindowsillHero';
+
+const NookVaultModal = lazy(() =>
+  import('./NookVaultModal').then((m) => ({ default: m.NookVaultModal }))
+);
 
 interface JoinRoomViewProps {
   roomId: string;
@@ -58,15 +63,13 @@ export function JoinRoomView({
   const [formError, setFormError] = useState<string | null>(initialError ?? null);
   const [duplicateHostGuard, setDuplicateHostGuard] = useState(false);
 
-  // Hardened Seat Reclaim State
+  // Strict Verified Seat Reclaim State (4-digit personal seat code OR Cloud Nook Book)
   const [showReclaim, setShowReclaim] = useState(initialShowReclaim);
-  const [reclaimMode, setReclaimMode] = useState<'code' | 'seat'>('code');
   const [seatCodeInput, setSeatCodeInput] = useState('');
-  const [selectedSeatIndex, setSelectedSeatIndex] = useState<number | null>(null);
-  const [confirmedSelf, setConfirmedSelf] = useState(false);
   const [reclaimPasscode, setReclaimPasscode] = useState('');
   const [reclaiming, setReclaiming] = useState(false);
   const [reclaimError, setReclaimError] = useState<string | null>(null);
+  const [showVaultModal, setShowVaultModal] = useState(false);
 
   const nicknameInputRef = useRef<HTMLInputElement | null>(null);
   const nicknameId = useId();
@@ -113,39 +116,6 @@ export function JoinRoomView({
 
   const hostName = meta?.memberNames?.[0] ?? '';
 
-  const seatPreviews = useMemo(() => {
-    if (!meta?.exists) return [];
-    if (meta.memberPreviews && meta.memberPreviews.length > 0) {
-      return meta.memberPreviews.map((m, idx) => ({
-        seatIndex: typeof m.seatIndex === 'number' ? m.seatIndex : idx,
-        nickname: m.nickname,
-        avatar: m.avatar,
-        online: m.online,
-        lastSeenAt: m.lastSeenAt,
-      }));
-    }
-    return (meta.memberNames ?? []).map((n, idx) => ({
-      seatIndex: idx,
-      nickname: n,
-      avatar: 'cat' as AvatarId,
-      online: false,
-      lastSeenAt: undefined,
-    }));
-  }, [meta]);
-
-  const hasDuplicateSeatNames =
-    seatPreviews.length >= 2 &&
-    seatPreviews[0].nickname.trim().toLowerCase() === seatPreviews[1].nickname.trim().toLowerCase();
-
-  const selectedSeat =
-    selectedSeatIndex !== null
-      ? seatPreviews.find((s) => s.seatIndex === selectedSeatIndex) ?? null
-      : null;
-  const otherSeat =
-    selectedSeatIndex !== null
-      ? seatPreviews.find((s) => s.seatIndex !== selectedSeatIndex) ?? null
-      : null;
-
   const submitNewJoin = (allowDuplicateName = false) => {
     const clean = nickname.trim();
     if (!clean) {
@@ -186,49 +156,14 @@ export function JoinRoomView({
 
   const handleReclaimSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanCode = seatCodeInput.trim();
+    if (!/^\d{4}$/.test(cleanCode)) {
+      setReclaimError(t(lang, '请输入你的 4 位个人座位码', 'Enter your 4-digit personal seat code'));
+      return;
+    }
     if (meta?.hasPasscode && !/^\d{4}$/.test(reclaimPasscode.trim())) {
       setReclaimError(t(lang, '请输入 4 位角落口令进行验证', 'Enter the 4-digit room passcode to verify'));
       return;
-    }
-
-    let payload: Record<string, unknown>;
-    if (reclaimMode === 'code') {
-      const cleanCode = seatCodeInput.trim();
-      if (!/^\d{4}$/.test(cleanCode)) {
-        setReclaimError(t(lang, '请输入你的 4 位个人座位码', 'Enter your 4-digit personal seat code'));
-        return;
-      }
-      payload = {
-        seatCode: cleanCode,
-        passcode: reclaimPasscode.trim() || undefined,
-      };
-    } else {
-      if (selectedSeatIndex === null || !selectedSeat) {
-        setReclaimError(t(lang, '请先选择属于你的离线座位', 'Please select your offline seat first'));
-        return;
-      }
-      if (selectedSeat.online) {
-        setReclaimError(
-          t(
-            lang,
-            '该座位此刻正有人在线，为防误进对方身份已禁止直接认领。请改用「4 位个人座位码」或专属回归链接。',
-            'This seat is currently online and cannot be hijacked. Use your 4-digit personal seat code or return link instead.'
-          )
-        );
-        return;
-      }
-      if (!confirmedSelf) {
-        setReclaimError(
-          t(lang, '请先勾选确认这是你本人的座位', 'Please check the confirmation box first')
-        );
-        return;
-      }
-      payload = {
-        seatIndex: selectedSeat.seatIndex,
-        nickname: selectedSeat.nickname,
-        passcode: reclaimPasscode.trim() || undefined,
-        confirmedSelf: true,
-      };
     }
 
     setReclaiming(true);
@@ -237,7 +172,10 @@ export function JoinRoomView({
       const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/reclaim`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          seatCode: cleanCode,
+          passcode: reclaimPasscode.trim() || undefined,
+        }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -250,25 +188,19 @@ export function JoinRoomView({
         setReclaimError(
           data.code === 'PASSCODE_INVALID'
             ? t(lang, '4 位角落口令不正确，请再确认一下', 'Incorrect 4-digit room passcode')
+            : data.code === 'RATE_LIMITED'
+            ? t(
+                lang,
+                '连续输错次数较多，为防陌生人猜测已锁定 15 分钟（可用下方「云端角落簿」或原浏览器专属回归链接立即进入）',
+                'Too many failed attempts — locked for 15 minutes (use Cloud Nook Book or your personal return link)'
+              )
             : data.code === 'SEAT_CODE_INVALID'
             ? t(
                 lang,
-                '4 位个人座位码不匹配（可在原浏览器「角落设置 → 我的座位码」查看）',
+                '4 位个人座位码不匹配（可在原浏览器「右上角设置 → 我的座位码」查看）',
                 'Personal 4-digit seat code did not match (check Settings → My seat code in your original browser)'
               )
-            : data.code === 'SEAT_CURRENTLY_ONLINE'
-            ? t(
-                lang,
-                '这个座位此刻正在角落里在线，大概率是对方！为防串身份已拦截；若确为你自己另一台设备忘关，请改用「4 位个人座位码」或关闭另一台设备 15 秒后再试。',
-                'This seat is currently online (likely your partner!). Use your 4-digit personal seat code or close your other tab for 15s.'
-              )
-            : data.code === 'ROOM_LOCKED'
-            ? t(
-                lang,
-                '这个角落已手动锁定且未设房间口令，请改用「4 位个人座位码」或原浏览器里的专属回归链接进入',
-                'Locked without room passcode — use your 4-digit personal seat code or personal return link'
-              )
-            : t(lang, '没有匹配到该座位，请确认后重试', 'Could not verify seat, please try again')
+            : t(lang, '验证未通过，请确认座位码后重试', 'Verification failed — please check your seat code')
         );
         return;
       }
@@ -286,14 +218,34 @@ export function JoinRoomView({
     }
   };
 
+  const handleVaultSynced = () => {
+    const restored = loadRoomProfile(roomId);
+    if (restored?.memberId && restored?.nickname) {
+      setShowVaultModal(false);
+      onConfirmJoin({
+        memberId: restored.memberId,
+        nickname: restored.nickname,
+        avatar: restored.avatar,
+        reclaim: true,
+      });
+    } else {
+      setShowVaultModal(false);
+      setReclaimError(
+        t(
+          lang,
+          '你的云端角落簿已恢复，但该角落未包含在备份记录中——请输入本房间的 4 位个人座位码或从原浏览器打开专属回归链接。',
+          'Cloud Nook Book restored, but this specific room wasn’t in it yet — use your 4-digit seat code or personal return link.'
+        )
+      );
+    }
+  };
+
   const vibeMeta = meta?.vibe ? VIBES.find((v) => v.id === meta.vibe) : null;
   const currentAvatarLabel = AVATARS.find((a) => a.id === avatar);
   const hostWaiting = Boolean(meta?.exists && (meta.onlineCount ?? 0) >= 1 && hostName);
-  const isLockedNoPasscode = Boolean(meta?.locked && !meta?.hasPasscode);
 
-  const renderReclaimForm = () => (
-    <form
-      onSubmit={handleReclaimSubmit}
+  const renderVerifiedReclaimForm = () => (
+    <div
       className="rounded-2xl p-4 space-y-3.5 text-left"
       style={{
         backgroundColor: 'var(--bg-muted)',
@@ -303,14 +255,13 @@ export function JoinRoomView({
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold flex items-center gap-1.5">
           <ShieldCheck className="w-3.5 h-3.5" style={{ color: 'var(--sage)' }} />
-          {t(lang, '安全找回我的座位', 'Safely reclaim your seat')}
+          {t(lang, '验证本人身份回到座位', 'Verify identity to reclaim seat')}
         </span>
         <button
           type="button"
           onClick={() => {
             setShowReclaim(false);
             setReclaimError(null);
-            setConfirmedSelf(false);
           }}
           className="text-[11px] font-medium cursor-pointer"
           style={{ color: 'var(--ink-soft)' }}
@@ -319,46 +270,11 @@ export function JoinRoomView({
         </button>
       </div>
 
-      {/* Mode Switcher: Personal 4-Digit Seat Code (Default & Safest) vs Offline Seat Selection */}
-      <div
-        className="grid grid-cols-2 gap-1 p-1 rounded-xl"
-        style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-warm)' }}
-      >
-        <button
-          type="button"
-          onClick={() => {
-            setReclaimMode('code');
-            setReclaimError(null);
-          }}
-          className="min-h-[36px] rounded-lg text-[11px] font-semibold cursor-pointer transition-all"
-          style={{
-            backgroundColor: reclaimMode === 'code' ? 'var(--sage-fill)' : 'transparent',
-            color: reclaimMode === 'code' ? 'var(--on-sage)' : 'var(--ink-soft)',
-          }}
-        >
-          {t(lang, '4 位个人座位码（推荐）', '4-Digit Seat Code')}
-        </button>
-        <button
-          type="button"
-          disabled={isLockedNoPasscode}
-          onClick={() => {
-            setReclaimMode('seat');
-            setReclaimError(null);
-          }}
-          className="min-h-[36px] rounded-lg text-[11px] font-semibold cursor-pointer transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-          style={{
-            backgroundColor: reclaimMode === 'seat' ? 'var(--sage-fill)' : 'transparent',
-            color: reclaimMode === 'seat' ? 'var(--on-sage)' : 'var(--ink-soft)',
-          }}
-        >
-          {t(lang, '忘带码 · 选离线座位', 'Pick Offline Seat')}
-        </button>
-      </div>
-
-      {reclaimMode === 'code' ? (
+      {/* Method 1: Personal 4-Digit Seat Code */}
+      <form onSubmit={handleReclaimSubmit} className="space-y-2.5">
         <div className="space-y-1.5">
           <label htmlFor={seatCodeId} className="text-xs font-semibold block" style={{ color: 'var(--ink-soft)' }}>
-            {t(lang, '输入你本人的 4 位个人座位码', 'Enter your personal 4-digit seat code')}
+            {t(lang, '方式 1：输入你的 4 位个人座位码', 'Option 1: Enter your 4-digit personal seat code')}
           </label>
           <input
             id={seatCodeId}
@@ -381,160 +297,81 @@ export function JoinRoomView({
           <p className="text-[11px] leading-relaxed" style={{ color: 'var(--ink-faint)' }}>
             {t(
               lang,
-              '每人各自独立一串 4 位码，可在原浏览器「右上角设置 → 我的座位码」查看。绝不会误进对方身份。',
-              'Each person has a private 4-digit code under Settings → My seat code in your original browser. Zero risk of entering your partner’s seat.'
+              '可在原浏览器「右上角设置 → 我的专属座位码」查看；已开启防猜测保护，外人无法冒充。',
+              'Find it under Settings → My personal seat code in your original browser. Rate-limited against guessing.'
             )}
           </p>
         </div>
-      ) : (
-        <div className="space-y-2.5">
-          <div className="space-y-1">
-            <span className="text-xs font-semibold block" style={{ color: 'var(--ink-soft)' }}>
-              {t(lang, '点选【你自己】的离线座位（在线座位不可顶号）', 'Pick YOUR OWN offline seat (online seats are protected)')}
-            </span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {seatPreviews.map((member) => {
-                const selected = selectedSeatIndex === member.seatIndex;
-                const disabled = member.online;
-                const displayName = hasDuplicateSeatNames
-                  ? t(lang, `座位 ${member.seatIndex + 1} · ${member.nickname}`, `Seat ${member.seatIndex + 1} · ${member.nickname}`)
-                  : member.nickname;
-                return (
-                  <button
-                    key={member.seatIndex}
-                    type="button"
-                    disabled={disabled}
-                    aria-pressed={selected}
-                    onClick={() => {
-                      setSelectedSeatIndex(member.seatIndex);
-                      setConfirmedSelf(false);
-                      if (reclaimError) setReclaimError(null);
-                    }}
-                    className={`min-h-[56px] px-3 py-2 rounded-xl flex items-center gap-2.5 text-left transition-all ${
-                      disabled ? 'opacity-55 cursor-not-allowed' : 'cursor-pointer'
-                    }`}
-                    style={{
-                      backgroundColor: selected ? 'var(--sage-soft)' : 'var(--bg-card)',
-                      color: selected ? 'var(--sage)' : 'var(--ink)',
-                      border: `1.5px solid ${selected ? 'var(--sage)' : 'var(--border-warm)'}`,
-                    }}
-                  >
-                    <AvatarIcon avatar={member.avatar} size={28} />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs font-semibold truncate">{displayName}</div>
-                      <div
-                        className="text-[10px] flex items-center gap-1 truncate"
-                        style={{ color: member.online ? 'var(--terracotta)' : 'var(--ink-faint)' }}
-                      >
-                        <span
-                          className="w-1.5 h-1.5 rounded-full shrink-0"
-                          style={{ backgroundColor: member.online ? '#4D8B66' : '#8E8A82' }}
-                        />
-                        <span>
-                          {member.online
-                            ? t(lang, '在线中 · 不可顶号', 'Online · protected')
-                            : t(lang, '当前离线 · 可认领', 'Offline · available')}
-                        </span>
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
 
-          {selectedSeat && !selectedSeat.online && (
+        {meta?.hasPasscode && (
+          <div className="space-y-1.5">
             <label
-              className="flex items-start gap-2.5 p-3 rounded-xl cursor-pointer"
-              style={{
-                backgroundColor: 'var(--terracotta-soft)',
-                border: '1px solid var(--terracotta)',
-              }}
+              htmlFor={reclaimPassId}
+              className="text-xs font-semibold flex items-center gap-1.5"
+              style={{ color: 'var(--ink-soft)' }}
             >
-              <input
-                type="checkbox"
-                checked={confirmedSelf}
-                onChange={(e) => {
-                  setConfirmedSelf(e.target.checked);
-                  if (reclaimError) setReclaimError(null);
-                }}
-                className="mt-0.5 w-4 h-4 shrink-0 accent-[var(--terracotta-fill)] cursor-pointer"
-              />
-              <span className="text-[11px] leading-relaxed" style={{ color: 'var(--ink)' }}>
-                {otherSeat
-                  ? t(
-                      lang,
-                      `我确认本人就是「${selectedSeat.nickname}」（不是「${otherSeat.nickname}」）。我知道进入后会以「${selectedSeat.nickname}」的身份查看私密盲答与留言。`,
-                      `I confirm I am ${selectedSeat.nickname} (NOT ${otherSeat.nickname}), and I should see ${selectedSeat.nickname}’s private view.`
-                    )
-                  : t(
-                      lang,
-                      `我确认本人就是房主「${selectedSeat.nickname}」，现在回到我原来的座位。`,
-                      `I confirm I am ${selectedSeat.nickname}, returning to my own seat.`
-                    )}
-              </span>
+              <KeyRound className="w-3.5 h-3.5" />
+              {t(lang, '同时输入 4 位角落口令', 'Plus 4-digit room passcode')}
             </label>
-          )}
+            <input
+              id={reclaimPassId}
+              type="text"
+              inputMode="numeric"
+              maxLength={4}
+              value={reclaimPasscode}
+              onChange={(e) => {
+                setReclaimPasscode(e.target.value.replace(/\D/g, '').slice(0, 4));
+                if (reclaimError) setReclaimError(null);
+              }}
+              placeholder={t(lang, '4 位角落口令', '4-digit room passcode')}
+              className="w-full min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm tracking-widest"
+              style={{
+                backgroundColor: 'var(--bg-card)',
+                color: 'var(--ink)',
+                border: '1px solid var(--border-warm)',
+              }}
+            />
+          </div>
+        )}
+
+        {reclaimError && (
+          <p role="alert" className="text-xs leading-relaxed" style={{ color: 'var(--terracotta)' }}>
+            {reclaimError}
+          </p>
+        )}
+
+        <button
+          type="submit"
+          disabled={reclaiming || seatCodeInput.trim().length !== 4}
+          className="w-full min-h-[44px] rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-45"
+          style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+        >
+          {reclaiming
+            ? t(lang, '正在验证座位码…', 'Verifying seat code...')
+            : t(lang, '凭座位码回到我的座位', 'Reclaim seat with code')}
+        </button>
+      </form>
+
+      {/* Method 2: Cloud Nook Book (Memorable Name + PIN or 8-Char Code) */}
+      <div className="pt-3 space-y-2" style={{ borderTop: '1px solid var(--border-warm)' }}>
+        <div className="text-[11px] font-semibold" style={{ color: 'var(--ink-soft)' }}>
+          {t(lang, '方式 2：用云端角落簿（专属名 + 密码）一键找回', 'Option 2: Restore via Cloud Nook Book (Name + PIN)')}
         </div>
-      )}
-
-      {meta?.hasPasscode && (
-        <div className="space-y-1.5">
-          <label
-            htmlFor={reclaimPassId}
-            className="text-xs font-semibold flex items-center gap-1.5"
-            style={{ color: 'var(--ink-soft)' }}
-          >
-            <KeyRound className="w-3.5 h-3.5" />
-            {t(lang, '输入 4 位角落口令验证', 'Enter 4-digit room passcode to verify')}
-          </label>
-          <input
-            id={reclaimPassId}
-            type="text"
-            inputMode="numeric"
-            maxLength={4}
-            value={reclaimPasscode}
-            onChange={(e) => {
-              setReclaimPasscode(e.target.value.replace(/\D/g, '').slice(0, 4));
-              if (reclaimError) setReclaimError(null);
-            }}
-            placeholder={t(lang, '输入 4 位数字口令', '4-digit room passcode')}
-            className="w-full min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm tracking-widest"
-            style={{
-              backgroundColor: 'var(--bg-card)',
-              color: 'var(--ink)',
-              border: '1px solid var(--border-warm)',
-            }}
-          />
-        </div>
-      )}
-
-      {reclaimError && (
-        <p role="alert" className="text-xs leading-relaxed" style={{ color: 'var(--terracotta)' }}>
-          {reclaimError}
-        </p>
-      )}
-
-      <button
-        type="submit"
-        disabled={
-          reclaiming ||
-          (reclaimMode === 'code'
-            ? seatCodeInput.trim().length !== 4
-            : !selectedSeat || selectedSeat.online || !confirmedSelf)
-        }
-        className="w-full min-h-[44px] rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-45"
-        style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
-      >
-        {reclaiming
-          ? t(lang, '正在验证并回到座位…', 'Verifying & reclaiming...')
-          : reclaimMode === 'code'
-          ? t(lang, '凭座位码回到我的座位', 'Reclaim seat with code')
-          : selectedSeat
-          ? t(lang, `确认以「${selectedSeat.nickname}」身份进入`, `Enter as ${selectedSeat.nickname}`)
-          : t(lang, '确认回到我的座位', 'Reclaim my seat')}
-      </button>
-    </form>
+        <button
+          type="button"
+          onClick={() => setShowVaultModal(true)}
+          className="w-full min-h-[42px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          style={{
+            backgroundColor: 'var(--bg-card)',
+            color: 'var(--sage)',
+            border: '1px solid var(--sage)',
+          }}
+        >
+          <Cloud className="w-4 h-4" />
+          {t(lang, '打开云端角落簿恢复座位', 'Restore with Cloud Nook Book')}
+        </button>
+      </div>
+    </div>
   );
 
   return (
@@ -617,48 +454,36 @@ export function JoinRoomView({
               </div>
               <h2 className="font-serif-editorial text-2xl font-semibold">
                 {meta.locked
-                  ? t(lang, '这个两人角落已锁定', 'This nook is locked')
-                  : t(lang, '这个角落已经坐满 2 人啦', 'This nook already has two members')}
+                  ? t(lang, '这是一个私密两人角落（已锁定）', 'Private nook (locked)')
+                  : t(lang, '这是一个私密两人角落（已满员）', 'Private nook (already full)')}
               </h2>
               <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-                {isLockedNoPasscode
-                  ? t(
-                      lang,
-                      '这个角落已开启锁定。如果你换了浏览器（如微信切到 Safari），可以用你的「4 位个人座位码」或原浏览器里的专属回归链接安全回到座位。',
-                      'This nook is locked. Use your 4-digit personal seat code or personal return link from your original browser.'
-                    )
-                  : t(
-                      lang,
-                      'TwoNook 每个角落只属于两个人。如果你本来就在里面（换了手机或清了缓存），可在下方安全找回你的座位。',
-                      'Each TwoNook belongs to two people. If you switched devices or cleared cache, safely reclaim your own seat below.'
-                    )}
+                {t(
+                  lang,
+                  '为保护隐私，满员角落不对外部公开成员信息。如果你原本就在这个角落里（换了设备或清了缓存），请通过你的个人座位码或云端角落簿验证回到原座位。',
+                  'For privacy, full nooks hide member info from outsiders. If you belong to this nook, verify with your 4-digit seat code or Cloud Nook Book below.'
+                )}
               </p>
 
-              {/* Hardened Member Seat Reclaim Flow */}
-              {seatPreviews.length > 0 && (
-                <div className="pt-1">
-                  {!showReclaim ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowReclaim(true);
-                        setReclaimMode(isLockedNoPasscode ? 'code' : 'code');
-                      }}
-                      className="w-full min-h-[44px] px-4 rounded-2xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                      style={{
-                        backgroundColor: 'var(--bg-muted)',
-                        color: 'var(--ink)',
-                        border: '1px solid var(--border-warm)',
-                      }}
-                    >
-                      <UserCheck className="w-4 h-4" style={{ color: 'var(--sage)' }} />
-                      {t(lang, '我是房间里的成员，找回我的座位', 'I’m already in this nook — reclaim seat')}
-                    </button>
-                  ) : (
-                    renderReclaimForm()
-                  )}
-                </div>
-              )}
+              <div className="pt-1">
+                {!showReclaim ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowReclaim(true)}
+                    className="w-full min-h-[44px] px-4 rounded-2xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--bg-muted)',
+                      color: 'var(--ink)',
+                      border: '1px solid var(--border-warm)',
+                    }}
+                  >
+                    <UserCheck className="w-4 h-4" style={{ color: 'var(--sage)' }} />
+                    {t(lang, '我是房间里的成员，验证找回座位', 'I’m a member — verify & reclaim seat')}
+                  </button>
+                ) : (
+                  renderVerifiedReclaimForm()
+                )}
+              </div>
 
               <button
                 type="button"
@@ -673,17 +498,17 @@ export function JoinRoomView({
             <div className="space-y-4">
               <div className="space-y-1">
                 <h1 className="font-serif-editorial text-xl font-semibold">
-                  {t(lang, `找回房主「${hostName}」的原座位`, `Reclaim host seat (${hostName})`)}
+                  {t(lang, `验证找回房主「${hostName}」的原座位`, `Verify host seat (${hostName})`)}
                 </h1>
                 <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
                   {t(
                     lang,
-                    '直接找回原座位，不会白白占掉留给朋友的第 2 个位置。',
-                    'Return to your original seat so Seat 2 stays open for your friend.'
+                    '凭个人座位码或云端角落簿直接回到原座位，不会白白占掉留给朋友的第 2 个位置。',
+                    'Verify with your personal code or Cloud Nook Book so Seat 2 stays open for your friend.'
                   )}
                 </p>
               </div>
-              {renderReclaimForm()}
+              {renderVerifiedReclaimForm()}
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
@@ -752,8 +577,8 @@ export function JoinRoomView({
                       <p className="text-[11px]" style={{ color: 'var(--ink-soft)' }}>
                         {t(
                           lang,
-                          '如果你就是房主本人换了手机/浏览器，请点「回到原座位」，否则会把自己占成第 2 个位置哦！',
-                          'If you are the host on another browser, reclaim your original seat so Seat 2 stays open for your friend!'
+                          '如果你就是房主本人换了手机/浏览器，请点「验证回到原座位」，否则会把自己占成第 2 个位置哦！',
+                          'If you are the host on another browser, verify to reclaim your original seat so Seat 2 stays open!'
                         )}
                       </p>
                     </div>
@@ -764,12 +589,11 @@ export function JoinRoomView({
                       onClick={() => {
                         setDuplicateHostGuard(false);
                         setShowReclaim(true);
-                        setSelectedSeatIndex(0);
                       }}
                       className="flex-1 min-h-[40px] px-3 rounded-xl text-xs font-semibold cursor-pointer"
                       style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
                     >
-                      {t(lang, `我是房主 ${hostName}，回到原座位`, `I’m ${hostName} — reclaim seat`)}
+                      {t(lang, `我是房主 ${hostName}，验证回原座位`, `I’m ${hostName} — verify seat`)}
                     </button>
                     <button
                       type="button"
@@ -936,21 +760,28 @@ export function JoinRoomView({
               {hostName && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setShowReclaim(true);
-                    setSelectedSeatIndex(0);
-                  }}
+                  onClick={() => setShowReclaim(true)}
                   className="w-full min-h-[38px] text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   style={{ color: 'var(--ink-soft)' }}
                 >
                   <UserCheck className="w-3.5 h-3.5" style={{ color: 'var(--sage)' }} />
-                  {t(lang, `我就是房主「${hostName}」换了浏览器回来？找回原座位`, `Are you ${hostName} on a new browser? Reclaim original seat`)}
+                  {t(lang, `我就是房主「${hostName}」换了浏览器回来？验证回原座位`, `Are you ${hostName} on a new browser? Verify seat`)}
                 </button>
               )}
             </form>
           )}
         </div>
       </div>
+
+      {showVaultModal && (
+        <Suspense fallback={null}>
+          <NookVaultModal
+            lang={lang}
+            onSynced={handleVaultSynced}
+            onClose={() => setShowVaultModal(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

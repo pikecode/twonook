@@ -1124,6 +1124,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       const soundscape = this.getSoundscape();
       const latestW = this.getWhispers()[0] ?? null;
       const recentNudge = isMemberViewer ? this.getRecentNudge() : null;
+      const isPrivateSealed = !isMemberViewer && (members.length >= 2 || meta.locked);
       const res: RoomMetaResponse = {
         exists: true,
         roomId: meta.roomId,
@@ -1131,8 +1132,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         hasPasscode: Boolean(meta.passcodeHash),
         locked: meta.locked,
         memberCount: members.length,
-        onlineCount,
-        partnerOnline,
+        onlineCount: isPrivateSealed ? 0 : onlineCount,
+        partnerOnline: isPrivateSealed ? false : partnerOnline,
         partnerSummary: partnerMember
           ? {
               nickname: partnerMember.nickname,
@@ -1143,21 +1144,23 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
               lastActiveAt: partnerMember.lastActiveAt,
             }
           : null,
-        memberNames: members.map((m) => m.nickname),
-        memberPreviews: members.map((m, idx) => ({
-          seatIndex: idx,
-          nickname: m.nickname,
-          avatar: m.avatar,
-          online: m.online,
-          lastSeenAt: m.lastSeenAt,
-        })),
+        memberNames: isPrivateSealed ? [] : members.map((m) => m.nickname),
+        memberPreviews: isPrivateSealed
+          ? []
+          : members.map((m, idx) => ({
+              seatIndex: idx,
+              nickname: m.nickname,
+              avatar: m.avatar,
+              online: m.online,
+              lastSeenAt: m.lastSeenAt,
+            })),
         warmthPoints: meta.warmthPoints,
-        hasPendingPrompt,
+        hasPendingPrompt: isPrivateSealed ? false : hasPendingPrompt,
         promptWaitingOnMe,
         capsuleNeedsAttention,
         lastActivityAt: meta.lastActivityAt ?? meta.createdAt,
-        soundscapeActive: soundscape.active,
-        soundscapeTrack: soundscape.track,
+        soundscapeActive: isPrivateSealed ? false : soundscape.active,
+        soundscapeTrack: isPrivateSealed ? undefined : soundscape.track,
         latestNudge: recentNudge
           ? {
               id: recentNudge.id,
@@ -1167,43 +1170,66 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
               createdAt: recentNudge.createdAt,
             }
           : null,
-        latestWhisper: latestW
-          ? {
-              id: latestW.id,
-              authorId: latestW.authorId,
-              authorName: latestW.authorName,
-              text: isMemberViewer ? latestW.text.slice(0, 60) : undefined,
-              createdAt: latestW.createdAt,
-            }
-          : null,
+        latestWhisper:
+          latestW && isMemberViewer
+            ? {
+                id: latestW.id,
+                authorId: latestW.authorId,
+                authorName: latestW.authorName,
+                text: latestW.text.slice(0, 60),
+                createdAt: latestW.createdAt,
+              }
+            : null,
       };
       return Response.json(res);
     }
 
-    // Reclaim an existing seat when switching browsers / clearing cache
+    // Strict verified seat reclaim — ONLY accepts personal 4-digit seatCode (rate-limited against brute force).
+    // Unauthenticated offline seat picking is permanently disabled so strangers can NEVER hijack an offline seat.
     if (url.pathname === '/internal/reclaim' && request.method === 'POST') {
       const meta = this.getMeta();
       if (!meta) {
         return Response.json({ ok: false, code: 'ROOM_NOT_FOUND', message: 'Room not found' }, { status: 404 });
       }
-      let body: {
-        seatCode?: string;
-        seatIndex?: number;
-        nickname?: string;
-        passcode?: string;
-        confirmedSelf?: boolean;
-      };
+      let body: { seatCode?: string; passcode?: string };
       try {
-        body = (await request.json()) as {
-          seatCode?: string;
-          seatIndex?: number;
-          nickname?: string;
-          passcode?: string;
-          confirmedSelf?: boolean;
-        };
+        body = (await request.json()) as { seatCode?: string; passcode?: string };
       } catch {
         return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Invalid JSON' }, { status: 400 });
       }
+
+      const now = Date.now();
+      const guard = this.getKV<{ failCount: number; lockedUntil: number }>('reclaim_guard') ?? {
+        failCount: 0,
+        lockedUntil: 0,
+      };
+      if (guard.lockedUntil > now) {
+        return Response.json(
+          {
+            ok: false,
+            code: 'RATE_LIMITED',
+            message: 'Too many failed seat-code attempts — temporarily locked for 15 minutes',
+          },
+          { status: 429 }
+        );
+      }
+
+      const recordFail = (code: string, message: string, status = 403) => {
+        const nextFail = (guard.failCount ?? 0) + 1;
+        const locked = nextFail >= 5;
+        this.setKV('reclaim_guard', {
+          failCount: locked ? 0 : nextFail,
+          lockedUntil: locked ? now + 15 * 60 * 1000 : 0,
+        });
+        return Response.json(
+          {
+            ok: false,
+            code: locked ? 'RATE_LIMITED' : code,
+            message: locked ? 'Too many failed attempts — locked for 15 minutes' : message,
+          },
+          { status: locked ? 429 : status }
+        );
+      };
 
       if (meta.passcodeHash) {
         const provided = clampText(body.passcode, 4);
@@ -1212,76 +1238,34 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         }
         const providedHash = await hashPasscode(provided);
         if (providedHash !== meta.passcodeHash) {
-          return Response.json({ ok: false, code: 'PASSCODE_INVALID', message: 'Incorrect 4-digit passcode' }, { status: 403 });
+          return recordFail('PASSCODE_INVALID', 'Incorrect 4-digit room passcode');
         }
       }
 
-      const memberRows = this.getMemberRowsWithCodes();
-
-      // Path 1: Exact personal 4-digit seat code (works even if locked or duplicate names!)
       const providedSeatCode = clampText(body.seatCode, 4);
-      if (providedSeatCode) {
-        if (!/^\d{4}$/.test(providedSeatCode)) {
-          return Response.json({ ok: false, code: 'SEAT_CODE_INVALID', message: 'Seat code must be 4 digits' }, { status: 400 });
-        }
-        const byCode = memberRows.find((r) => r.seatCode === providedSeatCode);
-        if (!byCode) {
-          return Response.json({ ok: false, code: 'SEAT_CODE_INVALID', message: 'Personal seat code does not match' }, { status: 403 });
-        }
-        return Response.json({
-          ok: true,
-          memberId: byCode.member.id,
-          nickname: byCode.member.nickname,
-          avatar: byCode.member.avatar,
-        });
-      }
-
-      // Path 2: Offline seat selection (blocked when locked without passcode, and NEVER allowed to hijack an online seat)
-      if (!meta.passcodeHash && meta.locked) {
-        return Response.json(
-          { ok: false, code: 'ROOM_LOCKED', message: 'This nook is locked; use your 4-digit seat code or personal return link' },
-          { status: 403 }
-        );
-      }
-
-      let matchedRow: { member: RoomMember; seatCode: string } | undefined;
-      if (typeof body.seatIndex === 'number' && Number.isInteger(body.seatIndex)) {
-        matchedRow = memberRows[body.seatIndex];
-      } else {
-        const targetName = clampText(body.nickname, 24).toLowerCase();
-        if (!targetName) {
-          return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Please pick your seat' }, { status: 400 });
-        }
-        matchedRow = memberRows.find((r) => r.member.nickname.trim().toLowerCase() === targetName);
-      }
-
-      if (!matchedRow) {
-        return Response.json({ ok: false, code: 'MEMBER_NOT_FOUND', message: 'No matching seat found' }, { status: 404 });
-      }
-
-      if (matchedRow.member.online) {
+      if (!/^\d{4}$/.test(providedSeatCode)) {
         return Response.json(
           {
             ok: false,
-            code: 'SEAT_CURRENTLY_ONLINE',
-            message: 'This seat is currently active online — use your 4-digit personal seat code or return link instead',
+            code: 'SEAT_CODE_REQUIRED',
+            message: 'Personal 4-digit seat code is required to reclaim a seat',
           },
-          { status: 409 }
-        );
-      }
-
-      if (body.confirmedSelf !== true) {
-        return Response.json(
-          { ok: false, code: 'CONFIRMATION_REQUIRED', message: 'Please confirm this is your own seat' },
           { status: 400 }
         );
       }
 
+      const memberRows = this.getMemberRowsWithCodes();
+      const byCode = memberRows.find((r) => r.seatCode === providedSeatCode);
+      if (!byCode) {
+        return recordFail('SEAT_CODE_INVALID', 'Personal seat code does not match');
+      }
+
+      this.setKV('reclaim_guard', { failCount: 0, lockedUntil: 0 });
       return Response.json({
         ok: true,
-        memberId: matchedRow.member.id,
-        nickname: matchedRow.member.nickname,
-        avatar: matchedRow.member.avatar,
+        memberId: byCode.member.id,
+        nickname: byCode.member.nickname,
+        avatar: byCode.member.avatar,
       });
     }
 
