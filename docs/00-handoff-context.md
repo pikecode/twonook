@@ -71,7 +71,13 @@
 
 ## 3. 当前状态与下一步计划
 
-目前处于 **MVP v1.10 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）：
+目前处于 **MVP v1.10 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
+
+- 系统设计与全栈架构：[docs/03-system-architecture.md](03-system-architecture.md)
+- 本地开发、发布与运维：[docs/04-deployment-and-ops.md](04-deployment-and-ops.md)
+- 系统扩展手册与演进路线：[docs/05-extension-and-roadmap.md](05-extension-and-roadmap.md)
+
+后续优先事项：
 
 1. **手机双端真实体验验证（`https://twonook.com`）**：
    - 微信内置浏览器与 iOS Safari 实测：3 秒进房、Web Audio 细雨/炉火播放、指尖微碰水波纹、盲答同时翻牌预览拍立得长按保存、同屏涂鸦笔尖光点、PWA 添加到主屏幕。

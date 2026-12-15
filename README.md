@@ -1,38 +1,47 @@
 # TwoNook (`twonook.com`)
 
 > **A quiet nook for two — listen to rain, tap gently, play blind prompts, and grow a cozy windowsill together.**
-> 两个人的安静角落：免下载发链接 3 秒进入，同听一场雨、指尖微碰、盲盒默契翻牌、同屏涂鸦，一起养一扇永不枯萎的治愈窗台。
+> 两个人的安静角落：免下载发链接 3 秒进入，同听一场雨、指尖微碰、盲盒默契翻牌、同屏涂鸦、窗台慢递信，静静养一扇永不枯萎的治愈窗台。
 
 ## 项目状态
 
-- **阶段**：MVP v1.0 开发完成并已通过构建、双端类型检查与本地真实 WebSocket 双人同步测试（待部署上线）
-- **创建时间**：2026-12-15
-- **选定主域名**：`twonook.com`（已注册 ✅）
-- **产品形态**：中英双语 Web / PWA（微信发链接 3 秒进房，0 下载门槛，支持添加到手机主屏幕）
-- **架构**：Cloudflare Workers + Durable Objects（WebSocket Hibernation API + 内置 SQLite，单仓一体化部署）
+- **线上地址**：`https://twonook.com`（已绑定 `twonook.com` / `www.twonook.com` 自定义域）
+- **当前版本**：**v1.10 已正式上线**（2026-12-15）
+- **核心特性**：
+  - **免下载 3 秒 1 对 1 开房** + PWA 添加到主屏幕 + 中英双语 + 昼夜自适应主题；
+  - **10 阶反 KPI 治愈窗台**（3 套同步窗景 + 全小物可点击互动 + 圣诞节日特别版装扮）；
+  - **无声陪伴**：7 条高辨识度纯前端合成音轨（细雨/柴火/泉水叮咚/治愈颂钵/林风/暖粉噪/圣诞八音盒《铃儿响叮当》），支持**手机锁屏保活与双层叠音**、4 套手绘指尖微碰动画、离线留言条与窗台慢递信（时间胶囊）；
+  - **趣味互动与高清出图**：7 大题包共 **116 道**双语盲答题（含圣诞限定 & 免打字二选一）、4 套底图模板同屏涂鸦画板、纯前端 `1080×1440` 拍立得/明信片/二维码邀请函导出；
+  - **多角落智能跟进 & 亮灯窗台走廊**：支持 1 人管理多个 1 对 1 角落（待跟进排序、筛选、未读留言摘要与房内顶部未读徽章），以及首页 24 小时异步偶遇走廊；
+  - **架构**：Cloudflare Workers + Durable Objects（WebSocket Hibernation + 内置 SQLite + HTTP/2 微信弱网双通道容灾），单仓一体化部署。
 
 ## 快速启动与部署
 
 ```bash
-# 安装依赖（国内推荐 npmmirror）
+# 1. 安装依赖（国内推荐 npmmirror）
 npm install --registry=https://registry.npmmirror.com --no-audit --no-fund
 
-# 本地完整预览（同时启动 Worker + Durable Objects + 已构建前端，支持双标签页实测实时同步）
+# 2. 开发模式（同时启动前端 Vite 5173 + 本地 Worker & Durable Objects 8787）
+npm run dev
+
+# 3. 生产态本地完整预览（先构建前端，再由 wrangler dev 统一托管于 8787）
 npm run preview
 
-# 开发模式（一条命令同时启动本地 Worker + Durable Objects 与前端热更新）
-npm run dev          # 前端 http://localhost:5173 + 后端 http://127.0.0.1:8787
-
-# 构建与类型检查门禁
+# 4. 构建与双端类型检查门禁（每次提交前必跑）
 npm run build
 
-# 一键部署至 Cloudflare Workers
+# 5. 一键构建并部署至 Cloudflare Workers (twonook.com)
 npm run deploy
 ```
 
-## 文档索引（新窗口 / 换机无缝衔接必读）
+## 完整文档索引（设计 / 架构 / 发布 / 扩展）
 
-1. **[AGENTS.md](AGENTS.md)**：项目级 AI 协作规范、产品红线（反 KPI、零下载门槛、全人群友好）、实时房间架构约束。
-2. **[docs/00-handoff-context.md](docs/00-handoff-context.md)**：10 秒恢复项目背景、当前进展与下一步排期。
-3. **[docs/01-domain-research.md](docs/01-domain-research.md)**：2026-12-15 实测 169 个 `.com` 候选词与 20 个双重验证可注册清单。
-4. **[docs/02-product-blueprint.md](docs/02-product-blueprint.md)**：完整产品蓝图、共享治愈窗台成长系统、三大实时互动玩法与 Durable Objects 技术方案。
+| 文档 | 核心内容 | 适用场景 |
+| :--- | :--- | :--- |
+| **[AGENTS.md](AGENTS.md)** | AI 协作规范、产品红线（反 KPI、零下载、全关系友好、移动端优先）与工程门禁 | 每次新开会话或提交代码前必读 |
+| **[docs/00-handoff-context.md](docs/00-handoff-context.md)** | v1.0 → v1.10 完整演进日志与当前上线状态 | 换机 / 开新窗口 10 秒恢复上下文 |
+| **[docs/03-system-architecture.md](docs/03-system-architecture.md)** | **系统设计与全栈架构手册**（架构图、模块映射、WS+HTTP/2 双通道、9 张 SQLite 表、API 契约、音频 v2 与出图引擎） | 深入理解系统如何设计与运作 |
+| **[docs/04-deployment-and-ops.md](docs/04-deployment-and-ops.md)** | **本地开发、发布上线与运维手册**（Cloudflare 域名与 Secret 配置、标准发布流水线、反馈后台、数据持久化与排障） | 搭建环境、部署发布与线上运维 |
+| **[docs/05-extension-and-roadmap.md](docs/05-extension-and-roadmap.md)** | **系统扩展开发指南与演进路线图**（新增音轨/节日主题/题包/窗台小物/数据库表手把手 Cookbook + Phase 2–4 规划） | 二次开发与规划后续迭代 |
+| **[docs/02-product-blueprint.md](docs/02-product-blueprint.md)** | 初始立项产品蓝图与竞品洞察（早期设计基线） | 追溯产品最初的定位与取舍 |
+| **[docs/01-domain-research.md](docs/01-domain-research.md)** | 域名调研与 `twonook.com` 选型记录 | 品牌与域名历史存档 |
