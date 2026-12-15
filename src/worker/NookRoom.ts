@@ -834,6 +834,152 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       return Response.json({ ok: true, rooms: merged, updatedAt: now });
     }
 
+    // Cloud Nook Book Memorable Alias + PIN pointer (rate-limited against brute force)
+    if (url.pathname === '/internal/vault-alias/bind' && request.method === 'POST') {
+      let body: { alias?: string; pin?: string; recoveryCode?: string };
+      try {
+        body = (await request.json()) as { alias?: string; pin?: string; recoveryCode?: string };
+      } catch {
+        return Response.json({ ok: false, error: 'Invalid JSON' }, { status: 400 });
+      }
+      const alias = clampText(body.alias, 24);
+      const pin = clampText(body.pin, 6);
+      const recoveryCode = clampText(body.recoveryCode, 12).toUpperCase();
+      if (alias.length < 2 || !/^\d{4,6}$/.test(pin) || !recoveryCode) {
+        return Response.json({ ok: false, errorCode: 'INVALID_PIN', error: 'Invalid alias or PIN' }, { status: 400 });
+      }
+
+      type AliasRecord = {
+        alias: string;
+        pinSalt: string;
+        pinHash: string;
+        recoveryCode: string;
+        failCount: number;
+        lockedUntil: number;
+        updatedAt: number;
+      };
+      const now = Date.now();
+      const existing = this.getKV<AliasRecord>('vault_alias');
+      if (existing) {
+        if (existing.recoveryCode === recoveryCode) {
+          const pinSalt = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+          const pinHash = await hashPasscode(`${pinSalt}:${pin}`);
+          this.setKV('vault_alias', {
+            alias,
+            pinSalt,
+            pinHash,
+            recoveryCode,
+            failCount: 0,
+            lockedUntil: 0,
+            updatedAt: now,
+          } satisfies AliasRecord);
+          await this.ctx.storage.setAlarm(now + NINETY_DAYS_MS * 2);
+          return Response.json({ ok: true, alias, recoveryCode, updated: true });
+        }
+        if (existing.lockedUntil > now) {
+          return Response.json(
+            { ok: false, errorCode: 'RATE_LIMITED', error: 'Too many attempts, please wait 15 minutes' },
+            { status: 429 }
+          );
+        }
+        const checkHash = await hashPasscode(`${existing.pinSalt}:${pin}`);
+        if (checkHash === existing.pinHash) {
+          this.setKV('vault_alias', { ...existing, failCount: 0, lockedUntil: 0, updatedAt: now });
+          await this.ctx.storage.setAlarm(now + NINETY_DAYS_MS * 2);
+          return Response.json({
+            ok: true,
+            alias: existing.alias,
+            recoveryCode: existing.recoveryCode,
+            matchedExisting: true,
+          });
+        }
+        const nextFail = (existing.failCount ?? 0) + 1;
+        this.setKV('vault_alias', {
+          ...existing,
+          failCount: nextFail >= 5 ? 0 : nextFail,
+          lockedUntil: nextFail >= 5 ? now + 15 * 60 * 1000 : 0,
+        });
+        return Response.json(
+          { ok: false, errorCode: 'ALIAS_TAKEN', error: 'Alias already claimed with a different PIN' },
+          { status: 409 }
+        );
+      }
+
+      const pinSalt = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+      const pinHash = await hashPasscode(`${pinSalt}:${pin}`);
+      this.setKV('vault_alias', {
+        alias,
+        pinSalt,
+        pinHash,
+        recoveryCode,
+        failCount: 0,
+        lockedUntil: 0,
+        updatedAt: now,
+      } satisfies AliasRecord);
+      await this.ctx.storage.setAlarm(now + NINETY_DAYS_MS * 2);
+      return Response.json({ ok: true, alias, recoveryCode, created: true }, { status: 201 });
+    }
+
+    if (url.pathname === '/internal/vault-alias/resolve' && request.method === 'POST') {
+      let body: { pin?: string };
+      try {
+        body = (await request.json()) as { pin?: string };
+      } catch {
+        return Response.json({ ok: false, error: 'Invalid JSON' }, { status: 400 });
+      }
+      const pin = clampText(body.pin, 6);
+      if (!/^\d{4,6}$/.test(pin)) {
+        return Response.json({ ok: false, errorCode: 'INVALID_PIN', error: 'PIN must be 4–6 digits' }, { status: 400 });
+      }
+      type AliasRecord = {
+        alias: string;
+        pinSalt: string;
+        pinHash: string;
+        recoveryCode: string;
+        failCount: number;
+        lockedUntil: number;
+        updatedAt: number;
+      };
+      const now = Date.now();
+      const existing = this.getKV<AliasRecord>('vault_alias');
+      if (!existing) {
+        return Response.json(
+          { ok: false, errorCode: 'ALIAS_NOT_FOUND', error: 'No Cloud Nook Book found for this name' },
+          { status: 404 }
+        );
+      }
+      if (existing.lockedUntil > now) {
+        return Response.json(
+          { ok: false, errorCode: 'RATE_LIMITED', error: 'Too many wrong attempts, please wait 15 minutes' },
+          { status: 429 }
+        );
+      }
+      const checkHash = await hashPasscode(`${existing.pinSalt}:${pin}`);
+      if (checkHash !== existing.pinHash) {
+        const nextFail = (existing.failCount ?? 0) + 1;
+        this.setKV('vault_alias', {
+          ...existing,
+          failCount: nextFail >= 5 ? 0 : nextFail,
+          lockedUntil: nextFail >= 5 ? now + 15 * 60 * 1000 : 0,
+        });
+        return Response.json(
+          {
+            ok: false,
+            errorCode: nextFail >= 5 ? 'RATE_LIMITED' : 'PIN_INVALID',
+            error: nextFail >= 5 ? 'Too many wrong attempts, locked for 15 minutes' : 'Incorrect PIN',
+          },
+          { status: nextFail >= 5 ? 429 : 403 }
+        );
+      }
+      this.setKV('vault_alias', { ...existing, failCount: 0, lockedUntil: 0, updatedAt: now });
+      await this.ctx.storage.setAlarm(now + NINETY_DAYS_MS * 2);
+      return Response.json({
+        ok: true,
+        alias: existing.alias,
+        recoveryCode: existing.recoveryCode,
+      });
+    }
+
     // Internal init endpoint called by Worker when creating a room
     if (url.pathname === '/internal/init' && request.method === 'POST') {
       const body = (await request.json()) as {

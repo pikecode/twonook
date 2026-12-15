@@ -957,3 +957,152 @@ export async function generateInviteCard(input: InviteCardInput): Promise<Export
     title: input.lang === 'zh' ? 'TwoNook 手绘邀请函' : 'TwoNook Invite Card',
   };
 }
+
+export interface VaultBackupCardInput {
+  lang: Lang;
+  code: string;
+  alias?: string | null;
+  url: string;
+  count: number;
+}
+
+/**
+ * Generates a private 1080×1440 QR backup card PNG for saving to the user's photo album.
+ * Never prints the plaintext PIN — only the scannable restore QR, 8-char recovery code, and alias reminder.
+ */
+export async function generateVaultBackupCard(
+  input: VaultBackupCardInput
+): Promise<ExportedPolaroid | null> {
+  const canvas = document.createElement('canvas');
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  drawPaperBackdrop(ctx);
+  drawInviteWindowHero(ctx, WIDTH / 2, 108);
+
+  // Private badge pill
+  const pillY = 444;
+  const badgeText =
+    input.lang === 'zh'
+      ? '私人备份卡 · 请存手机相册，切勿发给他人'
+      : 'Private Backup Card · Save to Album · Do Not Share';
+  ctx.font = `600 25px ${SANS_FONT}`;
+  const pillW = Math.min(WIDTH - 160, ctx.measureText(badgeText).width + 72);
+  drawRoundedRect(ctx, (WIDTH - pillW) / 2, pillY - 30, pillW, 60, 30);
+  ctx.fillStyle = '#F5E9E2';
+  ctx.fill();
+  ctx.fillStyle = '#9D5536';
+  ctx.textAlign = 'center';
+  ctx.fillText(badgeText, WIDTH / 2, pillY + 9);
+
+  // Title + Alias reminder
+  ctx.fillStyle = '#1F2220';
+  ctx.font = `600 44px ${SERIF_FONT}`;
+  ctx.fillText(
+    input.lang === 'zh' ? '我的 TwoNook 云端角落簿' : 'My TwoNook Cloud Nook Book',
+    WIDTH / 2,
+    556
+  );
+
+  ctx.fillStyle = '#57534B';
+  ctx.font = `500 26px ${SANS_FONT}`;
+  const subLine = input.alias
+    ? input.lang === 'zh'
+      ? `专属名：${input.alias}（密码已隐藏） · 当前已备份 ${input.count} 个角落`
+      : `Name: ${input.alias} (PIN hidden) · ${input.count} nooks backed up`
+    : input.lang === 'zh'
+    ? `当前已备份 ${input.count} 个 1 对 1 角落与座位身份`
+    : `${input.count} private 1-on-1 nooks & seats backed up`;
+  ctx.fillText(subLine, WIDTH / 2, 608);
+
+  // Recovery code pill box
+  const codeBoxW = 540;
+  const codeBoxH = 112;
+  const codeBoxX = (WIDTH - codeBoxW) / 2;
+  const codeBoxY = 656;
+  drawRoundedRect(ctx, codeBoxX, codeBoxY, codeBoxW, codeBoxH, 26);
+  ctx.fillStyle = '#E6EEE9';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(61, 91, 77, 0.35)';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  ctx.fillStyle = '#3D5B4D';
+  ctx.font = `600 21px ${SANS_FONT}`;
+  ctx.fillText(
+    input.lang === 'zh' ? '8 位专属恢复码' : '8-CHARACTER RECOVERY CODE',
+    WIDTH / 2,
+    codeBoxY + 36
+  );
+  ctx.fillStyle = '#1F2220';
+  ctx.font = `700 48px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.fillText(input.code, WIDTH / 2, codeBoxY + 90);
+
+  // Scannable QR Box
+  const qrSize = 276;
+  const qrBoxW = qrSize + 44;
+  const qrBoxH = qrSize + 44;
+  const qrBoxX = (WIDTH - qrBoxW) / 2;
+  const qrBoxY = 808;
+
+  drawRoundedRect(ctx, qrBoxX, qrBoxY, qrBoxW, qrBoxH, 28);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(61, 91, 77, 0.24)';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  try {
+    const QRCode = await import('qrcode');
+    const qrDataUrl = await QRCode.toDataURL(input.url, {
+      margin: 1,
+      width: 360,
+      errorCorrectionLevel: 'M',
+      color: {
+        dark: '#2F483C',
+        light: '#FFFFFF',
+      },
+    });
+    const qrImg = await loadImage(qrDataUrl);
+    ctx.drawImage(qrImg, qrBoxX + 22, qrBoxY + 22, qrSize, qrSize);
+  } catch {
+    ctx.fillStyle = '#3D5B4D';
+    ctx.font = `600 22px ${SANS_FONT}`;
+    ctx.fillText(input.url, WIDTH / 2, qrBoxY + qrBoxH / 2);
+  }
+
+  const hintY = qrBoxY + qrBoxH + 52;
+  ctx.fillStyle = '#3D5B4D';
+  ctx.font = `600 26px ${SANS_FONT}`;
+  ctx.fillText(
+    input.lang === 'zh'
+      ? '微信清缓存或换手机时，扫一扫即可一键找回全部角落'
+      : 'Scan anytime after clearing cache or switching devices',
+    WIDTH / 2,
+    hintY
+  );
+  ctx.fillStyle = '#6A655C';
+  ctx.font = `500 22px ${SANS_FONT}`;
+  ctx.fillText(
+    input.lang === 'zh'
+      ? '包含你的全部 1 对 1 列表与原座位身份 · 无需重新配对'
+      : 'Restores all your 1-on-1 nooks & exact seat identities',
+    WIDTH / 2,
+    hintY + 42
+  );
+  ctx.textAlign = 'left';
+
+  const dateStr = new Date().toLocaleDateString(
+    input.lang === 'zh' ? 'zh-CN' : 'en-US',
+    { year: 'numeric', month: 'short', day: 'numeric' }
+  );
+  drawFooter(ctx, dateStr, input.lang);
+
+  return {
+    dataUrl: canvas.toDataURL('image/png'),
+    filename: `twonook-backup-${input.code.toLowerCase()}.png`,
+    title: input.lang === 'zh' ? 'TwoNook 云端备份卡（请勿转发）' : 'TwoNook Backup Card (Private)',
+  };
+}

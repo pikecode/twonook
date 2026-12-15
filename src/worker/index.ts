@@ -97,6 +97,12 @@ function normalizeVaultCode(input: string): string | null {
   return `${cleaned.slice(0, 4)}-${cleaned.slice(4)}`;
 }
 
+function normalizeVaultAlias(input: string): string | null {
+  const trimmed = input.trim().replace(/\s+/g, ' ');
+  if (trimmed.length < 2 || trimmed.length > 24) return null;
+  return trimmed;
+}
+
 function generateRoomId(length = 8): string {
   const bytes = new Uint8Array(length);
   crypto.getRandomValues(bytes);
@@ -193,6 +199,136 @@ export default {
       return Response.json(
         { ...data, code: formatted },
         { status: res.status, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
+    // Cloud Nook Book: bind a memorable alias + 4-6 digit PIN (creates or links to recovery code)
+    if (url.pathname === '/api/vault/bind-alias' && request.method === 'POST') {
+      let body: { alias?: string; pin?: string; code?: string; rooms?: unknown[] };
+      try {
+        body = (await request.json()) as { alias?: string; pin?: string; code?: string; rooms?: unknown[] };
+      } catch {
+        return Response.json({ ok: false, errorCode: 'INVALID_ALIAS', error: 'Invalid JSON' }, { status: 400 });
+      }
+      const alias = typeof body.alias === 'string' ? normalizeVaultAlias(body.alias) : null;
+      if (!alias) {
+        return Response.json(
+          { ok: false, errorCode: 'INVALID_ALIAS', error: 'Name must be 2–24 characters' },
+          { status: 400 }
+        );
+      }
+      const pin = typeof body.pin === 'string' ? body.pin.trim() : '';
+      if (!/^\d{4,6}$/.test(pin)) {
+        return Response.json(
+          { ok: false, errorCode: 'INVALID_PIN', error: 'PIN must be 4–6 digits' },
+          { status: 400 }
+        );
+      }
+      const candidateCode =
+        (typeof body.code === 'string' && normalizeVaultCode(body.code)) || generateVaultCode();
+      const aliasHash = await sha256Hex(`twonook-vault-alias:${alias.toLowerCase()}`);
+      const aliasStub = env.NOOK_ROOMS.get(
+        env.NOOK_ROOMS.idFromName(`__vault_alias_${aliasHash.slice(0, 24)}`)
+      );
+      const bindRes = await aliasStub.fetch('https://nook.internal/internal/vault-alias/bind', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ alias, pin, recoveryCode: candidateCode }),
+      });
+      const bindData = (await bindRes.json()) as {
+        ok?: boolean;
+        alias?: string;
+        recoveryCode?: string;
+        errorCode?: string;
+        error?: string;
+      };
+      if (!bindRes.ok || !bindData.ok || !bindData.recoveryCode) {
+        return Response.json(bindData, {
+          status: bindRes.status,
+          headers: { 'Cache-Control': 'no-store' },
+        });
+      }
+
+      const vaultHash = await sha256Hex(`twonook-vault:${bindData.recoveryCode}`);
+      const vaultStub = env.NOOK_ROOMS.get(
+        env.NOOK_ROOMS.idFromName(`__vault_${vaultHash.slice(0, 24)}`)
+      );
+      const syncRes = await vaultStub.fetch('https://nook.internal/internal/vault/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rooms: Array.isArray(body.rooms) ? body.rooms : [],
+          createIfMissing: true,
+        }),
+      });
+      const syncData = (await syncRes.json()) as Record<string, unknown>;
+      return Response.json(
+        { ...syncData, code: bindData.recoveryCode, alias: bindData.alias ?? alias },
+        { status: syncRes.ok ? 200 : syncRes.status, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
+    // Cloud Nook Book: restore & merge using memorable alias + 4-6 digit PIN
+    if (url.pathname === '/api/vault/restore-alias' && request.method === 'POST') {
+      let body: { alias?: string; pin?: string; rooms?: unknown[] };
+      try {
+        body = (await request.json()) as { alias?: string; pin?: string; rooms?: unknown[] };
+      } catch {
+        return Response.json({ ok: false, errorCode: 'INVALID_ALIAS', error: 'Invalid JSON' }, { status: 400 });
+      }
+      const alias = typeof body.alias === 'string' ? normalizeVaultAlias(body.alias) : null;
+      if (!alias) {
+        return Response.json(
+          { ok: false, errorCode: 'INVALID_ALIAS', error: 'Name must be 2–24 characters' },
+          { status: 400 }
+        );
+      }
+      const pin = typeof body.pin === 'string' ? body.pin.trim() : '';
+      if (!/^\d{4,6}$/.test(pin)) {
+        return Response.json(
+          { ok: false, errorCode: 'INVALID_PIN', error: 'PIN must be 4–6 digits' },
+          { status: 400 }
+        );
+      }
+      const aliasHash = await sha256Hex(`twonook-vault-alias:${alias.toLowerCase()}`);
+      const aliasStub = env.NOOK_ROOMS.get(
+        env.NOOK_ROOMS.idFromName(`__vault_alias_${aliasHash.slice(0, 24)}`)
+      );
+      const resolveRes = await aliasStub.fetch('https://nook.internal/internal/vault-alias/resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin }),
+      });
+      const resolveData = (await resolveRes.json()) as {
+        ok?: boolean;
+        alias?: string;
+        recoveryCode?: string;
+        errorCode?: string;
+        error?: string;
+      };
+      if (!resolveRes.ok || !resolveData.ok || !resolveData.recoveryCode) {
+        return Response.json(resolveData, {
+          status: resolveRes.status,
+          headers: { 'Cache-Control': 'no-store' },
+        });
+      }
+
+      const vaultHash = await sha256Hex(`twonook-vault:${resolveData.recoveryCode}`);
+      const vaultStub = env.NOOK_ROOMS.get(
+        env.NOOK_ROOMS.idFromName(`__vault_${vaultHash.slice(0, 24)}`)
+      );
+      const syncRes = await vaultStub.fetch('https://nook.internal/internal/vault/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rooms: Array.isArray(body.rooms) ? body.rooms : [],
+          createIfMissing: true,
+        }),
+      });
+      const syncData = (await syncRes.json()) as Record<string, unknown>;
+      return Response.json(
+        { ...syncData, code: resolveData.recoveryCode, alias: resolveData.alias ?? alias },
+        { status: syncRes.status, headers: { 'Cache-Control': 'no-store' } }
       );
     }
 
