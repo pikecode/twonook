@@ -392,7 +392,7 @@ export function TimeCapsuleCard({
                       >
                         {copiedId === cap.id ? <Check className="w-3 h-3" /> : <Share2 className="w-3 h-3" />}
                         {copiedId === cap.id
-                          ? t(lang, '已复制，去微信发给 TA 吧 ✓', 'Copied! Send to your +1 ✓')
+                          ? t(lang, '已复制，去粘贴发给 TA 吧 ✓', 'Copied! Send to your +1 ✓')
                           : t(lang, '喊 TA 也塞一封信进来', 'Invite +1 to seal a letter too')}
                       </button>
                     )}

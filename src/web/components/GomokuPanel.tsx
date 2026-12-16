@@ -238,7 +238,7 @@ export function GomokuPanel({
               {copiedCallout ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
               <span>
                 {copiedCallout
-                  ? t(lang, '话术已复制 ✓ 去微信发给 TA', 'Copied ✓ Paste in chat')
+                  ? t(lang, '话术已复制 ✓ 去粘贴发给 TA', 'Copied ✓ Paste in chat')
                   : winnerMember?.id === selfId
                   ? t(lang, '复制一句，炫耀奖牌喊 TA 来复仇', 'Brag & challenge them to a rematch')
                   : t(lang, '复制一句，喊 TA 再来一局', 'Copy 1-tap rematch invite')}

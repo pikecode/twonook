@@ -331,6 +331,24 @@ export function formatInviteClipboardText(
   return `${cleanBody} → ${url}${passSuffix}`;
 }
 
+export function formatNoLinkInviteText(
+  lang: Lang,
+  body: string,
+  roomId: string,
+  hasPasscode: boolean
+): string {
+  const cleanBody = body.trim();
+  const code = roomId.toUpperCase();
+  const passSuffix = hasPasscode
+    ? lang === 'zh'
+      ? '（设了 4 位口令，进来前问我要）'
+      : ' (4-digit passcode — ask me for it)'
+    : '';
+  return lang === 'zh'
+    ? `${cleanBody}｜浏览器打开 twonook.com 点「输房号进入」，填 #${code} 就能进（免下载免注册）${passSuffix}`
+    : `${cleanBody} | Open twonook.com, tap "Enter Room Code", and type #${code} (no app or signup)${passSuffix}`;
+}
+
 export function buildInviteMessage(
   lang: Lang,
   nickname: string,

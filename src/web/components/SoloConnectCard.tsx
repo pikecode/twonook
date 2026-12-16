@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { t } from '@shared/i18n';
+import { formatNoLinkInviteText, t } from '@shared/i18n';
 import type { Lang, RelationshipVibe } from '@shared/protocol';
 import { triggerHaptic } from '@web/lib/storage';
-import { Brush, Check, Copy, QrCode, Share2, Sparkles, Zap } from 'lucide-react';
+import { Brush, Check, Copy, KeyRound, QrCode, Share2, Sparkles, Zap } from 'lucide-react';
 
 interface SoloConnectCardProps {
   lang: Lang;
@@ -24,7 +24,28 @@ export function SoloConnectCard({
   onStartDrawFirst,
 }: SoloConnectCardProps) {
   const [copied, setCopied] = useState(false);
+  const [copiedNoLink, setCopiedNoLink] = useState(false);
   const isIcebreaker = roomVibe === 'icebreaker';
+
+  const handleCopyNoLinkCode = async () => {
+    const body =
+      lang === 'zh'
+        ? hasPendingQuiz
+          ? '刚答完 5 道初见破冰题，花 20 秒选完就能立刻看咱俩合拍度 + 我选了啥'
+          : '刚发现个挺有意思的 30 秒破冰小测，来测下咱俩合不合拍哈哈'
+        : hasPendingQuiz
+        ? 'I just locked 5 icebreaker answers — pick yours in 20s to unlock our match score'
+        : 'Found a fun 30s icebreaker quiz — wanna see how well we vibe?';
+    const text = formatNoLinkInviteText(lang, body, roomId, false);
+    try {
+      await navigator.clipboard.writeText(text);
+      triggerHaptic(12);
+      setCopiedNoLink(true);
+      window.setTimeout(() => setCopiedNoLink(false), 2400);
+    } catch {
+      onOpenInviteModal('text');
+    }
+  };
 
   const handleQuickCopy = async () => {
     const url = `${window.location.origin}/r/${roomId}`;
@@ -100,16 +121,20 @@ export function SoloConnectCard({
           <span>{t(lang, '先答 5 道初见破冰题（20 秒）→', 'Answer 5 icebreaker Qs (20s) →')}</span>
         </button>
 
-        {/* Secondary: Share directly via Link or QR Card for dating apps */}
+        {/* Secondary: Share directly via Link, No-Link Room Code or QR Card */}
         <div className="space-y-1.5 pt-0.5">
           <p className="text-[11px] font-medium" style={{ color: 'var(--ink-faint)' }}>
-            {t(lang, '或者直接发邀请（交友软件里更推荐发二维码图）：', 'Or share right away (QR card works great on dating apps):')}
+            {t(
+              lang,
+              `或者直接发邀请（房号 #${roomId.toUpperCase()} · 禁外链软件点中间「无链接房号」）：`,
+              `Or share directly (Code #${roomId.toUpperCase()} · use "No-Link Code" on dating apps):`
+            )}
           </p>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-3 gap-1.5">
             <button
               type="button"
               onClick={handleQuickCopy}
-              className="min-h-[40px] px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="min-h-[40px] px-2 rounded-xl text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
               style={{
                 backgroundColor: copied ? 'var(--sage-fill)' : 'var(--bg-muted)',
                 color: copied ? 'var(--on-sage)' : 'var(--ink)',
@@ -118,7 +143,21 @@ export function SoloConnectCard({
             >
               {copied ? <Check className="w-3.5 h-3.5 shrink-0" /> : <Copy className="w-3.5 h-3.5 shrink-0" />}
               <span className="truncate">
-                {copied ? t(lang, '已复制 ✓', 'Copied ✓') : t(lang, '直接复制链接', 'Copy link')}
+                {copied ? t(lang, '已复制 ✓', 'Copied ✓') : t(lang, '带链接发', 'With link')}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={handleCopyNoLinkCode}
+              className="min-h-[40px] px-2 rounded-xl text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+              style={{
+                backgroundColor: copiedNoLink ? 'var(--sage-fill)' : 'var(--terracotta-soft)',
+                color: copiedNoLink ? 'var(--on-sage)' : 'var(--terracotta)',
+              }}
+            >
+              {copiedNoLink ? <Check className="w-3.5 h-3.5 shrink-0" /> : <KeyRound className="w-3.5 h-3.5 shrink-0" />}
+              <span className="truncate">
+                {copiedNoLink ? t(lang, '已复制 ✓', 'Copied ✓') : t(lang, '无链接房号', 'No-Link Code')}
               </span>
             </button>
             <button
@@ -127,14 +166,14 @@ export function SoloConnectCard({
                 triggerHaptic(8);
                 onOpenInviteModal('card');
               }}
-              className="min-h-[40px] px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="min-h-[40px] px-2 rounded-xl text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
               style={{
                 backgroundColor: 'var(--sage-soft)',
                 color: 'var(--sage)',
               }}
             >
               <QrCode className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{t(lang, '破冰二维码图', 'Icebreaker QR Card')}</span>
+              <span className="truncate">{t(lang, '二维码图', 'QR Card')}</span>
             </button>
           </div>
         </div>
@@ -173,39 +212,64 @@ export function SoloConnectCard({
         </div>
       </div>
 
-      {/* Step 1: Primary Copy Link + QR Invite */}
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={handleQuickCopy}
-          className="flex-1 min-h-[46px] px-4 rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-transform active:scale-[0.98]"
-          style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
-        >
-          {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-          <span>
-            {copied
-              ? t(lang, '悬念邀请已复制 ✓ 去发给 TA', 'Copied ✓ Paste to them')
-              : hasPendingQuiz
-              ? t(lang, '复制悬念邀请发微信', 'Copy Suspense Invite')
-              : t(lang, '复制链接发给 TA', 'Copy Invite Link')}
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic(8);
-            onOpenInviteModal('card');
-          }}
-          className="min-h-[46px] px-3.5 rounded-2xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-transform active:scale-95"
-          style={{
-            backgroundColor: 'var(--bg-muted)',
-            color: 'var(--ink)',
-            border: '1px solid var(--border-warm)',
-          }}
-        >
-          <QrCode className="w-4 h-4" style={{ color: 'var(--sage)' }} />
-          <span>{isIcebreaker ? t(lang, '二维码图', 'QR Card') : t(lang, '邀请卡', 'QR Card')}</span>
-        </button>
+      {/* Step 1: Primary Copy Link + No-Link Room Code / QR Invite */}
+      <div className="space-y-2">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleQuickCopy}
+            className="flex-1 min-h-[46px] px-4 rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-transform active:scale-[0.98]"
+            style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+          >
+            {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+            <span>
+              {copied
+                ? t(lang, '悬念邀请已复制 ✓ 去粘贴发给 TA', 'Copied ✓ Paste to them')
+                : hasPendingQuiz
+                ? t(lang, '复制悬念邀请发给 TA', 'Copy Suspense Invite')
+                : t(lang, '复制链接发给 TA', 'Copy Invite Link')}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(8);
+              onOpenInviteModal('card');
+            }}
+            className="min-h-[46px] px-3.5 rounded-2xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-transform active:scale-95"
+            style={{
+              backgroundColor: 'var(--bg-muted)',
+              color: 'var(--ink)',
+              border: '1px solid var(--border-warm)',
+            }}
+          >
+            <QrCode className="w-4 h-4" style={{ color: 'var(--sage)' }} />
+            <span>{isIcebreaker ? t(lang, '二维码图', 'QR Card') : t(lang, '邀请卡', 'QR Card')}</span>
+          </button>
+        </div>
+
+        {isIcebreaker && (
+          <button
+            type="button"
+            onClick={handleCopyNoLinkCode}
+            className="w-full min-h-[40px] px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-transform active:scale-[0.99]"
+            style={{
+              backgroundColor: copiedNoLink ? 'var(--sage-fill)' : 'var(--sage-soft)',
+              color: copiedNoLink ? 'var(--on-sage)' : 'var(--sage)',
+            }}
+          >
+            {copiedNoLink ? <Check className="w-3.5 h-3.5 shrink-0" /> : <KeyRound className="w-3.5 h-3.5 shrink-0" />}
+            <span>
+              {copiedNoLink
+                ? t(lang, '防屏蔽纯文字版已复制 ✓（不含链接，适合私信）', 'No-link room code invite copied ✓')
+                : t(
+                    lang,
+                    `发交友软件/小红书？复制无链接防屏蔽版（房号 #${roomId.toUpperCase()}）`,
+                    `On dating apps? Copy no-link text (Code #${roomId.toUpperCase()})`
+                  )}
+            </span>
+          </button>
+        )}
       </div>
 
       {/* Step 2: Optional Warm-up Hook While Waiting */}
@@ -257,8 +321,8 @@ export function SoloConnectCard({
         {isIcebreaker
           ? t(
               lang,
-              '交友软件若不方便发外链，点右侧「二维码图」发图片更自然 · 对方免注册 20 秒就能揭晓合拍度。',
-              'On dating apps that block links, tap "QR Card" to send a friendly quiz card image instead.'
+              '无论微信、QQ、小红书还是交友软件：支持发链接、发无链接房号口令或发二维码图，对方免注册 20 秒揭晓。',
+              'Works in any chat app or SMS: send the link, the anti-block room code text, or the QR card image.'
             )
           : t(
               lang,

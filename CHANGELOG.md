@@ -4,6 +4,14 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.9.3] - 2026-12-16
+### Added
+- **「全平台跨渠道破冰闭环」—— 适配非微信环境（Soul / 探探 / 青藤 / 小红书 / 抖音 / QQ / 短信）**：
+  - **首页首屏「🔑 输房号进入」入口**：`LandingView.tsx` 建房卡片顶部新增「点亮新角落 / 输房号进入」双模式切换，内置智能房号提取器（支持 `NMGS2C4B`、`#NMGS2C4B`、`NMGS-2C4B`、完整 URL 及整段无链接邀请文案），先实时校验房间存在性再 3 秒进房。
+  - **防屏蔽无链接纯文字口令分享**：`i18n.ts` 新增 `formatNoLinkInviteText()`（不含 `http/https`），`SoloConnectCard.tsx` 与 `InviteShareModal.tsx` 均内置「无链接防屏蔽版（房号接头）」一键复制，绕开交友软件外链与二维码拦截。
+  - **全站分享文案 & 二维码海报去「微信」强绑定**：统一更新首页步骤条、分享按钮、追问句复制、五子棋/运动/胶囊喊人提示及 `polaroidExport.ts` 二维码海报底部提示为全渠道通用表达（醒目标注 `扫码 / 打开 twonook.com 输房号 #XXXX`）。
+  - **单题盲盒「仅复制问题（无链接）」**：`BlindPromptPanel.tsx` 题卡右上角新增一键复制纯文字问题按钮，聊卡壳时可直接作为现成话题粘贴到任意社交软件里聊。
+
 ## [v2.9.2] - 2026-12-16
 ### Added
 - **「交友软件 / 刚加微信异步破冰高转化闭环」**：

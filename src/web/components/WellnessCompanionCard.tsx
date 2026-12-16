@@ -434,8 +434,8 @@ export function WellnessCompanionCard({
                     {copiedWorkoutCall ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
                     <span>
                       {copiedWorkoutCall
-                        ? t(lang, '喊人话术已复制 ✓ 去微信发给 TA', 'Invite copied ✓ Paste in chat')
-                        : t(lang, '复制一句，去微信喊 TA 一起动起来', 'Copy 1-tap nudge to move together')}
+                        ? t(lang, '喊人话术已复制 ✓ 去粘贴发给 TA', 'Invite copied ✓ Paste in chat')
+                        : t(lang, '复制一句，喊 TA 一起动起来', 'Copy 1-tap nudge to move together')}
                     </span>
                   </button>
                 </div>

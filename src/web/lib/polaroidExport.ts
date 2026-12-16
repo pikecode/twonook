@@ -944,11 +944,11 @@ export async function generateInviteCard(input: InviteCardInput): Promise<Export
   ctx.fillText(
     isIcebreaker
       ? input.lang === 'zh'
-        ? '微信长按 / 扫码 20 秒测合拍度 · 免下载免注册'
-        : 'Scan QR · 20s match test · No app or signup'
+        ? `扫码 / 打开 twonook.com 输房号 #${input.roomId.toUpperCase()}`
+        : `Scan QR or enter #${input.roomId.toUpperCase()} on twonook.com`
       : input.lang === 'zh'
-      ? '微信长按识别 / 扫码推门进入 · 3 秒免下载'
-      : 'Scan or long-press QR · 3-second browser join',
+      ? `扫码 / 打开 twonook.com 输房号 #${input.roomId.toUpperCase()}`
+      : `Scan QR or enter #${input.roomId.toUpperCase()} on twonook.com`,
     WIDTH / 2,
     hintY
   );
@@ -957,15 +957,15 @@ export async function generateInviteCard(input: InviteCardInput): Promise<Export
   ctx.font = `500 22px ${SANS_FONT}`;
   const subHint = input.hasPasscode
     ? input.lang === 'zh'
-      ? `房号 #${input.roomId} · 设有 4 位角落口令`
-      : `Room #${input.roomId} · 4-digit passcode protected`
+      ? `20 秒免下载免注册 · 设有 4 位角落口令`
+      : `20s browser join · 4-digit passcode protected`
     : isIcebreaker
     ? input.lang === 'zh'
-      ? `纯网页小游戏 · 不留手机号 / 不索要授权 · 房号 #${input.roomId}`
-      : `Browser mini-game · No phone or login · Room #${input.roomId}`
+      ? `纯网页小游戏 · 免下载免注册 · 不留手机号 / 不索要授权`
+      : `Browser mini-game · No app, signup or phone needed`
     : input.lang === 'zh'
-    ? `专属房号 #${input.roomId} · 仅限两人私密空间`
-    : `Private room #${input.roomId} · just for two`;
+    ? `免下载免注册 · 仅限两人私密空间`
+    : `No app or signup · private space just for two`;
   ctx.fillText(subHint, WIDTH / 2, hintY + 42);
   ctx.textAlign = 'left';
 

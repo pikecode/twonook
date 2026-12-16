@@ -488,8 +488,8 @@ export function SyncQuizPanel({
                   {copiedBridge ? <Check className="w-3.5 h-3.5 shrink-0" /> : <Copy className="w-3.5 h-3.5 shrink-0" />}
                   <span>
                     {copiedBridge
-                      ? t(lang, '已复制 · 去微信聊', 'Copied · Paste')
-                      : t(lang, '复制追问发微信', 'Copy follow-up')}
+                      ? t(lang, '已复制 · 去发给 TA', 'Copied · Paste')
+                      : t(lang, '复制追问发给 TA', 'Copy follow-up')}
                   </span>
                 </button>
                 {onDrawFollowupPrompt && (
@@ -669,10 +669,10 @@ export function SyncQuizPanel({
                       >
                         {copiedCall ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
                         {copiedCall
-                          ? t(lang, '悬念邀请已复制 ✓ 去微信发给 TA', 'Invite copied ✓ Paste in chat')
+                          ? t(lang, '悬念邀请已复制 ✓ 去粘贴发给 TA', 'Invite copied ✓ Paste in chat')
                           : partner
                           ? t(lang, '复制一句话，喊 TA 20 秒来对答案', 'Copy 1-tap nudge to bring them in')
-                          : t(lang, '复制悬念邀请发微信', 'Copy suspense invite link')}
+                          : t(lang, '复制悬念邀请发给 TA', 'Copy suspense invite link')}
                       </button>
                       {!partner && (
                         <button
