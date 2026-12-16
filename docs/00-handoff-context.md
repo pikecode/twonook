@@ -102,11 +102,14 @@
     - **五子棋荣誉奖牌自动上钉子板 × 5 连测历史战报显眼归档（v2.6）**：
       - `NookRoom.ts` 胜利结算时自动颁发 6 款轮换五子棋奖牌/奖品（金色暖阳奖牌、热奶茶兑换券、小猫认证勋章等），并将含 11×11 决胜棋盘缩略图的 `trophy` 荣誉卡自动钉入 `wall_notes`（容量扩容至 16 张）；`DoodleWallPanel.tsx` 将「窗台纸条墙 · 钉子板」在自由画板与五子棋下统一展示，`polaroidExport.ts` 新增 `generateGomokuTrophyPolaroid()` 一键导出 `1080×1440` 奖牌证书拍立得。
       - `NookRoom.ts` 的 `start_quiz` 补齐切换套题前自动归档兜底（`quiz_history` 上限增至 36 份），`SyncQuizPanel.tsx` 在答题卡头部新增 `往期 (N)` 按钮并将「已保存的 5 连测答案与战报」置顶在 8 套题包上方，支持上一份/下一份无缝翻阅与返回当前测验。
+    - **全新 4-Tab 场景信息架构收口 × 3 秒连线清晰引导（v2.7）**：
+      - 全面重组房间导航为 **「窗台 / 一起玩 / 自律 / 记忆」** 4 大场景：Tab 1（窗台）仅保留指尖微碰、留言条与默认收起的单行快捷音轨条（首屏总高瘦身至 `1116px`），并将运动/饮食/专注钟（`FocusTimerCard`）收归「自律」Tab、将每日一签（`DailyFortuneCard`）/ 小事清单 / 慢递信 / 珍藏快捷入口收归「记忆」Tab；「一起玩」统一为无嵌套的 5 合一 3+2 切换栏。
+      - 首页建房卡增加 3 步连线微提示，1 人房专属展示 `SoloConnectCard`（延迟显示云端备份提示条），2 人房自动展示 `NextActionBanner` 单行动态建议，零功能丢失、零数据影响。
   - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 全套 E2E 与 Playwright `390×844` 实机视觉验证通过，代码已推送至 `git@github.com:pikecode/twonook.git` 并部署至 `https://twonook.com`。
 
 ## 3. 当前状态与下一步计划
 
-目前处于 **v2.6 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
+目前处于 **v2.7 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
 
 - 系统设计与全栈架构：[docs/03-system-architecture.md](03-system-architecture.md)
 - 本地开发、发布与运维：[docs/04-deployment-and-ops.md](04-deployment-and-ops.md)

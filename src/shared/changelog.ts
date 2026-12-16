@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.6';
+export const APP_VERSION = 'v2.7';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,24 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.7',
+    date: '2026-12-16',
+    titleZh: '全新 4 场景清爽布局 · 3 秒连线更清晰',
+    titleEn: 'Clear 4-Tab Layout & Effortless 3-Second Connection Guide',
+    itemsZh: [
+      '首屏大幅瘦身 65%（从 6 屏精简为 1.3 屏），底部升级为「窗台 / 一起玩 / 自律 / 记忆」4 个清晰场景，不再眼花缭乱',
+      '1 人房新增「把链接发给 TA，3 秒同屏连线」引导卡，首页新增 ①开角落→②发链接→③TA 3秒入座 提示，新手一看就懂怎么连线',
+      '双人房顶部新增 1 条动态行动建议（对方答完题/正在画/轮到你下棋时一键直达），「同听窗外声音」默认收起为 1 行快捷条',
+      '「一起玩」整合为统一 5 合一切换栏（5 连测 / 单题翻牌 / 你画我猜 / 五子棋 / 自由画板），所有功能零丢失',
+    ],
+    itemsEn: [
+      'Slimmed the main room screen by 65% into 4 clear tabs: Nook / Play / Routine / Memory',
+      'Added a clear 3-step connection guide on the home page & solo room card so new users know exactly how to invite and connect',
+      'Added a dynamic 1-line next-action banner when paired and collapsed the 10-track soundscape into a compact 1-row quick bar',
+      'Unified all 5 games into one clean Play hub with zero features removed',
+    ],
+  },
   {
     version: 'v2.6',
     date: '2026-12-16',

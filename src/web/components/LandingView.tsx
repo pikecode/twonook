@@ -307,26 +307,38 @@ export function LandingView({
             >
               <div>
                 <dt className="font-serif-editorial text-sm font-semibold">
-                  {t(lang, '同听细雨与轻碰', 'Rain & soft ripples')}
+                  {t(lang, '同听声音与轻碰', 'Ambience & soft ripples')}
                 </dt>
                 <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-                  {t(lang, '七条高辨识度环境音（含圣诞铃儿响叮当、泉水叮咚与治愈颂钵），支持手机锁屏持续播放。', 'Seven distinct soundscapes (Jingle Bells, spring brook, singing bowl & more) with lock-screen play.')}
+                  {t(
+                    lang,
+                    '10 条立体声白噪音与运动节拍（雨声/海浪/颂钵/圣诞八音盒/慢跑韵律），支持手机锁屏播放。',
+                    '10 stereo soundscapes & workout beats (rain, ocean, singing bowl, jog rhythm) with lock-screen play.'
+                  )}
                 </dd>
               </div>
               <div>
                 <dt className="font-serif-editorial text-sm font-semibold">
-                  {t(lang, '双人盲答翻牌', 'Blind prompt flips')}
+                  {t(lang, '双人一起玩 & 出图', 'Play & export Polaroids')}
                 </dt>
                 <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-                  {t(lang, '115+ 道双语题（含圣诞限定与免打字二选一）与自由出题，翻牌即可存拍立得。', '115+ curated, holiday & zero-typing quick-pick prompts, saved as Polaroids.')}
+                  {t(
+                    lang,
+                    '30 秒默契 5 连测、你画我猜、五子棋荣誉奖牌与自由画板，一键存 3:4 拍立得长图。',
+                    '30s 5-round quiz, Pictionary, Gomoku medals & shared canvas — all saved as 3:4 Polaroids.'
+                  )}
                 </dd>
               </div>
               <div>
                 <dt className="font-serif-editorial text-sm font-semibold">
-                  {t(lang, '永不断签的窗台', 'Zero-streak windowsill')}
+                  {t(lang, '零焦虑自律与记忆', 'Calm routine & keepsakes')}
                 </dt>
                 <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-                  {t(lang, '没有火花熄灭或打卡压力，相处久了自然长出风景。', 'No dying streaks or chores — keepsakes bloom naturally.')}
+                  {t(
+                    lang,
+                    '一起运动、晒健康餐、写慢递信，没有断签惩罚，相处久了窗台自然长出风景。',
+                    'Move together, share meals & seal slow letters — zero streak guilt, keepsakes only grow.'
+                  )}
                 </dd>
               </div>
             </dl>
@@ -357,6 +369,32 @@ export function LandingView({
                   <Cloud className="w-3 h-3" />
                   <span>{vaultCode ? t(lang, '云端已连', 'Synced') : t(lang, '找回角落', 'Restore')}</span>
                 </button>
+              </div>
+
+              {/* Crystal-clear 3-step How-to-Connect Micro-Stepper */}
+              <div
+                className="grid grid-cols-3 gap-1.5 rounded-2xl p-2 text-center"
+                style={{
+                  backgroundColor: 'var(--bg-muted)',
+                  border: '1px solid var(--border-warm)',
+                }}
+              >
+                {[
+                  { n: '1', zh: '起昵称开角落', en: '1. Open nook' },
+                  { n: '2', zh: '发微信链接', en: '2. Share link' },
+                  { n: '3', zh: 'TA 3 秒入座', en: '3. Join in 3s' },
+                ].map((s) => (
+                  <div
+                    key={s.n}
+                    className="rounded-xl py-1.5 px-1 text-[11px] font-semibold leading-tight"
+                    style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-soft)' }}
+                  >
+                    <span className="inline-block mr-1 font-bold" style={{ color: 'var(--terracotta)' }}>
+                      {lang === 'zh' ? `①②③`[Number(s.n) - 1] : ''}
+                    </span>
+                    {t(lang, s.zh, s.en)}
+                  </div>
+                ))}
               </div>
 
               {/* Nickname + Inline Tappable Avatar Badge */}

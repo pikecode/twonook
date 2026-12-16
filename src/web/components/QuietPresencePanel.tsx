@@ -1,24 +1,14 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { getNudgesForVibe, NUDGES, SOUND_TRACKS, t, VIBES } from '@shared/i18n';
 import type {
-  BucketItem,
-  FocusState,
   Lang,
-  MealCheerId,
-  MealLogItem,
-  MealTagId,
-  MealTypeId,
   NudgeEvent,
   NudgeId,
   RelationshipVibe,
   RoomMember,
   SoundscapeState,
   SoundTrackId,
-  TimeCapsule,
   WhisperNote,
-  WorkoutActivityId,
-  WorkoutLogItem,
-  WorkoutSessionState,
 } from '@shared/protocol';
 import {
   Activity,
@@ -32,13 +22,11 @@ import {
   Footprints,
   Gift,
   Heart,
-  Play,
   Radio,
   Send,
   Share2,
   Square,
   StickyNote,
-  Timer,
   Volume2,
   VolumeX,
   Waves,
@@ -46,25 +34,15 @@ import {
   X,
 } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
-import { BucketListCard } from './BucketListCard';
 import { NudgeButtonIcon } from './NudgeAnimations';
-import { TimeCapsuleCard } from './TimeCapsuleCard';
-import { WellnessCompanionCard } from './WellnessCompanionCard';
 
 interface QuietPresencePanelProps {
   lang: Lang;
   roomVibe: RelationshipVibe;
   soundscape: SoundscapeState;
-  focus: FocusState;
   recentNudge: NudgeEvent | null;
   whispers: WhisperNote[];
-  timeCapsules: TimeCapsule[];
-  bucketList: BucketItem[];
-  workoutSession: WorkoutSessionState | null;
-  workoutLogs: WorkoutLogItem[];
-  mealLogs: MealLogItem[];
   seenWhisperBaseline: number;
-  serverNow?: number;
   members: RoomMember[];
   selfId: string;
   localVolume: number;
@@ -73,26 +51,9 @@ interface QuietPresencePanelProps {
   onSendWhisper: (text: string) => void;
   onDeleteWhisper: (whisperId: string) => void;
   onToggleWhisperLike: (whisperId: string) => void;
-  onCreateCapsule: (title: string, unlockAt: number, letter: string) => void;
-  onSealCapsule: (capsuleId: string, letter: string) => void;
-  onDeleteCapsule: (capsuleId: string) => void;
-  onBucketAdd: (text: string) => void;
-  onBucketToggle: (itemId: string, memoryNote?: string) => void;
-  onBucketDelete: (itemId: string) => void;
-  onWorkoutAction: (
-    action: 'start' | 'stop' | 'complete' | 'log',
-    payload?: { activity?: WorkoutActivityId; durationSec?: number; note?: string }
-  ) => void;
-  onWorkoutCheer: (logId: string) => void;
-  onMealAdd: (mealType: MealTypeId, tag: MealTagId, text: string) => void;
-  onMealCheer: (mealId: string, cheer: MealCheerId) => void;
-  onMealDelete: (mealId: string) => void;
   onToggleSound: (track: SoundTrackId, active: boolean, secondaryTrack?: SoundTrackId | null) => void;
   onChangeVolume: (vol: number) => void;
   onToggleMute: () => void;
-  onStartFocus: (durationSec: number, label: string) => void;
-  onStopFocus: () => void;
-  onCompleteFocus: () => void;
 }
 
 const TRACK_ICONS: Record<SoundTrackId, typeof CloudRain> = {
@@ -107,13 +68,6 @@ const TRACK_ICONS: Record<SoundTrackId, typeof CloudRain> = {
   jog_beat: Footprints,
   cardio_rhythm: Activity,
 };
-
-function formatSeconds(sec: number): string {
-  const safe = Math.max(0, Math.floor(sec));
-  const m = Math.floor(safe / 60);
-  const s = safe % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-}
 
 function formatRelativeAgo(lang: Lang, createdAt: number): string {
   const mins = Math.max(0, Math.floor((Date.now() - createdAt) / 60000));
@@ -133,16 +87,9 @@ export function QuietPresencePanel({
   lang,
   roomVibe,
   soundscape,
-  focus,
   recentNudge,
   whispers,
-  timeCapsules,
-  bucketList,
-  workoutSession,
-  workoutLogs,
-  mealLogs,
   seenWhisperBaseline,
-  serverNow,
   members,
   selfId,
   localVolume,
@@ -151,79 +98,25 @@ export function QuietPresencePanel({
   onSendWhisper,
   onDeleteWhisper,
   onToggleWhisperLike,
-  onCreateCapsule,
-  onSealCapsule,
-  onDeleteCapsule,
-  onBucketAdd,
-  onBucketToggle,
-  onBucketDelete,
-  onWorkoutAction,
-  onWorkoutCheer,
-  onMealAdd,
-  onMealCheer,
-  onMealDelete,
   onToggleSound,
   onChangeVolume,
   onToggleMute,
-  onStartFocus,
-  onStopFocus,
-  onCompleteFocus,
 }: QuietPresencePanelProps) {
-  const [selectedMins, setSelectedMins] = useState<number>(25);
-  const [focusLabel, setFocusLabel] = useState<string>('');
-  const [focusExpanded, setFocusExpanded] = useState<boolean>(false);
-  const [completedMins, setCompletedMins] = useState<number | null>(null);
-  const [remainingSec, setRemainingSec] = useState<number>(0);
   const [recentTappedNudge, setRecentTappedNudge] = useState<NudgeId | null>(null);
   const [whisperDraft, setWhisperDraft] = useState<string>('');
   const [whisperComposerOpen, setWhisperComposerOpen] = useState<boolean>(false);
   const [showAllWhispers, setShowAllWhispers] = useState<boolean>(false);
   const [copiedWhisperPass, setCopiedWhisperPass] = useState<boolean>(false);
-  const completedRef = useRef(false);
-  const clockOffsetRef = useRef(0);
-  const focusLabelId = useId();
+  const [soundExpanded, setSoundExpanded] = useState<boolean>(false);
   const whisperInputId = useId();
   const whisperInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    if (typeof serverNow === 'number' && Number.isFinite(serverNow)) {
-      clockOffsetRef.current = serverNow - Date.now();
-    }
-  }, [serverNow]);
-
-  useEffect(() => {
-    if (!focus.active || !focus.endsAt) {
-      setRemainingSec(0);
-      completedRef.current = false;
-      return;
-    }
-
-    const update = () => {
-      const alignedNow = Date.now() + clockOffsetRef.current;
-      const diff = Math.ceil((focus.endsAt! - alignedNow) / 1000);
-      if (diff <= 0) {
-        setRemainingSec(0);
-        if (!completedRef.current) {
-          completedRef.current = true;
-          setCompletedMins(Math.max(1, Math.round(focus.durationSec / 60)));
-          onCompleteFocus();
-        }
-      } else {
-        setRemainingSec(diff);
-      }
-    };
-
-    update();
-    const timer = window.setInterval(update, 1000);
-    return () => window.clearInterval(timer);
-  }, [focus.active, focus.endsAt, focus.durationSec, onCompleteFocus]);
 
   const soundStarter = soundscape.startedBy
     ? members.find((m) => m.id === soundscape.startedBy)
     : null;
-  const focusStarter = focus.startedBy
-    ? members.find((m) => m.id === focus.startedBy)
-    : null;
+  const activeTrackMeta = SOUND_TRACKS.find((tr) => tr.id === soundscape.track);
+  const ActiveTrackIcon = TRACK_ICONS[soundscape.track] ?? CloudRain;
+  const QUICK_TRACK_IDS: SoundTrackId[] = ['rain', 'ocean', 'bowl'];
 
   const handleNudge = (id: NudgeId) => {
     setRecentTappedNudge(id);
@@ -504,79 +397,147 @@ export function QuietPresencePanel({
         </section>
       )}
 
-      {/* 1.8. Sill Time Capsules (Async Slow Letters — Zero Guilt Long-Term Hook!) */}
-      <TimeCapsuleCard
-        lang={lang}
-        capsules={timeCapsules}
-        members={members}
-        selfId={selfId}
-        serverNow={serverNow}
-        onCreateCapsule={onCreateCapsule}
-        onSealCapsule={onSealCapsule}
-        onDeleteCapsule={onDeleteCapsule}
-      />
-
-      {/* 2. Synced Soundscape (Primary Quiet Card — Volume Slider Appears Only When Active!) */}
-      <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3.5">
-        <div>
-          <h2 className="font-serif-editorial text-lg font-semibold flex items-center gap-2">
-            <CloudRain className="w-4 h-4" style={{ color: 'var(--sage)' }} />
-            {t(lang, '同听一场雨', 'Synced Soundscape')}
-          </h2>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--ink-soft)' }}>
-            {soundscape.active && soundStarter
-              ? t(
-                  lang,
-                  `${soundStarter.id === selfId ? '你' : soundStarter.nickname} 开启了窗外声音 · 双方可独立调音量`,
-                  `${soundStarter.id === selfId ? 'You' : soundStarter.nickname} started the ambience · adjust your volume anytime`
-                )
-              : t(
-                  lang,
-                  '任一方点亮声音，两扇窗外同步变天',
-                  'Either of you can turn on rain or fire — both windows respond together'
+      {/* 2. Compact Synced Soundscape Bar (Collapsed by default with 3 quick-start pills; expands to all 10 tracks!) */}
+      <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+              style={{
+                backgroundColor: soundscape.active ? 'var(--sage-fill)' : 'var(--sage-soft)',
+                color: soundscape.active ? 'var(--on-sage)' : 'var(--sage)',
+              }}
+            >
+              <ActiveTrackIcon className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-serif-editorial text-base font-semibold flex items-center gap-1.5 truncate">
+                <span>
+                  {soundscape.active && activeTrackMeta
+                    ? t(lang, activeTrackMeta.zh, activeTrackMeta.en)
+                    : t(lang, '同听窗外声音', 'Synced Soundscape')}
+                </span>
+                {soundscape.active && (
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0 animate-pulse"
+                    style={{ backgroundColor: 'var(--sage)' }}
+                    aria-label={t(lang, '播放中', 'Playing')}
+                  />
                 )}
-          </p>
+              </h2>
+              <p className="text-[11px] truncate" style={{ color: 'var(--ink-soft)' }}>
+                {soundscape.active && soundStarter
+                  ? t(
+                      lang,
+                      `${soundStarter.id === selfId ? '你' : soundStarter.nickname} 点亮了声音 · 支持锁屏播放`,
+                      `${soundStarter.id === selfId ? 'You' : soundStarter.nickname} turned it on · Lock-screen ready`
+                    )
+                  : t(lang, '任一方点亮，两扇窗同步响起', 'Turn on rain, ocean, or beats together')}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {soundscape.active && (
+              <button
+                type="button"
+                onClick={() => onToggleSound(soundscape.track, false)}
+                aria-label={t(lang, '关闭背景音', 'Stop soundscape')}
+                className="w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer"
+                style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
+              >
+                <Square className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSoundExpanded((v) => !v)}
+              aria-expanded={soundExpanded}
+              className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-full text-xs font-semibold cursor-pointer"
+              style={{
+                backgroundColor: soundExpanded ? 'var(--sage-soft)' : 'var(--bg-muted)',
+                color: soundExpanded ? 'var(--sage)' : 'var(--ink-soft)',
+              }}
+            >
+              <span>
+                {soundExpanded
+                  ? t(lang, '收起', 'Hide')
+                  : soundscape.active
+                  ? t(lang, '换声音', 'Change')
+                  : t(lang, '全部 10 首', 'All 10')}
+              </span>
+              {soundExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5">
-          {SOUND_TRACKS.map((track) => {
-            const Icon = TRACK_ICONS[track.id];
-            const isCurrent = soundscape.active && soundscape.track === track.id;
-            const isHoliday = track.id === 'christmas';
-            return (
-              <button
-                key={track.id}
-                type="button"
-                aria-pressed={isCurrent}
-                onClick={() => onToggleSound(track.id, !isCurrent)}
-                className="flex items-start gap-3 p-3 min-h-[68px] rounded-2xl text-left transition-all cursor-pointer active:scale-[0.98]"
-                style={{
-                  backgroundColor: isCurrent
-                    ? 'var(--sage-soft)'
-                    : isHoliday
-                      ? 'var(--terracotta-soft)'
-                      : 'var(--bg-muted)',
-                  border: `1.5px solid ${
-                    isCurrent ? 'var(--sage)' : isHoliday ? 'var(--terracotta)' : 'transparent'
-                  }`,
-                }}
-              >
-                <div
-                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+        {/* 1-Tap Quick-Start Row when Collapsed & Not Playing (Zero scroll!) */}
+        {!soundExpanded && !soundscape.active && (
+          <div className="grid grid-cols-3 gap-2">
+            {QUICK_TRACK_IDS.map((tid) => {
+              const tr = SOUND_TRACKS.find((item) => item.id === tid);
+              if (!tr) return null;
+              const Icon = TRACK_ICONS[tid];
+              return (
+                <button
+                  key={tid}
+                  type="button"
+                  onClick={() => onToggleSound(tid, true)}
+                  className="min-h-[42px] px-2.5 py-2 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer transition-transform active:scale-95"
                   style={{
-                    backgroundColor: isCurrent ? 'var(--sage-fill)' : 'var(--bg-card)',
-                    color: isCurrent ? 'var(--on-sage)' : isHoliday ? 'var(--terracotta)' : 'var(--sage)',
+                    backgroundColor: 'var(--bg-muted)',
+                    color: 'var(--ink)',
+                    border: '1px solid var(--border-warm)',
                   }}
                 >
-                  <Icon className="w-4 h-4" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-1.5">
-                    <span className="text-sm font-semibold truncate">{t(lang, track.zh, track.en)}</span>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                  <Icon className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--sage)' }} />
+                  <span className="truncate">{t(lang, tr.zh, tr.en)}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Full 2x5 Soundscape Picker (Only when expanded!) */}
+        {soundExpanded && (
+          <div className="grid grid-cols-2 gap-2">
+            {SOUND_TRACKS.map((track) => {
+              const Icon = TRACK_ICONS[track.id];
+              const isCurrent = soundscape.active && soundscape.track === track.id;
+              const isHoliday = track.id === 'christmas';
+              return (
+                <button
+                  key={track.id}
+                  type="button"
+                  aria-pressed={isCurrent}
+                  onClick={() => onToggleSound(track.id, !isCurrent)}
+                  className="flex items-start gap-2.5 p-2.5 min-h-[62px] rounded-2xl text-left transition-all cursor-pointer active:scale-[0.98]"
+                  style={{
+                    backgroundColor: isCurrent
+                      ? 'var(--sage-soft)'
+                      : isHoliday
+                        ? 'var(--terracotta-soft)'
+                        : 'var(--bg-muted)',
+                    border: `1.5px solid ${
+                      isCurrent ? 'var(--sage)' : isHoliday ? 'var(--terracotta)' : 'transparent'
+                    }`,
+                  }}
+                >
+                  <div
+                    className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
+                    style={{
+                      backgroundColor: isCurrent ? 'var(--sage-fill)' : 'var(--bg-card)',
+                      color: isCurrent ? 'var(--on-sage)' : isHoliday ? 'var(--terracotta)' : 'var(--sage)',
+                    }}
+                  >
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-semibold truncate">{t(lang, track.zh, track.en)}</span>
                       {isHoliday && (
                         <span
-                          className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
+                          className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0"
                           style={{
                             backgroundColor: 'var(--bg-card)',
                             color: 'var(--terracotta)',
@@ -585,244 +546,62 @@ export function QuietPresencePanel({
                           {t(lang, '限定', 'Festive')}
                         </span>
                       )}
-                      {isCurrent && (
-                        <span
-                          className="w-2 h-2 rounded-full shrink-0 animate-pulse"
-                          style={{ backgroundColor: 'var(--sage)' }}
-                          aria-label={t(lang, '播放中', 'Playing')}
-                        />
-                      )}
                     </div>
+                    <p className="text-[11px] mt-0.5 line-clamp-1" style={{ color: 'var(--ink-soft)' }}>
+                      {t(lang, track.descZh, track.descEn)}
+                    </p>
                   </div>
-                  <p className="text-xs mt-0.5 line-clamp-1" style={{ color: 'var(--ink-soft)' }}>
-                    {t(lang, track.descZh, track.descEn)}
-                  </p>
-                </div>
-              </button>
-            );
-          })}
-        </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
-        {/* Progressive disclosure: volume & mute control when ambience is active */}
+        {/* Volume & Mute Bar (Appears only while active) */}
         {soundscape.active && (
-          <div className="space-y-2.5">
+          <div className="space-y-2">
             <div
               className="flex items-center gap-3 px-3 py-2 rounded-2xl"
               style={{ backgroundColor: 'var(--bg-muted)' }}
             >
-            <button
-              type="button"
-              onClick={onToggleMute}
-              className="w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer transition-colors shrink-0"
-              style={{ backgroundColor: 'var(--bg-card)', color: localMuted ? 'var(--ink-faint)' : 'var(--sage)' }}
-              aria-label={localMuted ? t(lang, '取消本地静音', 'Unmute locally') : t(lang, '本地静音', 'Mute locally')}
-            >
-              {localMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            </button>
-            <div className="flex-1 flex items-center gap-2.5">
-              <span className="text-xs shrink-0" style={{ color: 'var(--ink-soft)' }}>
-                {t(lang, '本地音量', 'My volume')}
-              </span>
-              <input
-                type="range"
-                aria-label={t(lang, '调节本地音量', 'Adjust local volume')}
-                min={0}
-                max={100}
-                value={localMuted ? 0 : Math.round(localVolume * 100)}
-                onChange={(e) => onChangeVolume(Number(e.target.value) / 100)}
-                style={{ accentColor: 'var(--sage)' }}
-                className="w-full cursor-pointer"
-              />
-            </div>
-            <span className="text-xs tabular-nums w-9 text-right" style={{ color: 'var(--ink-soft)' }}>
-              {localMuted ? '0%' : `${Math.round(localVolume * 100)}%`}
-            </span>
-          </div>
-          <p className="text-[11px] px-1 leading-relaxed" style={{ color: 'var(--ink-faint)' }}>
-            {t(
-              lang,
-              '已启用媒体级锁屏保活：手机 Safari / 主屏 PWA 锁屏后仍可持续播放（微信内若锁屏暂停，点右上角用 Safari 打开即可）',
-              'Lock-screen media playback enabled — continues after locking on Safari / PWA'
-            )}
-          </p>
-          </div>
-        )}
-      </section>
-
-      {/* 3. Calm Collapsible Co-Focus Companion Timer (With Gentle Completion Closure!) */}
-      <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3">
-        {focus.active ? (
-          <div className="text-center space-y-3 py-1">
-            <div className="text-xs font-medium" style={{ color: 'var(--sage)' }}>
-              {focusStarter
-                ? focusStarter.id === selfId
-                  ? t(lang, '你开启了一段静心陪伴', 'You started a quiet session')
-                  : t(lang, `${focusStarter.nickname} 正在专心做手头小事`, `${focusStarter.nickname} is in quiet focus`)
-                : t(lang, '静心陪伴中', 'In quiet company')}
-              {focus.label ? ` · ${focus.label}` : ''}
-            </div>
-
-            <div className="font-serif-editorial text-4xl sm:text-5xl font-semibold tracking-tight tabular-nums">
-              {formatSeconds(remainingSec)}
-            </div>
-
-            <div className="flex items-center justify-center pt-1">
               <button
                 type="button"
-                onClick={onStopFocus}
-                className="inline-flex items-center gap-1.5 min-h-[44px] px-5 rounded-full text-xs font-semibold cursor-pointer transition-opacity hover:opacity-85"
-                style={{
-                  backgroundColor: 'var(--bg-muted)',
-                  color: 'var(--ink-soft)',
-                  border: '1px solid var(--border-warm)',
-                }}
+                onClick={onToggleMute}
+                className="w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                style={{ backgroundColor: 'var(--bg-card)', color: localMuted ? 'var(--ink-faint)' : 'var(--sage)' }}
+                aria-label={localMuted ? t(lang, '取消本地静音', 'Unmute locally') : t(lang, '本地静音', 'Mute locally')}
               >
-                <Square className="w-3.5 h-3.5" />
-                {t(lang, '轻轻结束', 'End gently')}
+                {localMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
               </button>
+              <div className="flex-1 flex items-center gap-2.5">
+                <span className="text-xs shrink-0" style={{ color: 'var(--ink-soft)' }}>
+                  {t(lang, '音量', 'Vol')}
+                </span>
+                <input
+                  type="range"
+                  aria-label={t(lang, '调节本地音量', 'Adjust local volume')}
+                  min={0}
+                  max={100}
+                  value={localMuted ? 0 : Math.round(localVolume * 100)}
+                  onChange={(e) => onChangeVolume(Number(e.target.value) / 100)}
+                  style={{ accentColor: 'var(--sage)' }}
+                  className="w-full cursor-pointer"
+                />
+              </div>
+              <span className="text-xs tabular-nums w-9 text-right" style={{ color: 'var(--ink-soft)' }}>
+                {localMuted ? '0%' : `${Math.round(localVolume * 100)}%`}
+              </span>
             </div>
-          </div>
-        ) : completedMins !== null ? (
-          <div
-            className="rounded-2xl p-4 text-center space-y-3"
-            style={{ backgroundColor: 'var(--sage-soft)' }}
-          >
-            <p className="font-serif-editorial text-base font-semibold" style={{ color: 'var(--sage)' }}>
+            <p className="text-[11px] px-1 leading-relaxed" style={{ color: 'var(--ink-faint)' }}>
               {t(
                 lang,
-                `刚刚一起安静走过了 ${completedMins} 分钟 🌿`,
-                `You shared ${completedMins} quiet minutes together 🌿`
+                '已启用锁屏保活：Safari / 主屏 PWA 锁屏可继续播放（微信内锁屏暂停点右上角用 Safari 打开）',
+                'Lock-screen playback enabled on Safari / installed PWA'
               )}
             </p>
-            <p className="text-xs" style={{ color: 'var(--ink-soft)' }}>
-              {t(lang, '辛苦啦，伸个懒腰喝口温水吧', 'Well done — stretch your shoulders and take a sip of water')}
-            </p>
-            <button
-              type="button"
-              onClick={() => setCompletedMins(null)}
-              className="min-h-[40px] px-4 rounded-full text-xs font-semibold cursor-pointer"
-              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--sage)' }}
-            >
-              {t(lang, '收下这份安静', 'Keep this calm')}
-            </button>
           </div>
-        ) : (
-          <>
-            <button
-              type="button"
-              onClick={() => setFocusExpanded((v) => !v)}
-              aria-expanded={focusExpanded}
-              className="w-full flex items-center justify-between gap-2 text-left min-h-[36px] cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Timer className="w-4 h-4 shrink-0" style={{ color: 'var(--amber)' }} />
-                <div className="min-w-0">
-                  <div className="font-serif-editorial text-base font-semibold">
-                    {t(lang, '同屏静心陪伴钟', 'Quiet Co-Focus')}
-                  </div>
-                  <p className="text-xs truncate" style={{ color: 'var(--ink-soft)' }}>
-                    {t(lang, '各自做手头小事，一起安静走完 15 / 25 / 45 分钟', 'Sit together for 15, 25, or 45 quiet minutes')}
-                  </p>
-                </div>
-              </div>
-              <span
-                className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
-                style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
-              >
-                {focusExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-              </span>
-            </button>
-
-            {focusExpanded && (
-              <div className="space-y-3 pt-1">
-                <div className="flex items-center gap-2">
-                  {[15, 25, 45].map((mins) => {
-                    const active = selectedMins === mins;
-                    return (
-                      <button
-                        key={mins}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => setSelectedMins(mins)}
-                        className="flex-1 min-h-[44px] rounded-xl text-sm font-medium transition-all cursor-pointer"
-                        style={{
-                          backgroundColor: active ? 'var(--sage-fill)' : 'var(--bg-muted)',
-                          color: active ? 'var(--on-sage)' : 'var(--ink)',
-                          border: `1px solid ${active ? 'var(--sage-fill)' : 'var(--border-warm)'}`,
-                        }}
-                      >
-                        {mins} {t(lang, '分钟', 'min')}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <label htmlFor={focusLabelId} className="sr-only">
-                    {t(lang, '手头小事', 'What you are working on')}
-                  </label>
-                  <input
-                    id={focusLabelId}
-                    type="text"
-                    maxLength={40}
-                    value={focusLabel}
-                    onChange={(e) => setFocusLabel(e.target.value)}
-                    placeholder={t(
-                      lang,
-                      '手头小事（选填：看书 / 写方案 / 放空）',
-                      'Optional note (reading, journaling, resting)'
-                    )}
-                    className="flex-1 min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm"
-                    style={{
-                      backgroundColor: 'var(--bg-muted)',
-                      color: 'var(--ink)',
-                      border: '1px solid var(--border-warm)',
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCompletedMins(null);
-                      onStartFocus(selectedMins * 60, focusLabel);
-                    }}
-                    className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-5 rounded-xl text-sm font-semibold cursor-pointer transition-transform active:scale-95 shrink-0"
-                    style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
-                  >
-                    <Play className="w-4 h-4" />
-                    {t(lang, '一起安静一会', 'Start together')}
-                  </button>
-                </div>
-              </div>
-            )}
-          </>
         )}
       </section>
-
-      {/* 3.5. Move & Eat Well Together (Synced Workouts + Rhythmic Beats + Healthy Meal Check-Ins) */}
-      <WellnessCompanionCard
-        lang={lang}
-        selfId={selfId}
-        members={members}
-        serverNow={serverNow}
-        workoutSession={workoutSession}
-        workoutLogs={workoutLogs}
-        mealLogs={mealLogs}
-        onWorkoutAction={onWorkoutAction}
-        onWorkoutCheer={onWorkoutCheer}
-        onMealAdd={onMealAdd}
-        onMealCheer={onMealCheer}
-        onMealDelete={onMealDelete}
-        onPlayRecommendedTrack={(track) => onToggleSound(track, true)}
-      />
-
-      {/* 4. Shared Bucket List ("一起想做的小事清单") — Long-term emotional archive, zero KPI */}
-      <BucketListCard
-        lang={lang}
-        items={bucketList}
-        onAdd={onBucketAdd}
-        onToggle={onBucketToggle}
-        onDelete={onBucketDelete}
-      />
     </div>
   );
 }
