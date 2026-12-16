@@ -133,34 +133,64 @@ export function GomokuPanel({
         ))}
       </div>
 
-      {/* Winner Celebration Strip */}
+      {/* Winner Celebration & Medal Prize Banner */}
       {gomoku && gomoku.winner !== 0 && (
         <div
           role="status"
-          className="rounded-2xl p-3.5 flex items-center justify-between gap-2"
-          style={{ backgroundColor: 'var(--terracotta-soft)', border: '1px solid var(--terracotta)' }}
+          className="rounded-2xl p-3.5 space-y-2.5"
+          style={{ backgroundColor: 'var(--terracotta-soft)', border: '1.5px solid var(--terracotta)' }}
         >
-          <div className="flex items-center gap-2 min-w-0">
-            <Sparkles className="w-4 h-4 shrink-0" style={{ color: 'var(--terracotta)' }} />
-            <span className="text-xs sm:text-sm font-semibold truncate" style={{ color: 'var(--ink)' }}>
-              {gomoku.winner === 3
-                ? t(lang, '棋逢对手，这局势均力敌平局啦！', 'A cozy draw — evenly matched!')
-                : winnerMember?.id === selfId
-                ? t(lang, '五子连珠！这一局你赢啦 🎉', 'Five in a row — you won! 🎉')
-                : t(lang, `五子连珠！「${winnerMember?.nickname ?? '对方'}」拿下这局 🎉`, `Five in a row — ${winnerMember?.nickname ?? 'Partner'} wins! 🎉`)}
-            </span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-xl leading-none shrink-0" aria-hidden="true">
+                {gomoku.winner === 3 ? '🤝' : gomoku.lastPrize?.medalEmoji ?? '🏅'}
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-semibold truncate" style={{ color: 'var(--ink)' }}>
+                  {gomoku.winner === 3
+                    ? t(lang, '棋逢对手，这局势均力敌平局啦！', 'A cozy draw — evenly matched!')
+                    : winnerMember?.id === selfId
+                    ? t(lang, '五子连珠！这一局你赢啦 🎉', 'Five in a row — you won! 🎉')
+                    : t(lang, `五子连珠！「${winnerMember?.nickname ?? '对方'}」拿下这局 🎉`, `Five in a row — ${winnerMember?.nickname ?? 'Partner'} wins! 🎉`)}
+                </div>
+                {gomoku.winner !== 3 && gomoku.lastPrize && (
+                  <div className="text-[11px] font-medium leading-snug mt-0.5" style={{ color: 'var(--terracotta)' }}>
+                    {t(
+                      lang,
+                      `颁发奖品：${gomoku.lastPrize.prizeZh}`,
+                      `Prize awarded: ${gomoku.lastPrize.prizeEn}`
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(12);
+                onReset(true);
+              }}
+              className="min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 cursor-pointer"
+              style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+            >
+              {t(lang, '换手再来', 'Rematch')}
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic(12);
-              onReset(true);
-            }}
-            className="min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 cursor-pointer"
-            style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
-          >
-            {t(lang, '换手再来', 'Rematch')}
-          </button>
+          {gomoku.winner !== 3 && gomoku.lastPrize && (
+            <div
+              className="text-[11px] px-2.5 py-1.5 rounded-xl flex items-center gap-1.5"
+              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--sage)' }}
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {t(
+                  lang,
+                  '这枚荣誉奖牌与棋盘战绩已自动钉在下方「窗台纸条墙（钉子板）」留念！',
+                  'This medal & winning board have been automatically pinned to the Note Wall below!'
+                )}
+              </span>
+            </div>
+          )}
         </div>
       )}
 

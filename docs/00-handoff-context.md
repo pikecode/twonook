@@ -99,11 +99,14 @@
     - **一起运动 + 韵律音乐 + 健康饮食互监督（v2.5）**：
       - 新增 `WellnessCompanionCard.tsx` 与 `NookRoom.ts` 运动/饮食引擎（KV 存储零迁移）：支持「一起慢跑 / 散步 / 健身跳操 / 骑行 / 拉伸」同步开练、补录足迹与 `👏 夸夸`，以及零热量焦虑的三餐/饮水晒餐记录与「🥗 很健康 / 💧 记得喝水」温柔互动。
       - `audioEngine.ts` 新增 2 条纯前端 32kHz 立体声 PCM 运动韵律无缝循环音轨——**「轻跑韵律 · 128 BPM」**（`jog_beat`）与 **「跳操节拍 · 136 BPM」**（`cardio_rhythm`），支持手机锁屏揣兜播放与开练自动伴奏；全站音轨升级为 10 条（2×5 对称网格）。
+    - **五子棋荣誉奖牌自动上钉子板 × 5 连测历史战报显眼归档（v2.6）**：
+      - `NookRoom.ts` 胜利结算时自动颁发 6 款轮换五子棋奖牌/奖品（金色暖阳奖牌、热奶茶兑换券、小猫认证勋章等），并将含 11×11 决胜棋盘缩略图的 `trophy` 荣誉卡自动钉入 `wall_notes`（容量扩容至 16 张）；`DoodleWallPanel.tsx` 将「窗台纸条墙 · 钉子板」在自由画板与五子棋下统一展示，`polaroidExport.ts` 新增 `generateGomokuTrophyPolaroid()` 一键导出 `1080×1440` 奖牌证书拍立得。
+      - `NookRoom.ts` 的 `start_quiz` 补齐切换套题前自动归档兜底（`quiz_history` 上限增至 36 份），`SyncQuizPanel.tsx` 在答题卡头部新增 `往期 (N)` 按钮并将「已保存的 5 连测答案与战报」置顶在 8 套题包上方，支持上一份/下一份无缝翻阅与返回当前测验。
   - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 全套 E2E 与 Playwright `390×844` 实机视觉验证通过，代码已推送至 `git@github.com:pikecode/twonook.git` 并部署至 `https://twonook.com`。
 
 ## 3. 当前状态与下一步计划
 
-目前处于 **v2.5 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
+目前处于 **v2.6 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
 
 - 系统设计与全栈架构：[docs/03-system-architecture.md](03-system-architecture.md)
 - 本地开发、发布与运维：[docs/04-deployment-and-ops.md](04-deployment-and-ops.md)

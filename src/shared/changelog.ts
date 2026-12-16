@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.5';
+export const APP_VERSION = 'v2.6';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,22 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.6',
+    date: '2026-12-16',
+    titleZh: '五子棋荣誉奖牌自动钉上钉子板 · 5 连测战报显眼永久存档',
+    titleEn: 'Gomoku Victory Medals on Note Wall · Prominent 5-Round Quiz Archive',
+    itemsZh: [
+      '五子棋获胜自动颁发 6 款轮换奖牌与趣味奖品（金色暖阳奖牌、热奶茶兑换券、小猫认证勋章等），并连同决胜棋盘缩略图自动钉在下方「窗台纸条墙 · 钉子板」留念',
+      '支持一键导出 3:4《TwoNook 五子棋荣誉奖牌》高清拍立得证书，发群晒战绩更带感',
+      '30 秒默契 5 连测在答题卡顶部与紧下方显眼展示「已保存的 5 连测答案与战报」（最多 36 份），支持上一份/下一份自由翻看，换下一套题再也不丢历史 5 题答案',
+    ],
+    itemsEn: [
+      'Winning Gomoku awards 6 rotating medals & cozy prizes and automatically pins a trophy card with the winning 11×11 board onto the Note Wall below',
+      'Export any pinned Gomoku medal as a crisp 3:4 Polaroid certificate PNG',
+      'Surfaced Saved 5-Round Quiz Answers & Reports prominently right below the quiz card (up to 36 archived reports) with prev/next browsing across pack switches',
+    ],
+  },
   {
     version: 'v2.5',
     date: '2026-12-16',

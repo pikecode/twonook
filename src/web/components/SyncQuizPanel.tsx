@@ -20,6 +20,7 @@ import {
   Check,
   ChevronDown,
   ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Download,
   History,
@@ -94,10 +95,12 @@ export function SyncQuizPanel({
     [latestByPackId]
   );
 
-  const viewingHistory = useMemo(
-    () => (viewingHistoryId ? quizHistory.find((h) => h.roundId === viewingHistoryId) ?? null : null),
+  const viewingHistoryIndex = useMemo(
+    () => (viewingHistoryId ? quizHistory.findIndex((h) => h.roundId === viewingHistoryId) : -1),
     [viewingHistoryId, quizHistory]
   );
+
+  const viewingHistory = viewingHistoryIndex >= 0 ? quizHistory[viewingHistoryIndex] ?? null : null;
 
   useEffect(() => {
     setStepIdx(0);
@@ -231,8 +234,8 @@ export function SyncQuizPanel({
             <span>{pack.emoji}</span>
             <span>{t(lang, pack.titleZh, pack.titleEn)}</span>
           </span>
-          {isHistorical && (
-            <div className="flex items-center gap-2">
+          {isHistorical ? (
+            <div className="flex items-center gap-1.5 flex-wrap">
               {revealedAt && (
                 <span className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>
                   {new Date(revealedAt).toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-US', {
@@ -241,15 +244,63 @@ export function SyncQuizPanel({
                   })}
                 </span>
               )}
+              {quizHistory.length > 1 && viewingHistoryIndex >= 0 && (
+                <div className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={viewingHistoryIndex <= 0}
+                    onClick={() => {
+                      const prev = quizHistory[viewingHistoryIndex - 1];
+                      if (prev) setViewingHistoryId(prev.roundId);
+                    }}
+                    className="w-7 h-7 rounded-full inline-flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                    style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
+                    aria-label={t(lang, '上一份战报', 'Newer report')}
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="text-[11px] font-semibold tabular-nums px-1" style={{ color: 'var(--ink-soft)' }}>
+                    {viewingHistoryIndex + 1}/{quizHistory.length}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={viewingHistoryIndex >= quizHistory.length - 1}
+                    onClick={() => {
+                      const next = quizHistory[viewingHistoryIndex + 1];
+                      if (next) setViewingHistoryId(next.roundId);
+                    }}
+                    className="w-7 h-7 rounded-full inline-flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                    style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
+                    aria-label={t(lang, '下一份战报', 'Older report')}
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
               <button
                 type="button"
                 onClick={() => setViewingHistoryId(null)}
                 className="text-xs font-semibold px-2.5 py-1 rounded-full cursor-pointer"
-                style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
+                style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}
               >
-                {t(lang, '返回当前', 'Back')}
+                {t(lang, '返回当前测验', 'Back to Live')}
               </button>
             </div>
+          ) : (
+            quizHistory.length > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const other = quizHistory.find((h) => h.roundId !== quizRound?.roundId) ?? quizHistory[0];
+                  if (other) setViewingHistoryId(other.roundId);
+                }}
+                className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full cursor-pointer"
+                style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
+              >
+                <History className="w-3.5 h-3.5" style={{ color: 'var(--sage)' }} />
+                {t(lang, `往期战报 (${quizHistory.length})`, `History (${quizHistory.length})`)}
+              </button>
+            )
           )}
         </div>
 
@@ -416,7 +467,7 @@ export function SyncQuizPanel({
               )
             ) : (
               <section className="nook-card rounded-[20px] p-4 sm:p-6 space-y-4">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
                   <span
                     className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full"
                     style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}
@@ -424,11 +475,27 @@ export function SyncQuizPanel({
                     <span>{activePack.emoji}</span>
                     <span>{t(lang, activePack.titleZh, activePack.titleEn)}</span>
                   </span>
-                  <span className="text-xs font-medium tabular-nums" style={{ color: 'var(--ink-soft)' }}>
-                    {selfSubmitted
-                      ? t(lang, '5/5 已交卷', '5/5 Done')
-                      : `${stepIdx + 1} / ${activePack.questions.length}`}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {quizHistory.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic(8);
+                          setViewingHistoryId(quizHistory[0].roundId);
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full cursor-pointer"
+                        style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}
+                      >
+                        <History className="w-3 h-3" />
+                        {t(lang, `往期 (${quizHistory.length})`, `History (${quizHistory.length})`)}
+                      </button>
+                    )}
+                    <span className="text-xs font-medium tabular-nums" style={{ color: 'var(--ink-soft)' }}>
+                      {selfSubmitted
+                        ? t(lang, '5/5 已交卷', '5/5 Done')
+                        : `${stepIdx + 1} / ${activePack.questions.length}`}
+                    </span>
+                  </div>
                 </div>
 
                 {selfSubmitted ? (
@@ -547,6 +614,100 @@ export function SyncQuizPanel({
               </section>
             )
           )}
+
+      {/* Prominent Saved 5-Round Quiz History Card (Right Below Active Quiz, Above Pack Selector!) */}
+      {quizHistory.length > 0 && (
+        <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h3 className="font-serif-editorial text-base font-semibold flex items-center gap-1.5">
+                <History className="w-4 h-4" style={{ color: 'var(--sage)' }} />
+                {t(
+                  lang,
+                  `已保存的 5 连测答案与战报（${quizHistory.length} 份）`,
+                  `Saved 5-Round Answers & Reports (${quizHistory.length})`
+                )}
+              </h3>
+              <p className="text-xs mt-0.5" style={{ color: 'var(--ink-soft)' }}>
+                {t(
+                  lang,
+                  '每做完一套都会永久归档，换下一套题也不会丢失前面的 5 题答案',
+                  'Every completed set is archived automatically — switching packs never loses past answers'
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            {(showArchiveList ? quizHistory : quizHistory.slice(0, 3)).map((h) => {
+              const p = resolveQuizPack(h.quizId, h.questionIds);
+              const isViewing = viewingHistoryId === h.roundId;
+              const dateText = new Date(h.revealedAt).toLocaleDateString(
+                lang === 'zh' ? 'zh-CN' : 'en-US',
+                { month: 'short', day: 'numeric' }
+              );
+              return (
+                <button
+                  key={h.roundId}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic(8);
+                    setViewingHistoryId(h.roundId);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="w-full px-3 py-2.5 rounded-2xl flex items-center justify-between gap-2 text-left text-xs cursor-pointer transition-all active:scale-[0.99]"
+                  style={{
+                    backgroundColor: isViewing ? 'var(--sage-soft)' : 'var(--bg-muted)',
+                    border: `1.5px solid ${isViewing ? 'var(--sage)' : 'var(--border-warm)'}`,
+                  }}
+                >
+                  <div className="min-w-0 flex items-center gap-2">
+                    <span className="text-base leading-none shrink-0">{p?.emoji ?? '⚡'}</span>
+                    <div className="min-w-0">
+                      <div className="font-semibold truncate" style={{ color: 'var(--ink)' }}>
+                        {p ? t(lang, p.titleZh, p.titleEn) : h.quizId}
+                      </div>
+                      <div className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>
+                        {dateText} · {t(lang, `同频 ${h.matchCount}/${h.totalCount} 题`, `${h.matchCount}/${h.totalCount} matched`)}
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className="shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-full"
+                    style={{
+                      backgroundColor: isViewing ? 'var(--sage-fill)' : 'var(--bg-card)',
+                      color: isViewing ? 'var(--on-sage)' : 'var(--sage)',
+                    }}
+                  >
+                    {isViewing ? t(lang, '正在回看', 'Viewing') : t(lang, '看 5 题答案 →', 'View 5 Qs →')}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {quizHistory.length > 3 && (
+            <button
+              type="button"
+              onClick={() => setShowArchiveList((v) => !v)}
+              className="w-full min-h-[38px] rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer"
+              style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
+            >
+              {showArchiveList ? (
+                <>
+                  <ChevronUp className="w-3.5 h-3.5" />
+                  {t(lang, '收起部分战报', 'Show fewer')}
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="w-3.5 h-3.5" />
+                  {t(lang, `展开全部 ${quizHistory.length} 份战报`, `Show all ${quizHistory.length} reports`)}
+                </>
+              )}
+            </button>
+          )}
+        </section>
+      )}
 
       {/* Pack Selector Grid (8 Themed Packs = 40 Questions + Unseen Random Mix!) */}
       <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3">
@@ -702,55 +863,6 @@ export function SyncQuizPanel({
             );
           })}
         </div>
-
-        {/* Collapsible Archive of All Past 5-Round Reports */}
-        {quizHistory.length > 0 && (
-          <div className="pt-2" style={{ borderTop: '1px dashed var(--border-warm)' }}>
-            <button
-              type="button"
-              onClick={() => setShowArchiveList((v) => !v)}
-              className="w-full flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer py-1"
-              style={{ color: 'var(--ink-soft)' }}
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <History className="w-3.5 h-3.5" style={{ color: 'var(--sage)' }} />
-                {t(lang, `往期 5 连测战报档案（${quizHistory.length} 份）`, `Past 5-Round Reports (${quizHistory.length})`)}
-              </span>
-              {showArchiveList ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </button>
-
-            {showArchiveList && (
-              <div className="space-y-1.5 mt-2">
-                {quizHistory.map((h) => {
-                  const p = resolveQuizPack(h.quizId, h.questionIds);
-                  return (
-                    <button
-                      key={h.roundId}
-                      type="button"
-                      onClick={() => {
-                        setViewingHistoryId(h.roundId);
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                      }}
-                      className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs cursor-pointer transition-colors"
-                      style={{
-                        backgroundColor:
-                          viewingHistoryId === h.roundId ? 'var(--sage-soft)' : 'var(--bg-muted)',
-                        border: '1px solid var(--border-warm)',
-                      }}
-                    >
-                      <span className="font-medium truncate">
-                        {p?.emoji ?? '⚡'} {p ? t(lang, p.titleZh, p.titleEn) : h.quizId}
-                      </span>
-                      <span className="shrink-0 font-semibold tabular-nums" style={{ color: 'var(--sage)' }}>
-                        {h.matchCount}/{h.totalCount} · {t(lang, '回看 →', 'View →')}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
       </section>
     </div>
   );

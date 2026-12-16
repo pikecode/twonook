@@ -87,6 +87,14 @@ interface WsAttachment {
 const VALID_AVATARS = new Set<AvatarId>(['cat', 'rabbit', 'bear', 'cloud', 'star', 'teacup']);
 const VALID_CAT_ACCESSORIES = new Set<CatAccessoryId>(['none', 'scarf', 'bow', 'glasses', 'santa']);
 const GOMOKU_SIZE = 11;
+const GOMOKU_PRIZES: { medalEmoji: string; prizeZh: string; prizeEn: string }[] = [
+  { medalEmoji: '🏅', prizeZh: '金色暖阳奖牌 · 窗台棋艺冠军', prizeEn: 'Golden Sun Medal · Cozy Champion' },
+  { medalEmoji: '🏆', prizeZh: '暖木棋圣奖杯 · 绝妙五子连珠', prizeEn: 'Warm Wood Cup · Brilliant Five' },
+  { medalEmoji: '🎁', prizeZh: '热奶茶兑换券 · 赢家专属小奖励', prizeEn: 'Warm Boba Voucher · Winner Treat' },
+  { medalEmoji: '🎖️', prizeZh: '小猫认证勋章 · 温柔落子高手', prizeEn: 'Sill Cat Ribbon · Master Strategist' },
+  { medalEmoji: '🌟', prizeZh: '星光连珠奖章 · 一气呵成', prizeEn: 'Starlight Five Medal · Clean Sweep' },
+  { medalEmoji: '👑', prizeZh: '角落小皇冠 · 本局实至名归', prizeEn: 'Nook Crown · Well-Earned Win' },
+];
 
 function detectGomokuWin(board: number[], lastIdx: number, stone: 1 | 2): number[] {
   const r0 = Math.floor(lastIdx / GOMOKU_SIZE);
@@ -524,7 +532,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
   private getWallNotes(): WallNote[] {
     const rows = [
       ...this.sql.exec<{ data: string }>(
-        'SELECT data FROM wall_notes ORDER BY created_at DESC LIMIT 12'
+        'SELECT data FROM wall_notes ORDER BY created_at DESC LIMIT 16'
       ),
     ];
     return rows
@@ -582,6 +590,39 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
   private getQuizHistory(): QuizHistoryItem[] {
     const raw = this.getKV<QuizHistoryItem[]>('quiz_history');
     return Array.isArray(raw) ? raw : [];
+  }
+
+  private archiveQuizRoundIfRevealed(quiz: QuizRoundState | null, members: RoomMember[], now: number): void {
+    if (!quiz || !quiz.revealed) return;
+    const prevHist = this.getQuizHistory();
+    if (prevHist.some((h) => h.roundId === quiz.roundId)) return;
+    const pack = resolveQuizPack(quiz.quizId, quiz.questionIds);
+    if (!pack) return;
+    const memberSnapshots: Record<string, { nickname: string; avatar: AvatarId }> = {};
+    for (const m of members) {
+      memberSnapshots[m.id] = { nickname: m.nickname, avatar: m.avatar };
+    }
+    const idList = Object.keys(quiz.answers);
+    const picksA = (idList[0] && quiz.answers[idList[0]]) || [];
+    const picksB = (idList[1] && quiz.answers[idList[1]]) || [];
+    let matchCount = 0;
+    pack.questions.forEach((_, idx) => {
+      if (picksA[idx] && picksA[idx] === picksB[idx]) matchCount++;
+    });
+    const historyItem: QuizHistoryItem = {
+      roundId: quiz.roundId,
+      quizId: quiz.quizId,
+      questionIds: quiz.questionIds,
+      revealedAt: quiz.revealedAt ?? now,
+      matchCount,
+      totalCount: pack.questions.length,
+      answers: { ...quiz.answers },
+      memberSnapshots,
+    };
+    this.setKV('quiz_history', [historyItem, ...prevHist].slice(0, 36));
+    const seenSet = new Set(this.getSeenQuizQuestionIds());
+    for (const q of pack.questions) seenSet.add(q.id);
+    this.setKV('seen_quiz_question_ids', Array.from(seenSet));
   }
 
   private getSeenQuizQuestionIds(): string[] {
@@ -2221,7 +2262,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           now
         );
         this.sql.exec(
-          'DELETE FROM wall_notes WHERE id NOT IN (SELECT id FROM wall_notes ORDER BY created_at DESC LIMIT 12)'
+          'DELETE FROM wall_notes WHERE id NOT IN (SELECT id FROM wall_notes ORDER BY created_at DESC LIMIT 16)'
         );
         this.addWarmth(WARMTH_REWARDS.note);
         this.broadcastSnapshots();
@@ -2459,6 +2500,12 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       }
 
       case 'start_quiz': {
+        // Safety net: archive any previously revealed round before switching packs so no past answers are ever lost!
+        const prevQuiz = this.getKV<QuizRoundState>('quiz_round');
+        if (prevQuiz?.revealed) {
+          this.archiveQuizRoundIfRevealed(prevQuiz, this.getMembers(), now);
+        }
+
         if (msg.quizId === RANDOM_QUIZ_PACK_ID) {
           const seenIds = this.getSeenQuizQuestionIds();
           const drawnIds = pickRandomUnseenQuizQuestionIds(seenIds, 5);
@@ -2515,34 +2562,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           quiz.revealed = true;
           quiz.revealedAt = now;
           this.addWarmth(WARMTH_REWARDS.prompt);
-
-          // Archive completed 5-round quiz report & permanently record answered question IDs!
-          const memberSnapshots: Record<string, { nickname: string; avatar: AvatarId }> = {};
-          for (const m of members) {
-            memberSnapshots[m.id] = { nickname: m.nickname, avatar: m.avatar };
-          }
-          const picksA = quiz.answers[members[0].id] ?? [];
-          const picksB = quiz.answers[members[1].id] ?? [];
-          let matchCount = 0;
-          pack.questions.forEach((_, idx) => {
-            if (picksA[idx] && picksA[idx] === picksB[idx]) matchCount++;
-          });
-          const historyItem: QuizHistoryItem = {
-            roundId: quiz.roundId,
-            quizId: quiz.quizId,
-            questionIds: quiz.questionIds,
-            revealedAt: now,
-            matchCount,
-            totalCount: pack.questions.length,
-            answers: { ...quiz.answers },
-            memberSnapshots,
-          };
-          const prevHist = this.getQuizHistory().filter((h) => h.roundId !== quiz.roundId);
-          this.setKV('quiz_history', [historyItem, ...prevHist].slice(0, 24));
-
-          const seenSet = new Set(this.getSeenQuizQuestionIds());
-          for (const q of pack.questions) seenSet.add(q.id);
-          this.setKV('seen_quiz_question_ids', Array.from(seenSet));
+          this.archiveQuizRoundIfRevealed(quiz, members, now);
         }
         this.setKV('quiz_round', quiz);
         this.broadcastSnapshots();
@@ -2682,6 +2702,56 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
             ...(game.scores ?? {}),
             [memberId]: ((game.scores ?? {})[memberId] ?? 0) + 1,
           };
+          const totalWins = Object.values(game.scores).reduce((sum, v) => sum + v, 0);
+          const prize = GOMOKU_PRIZES[(totalWins - 1) % GOMOKU_PRIZES.length];
+          const winnerMember = members.find((m) => m.id === memberId);
+          const p1Score = game.scores[game.player1Id] ?? 0;
+          const p2Score = game.player2Id ? game.scores[game.player2Id] ?? 0 : 0;
+          const scoreText = `${p1Score} : ${p2Score}`;
+          const noteId = `gm-${crypto.randomUUID().slice(0, 8)}`;
+
+          game.lastPrize = {
+            medalEmoji: prize.medalEmoji,
+            prizeZh: prize.prizeZh,
+            prizeEn: prize.prizeEn,
+            winNumber: totalWins,
+            pinnedNoteId: noteId,
+          };
+
+          // Automatically pin the Gomoku victory medal & winning board snapshot onto the Note Wall!
+          if (winnerMember) {
+            const trophyNote: WallNote = {
+              id: noteId,
+              authorId: winnerMember.id,
+              authorName: winnerMember.nickname,
+              authorAvatar: winnerMember.avatar,
+              caption: `${prize.medalEmoji} ${winnerMember.nickname} 赢下第 ${totalWins} 局五子棋 · 获得「${prize.prizeZh}」`,
+              strokes: [],
+              trophy: {
+                kind: 'gomoku',
+                winnerId: winnerMember.id,
+                winnerName: winnerMember.nickname,
+                winnerAvatar: winnerMember.avatar,
+                medalEmoji: prize.medalEmoji,
+                prizeZh: prize.prizeZh,
+                prizeEn: prize.prizeEn,
+                winNumber: totalWins,
+                scoreText,
+                board: [...game.board],
+                winningLine: [...winLine],
+              },
+              createdAt: now,
+            };
+            this.sql.exec(
+              'INSERT INTO wall_notes (id, data, created_at) VALUES (?, ?, ?)',
+              trophyNote.id,
+              JSON.stringify(trophyNote),
+              now
+            );
+            this.sql.exec(
+              'DELETE FROM wall_notes WHERE id NOT IN (SELECT id FROM wall_notes ORDER BY created_at DESC LIMIT 16)'
+            );
+          }
           this.addWarmth(WARMTH_REWARDS.prompt);
         } else if (game.moveCount >= GOMOKU_SIZE * GOMOKU_SIZE) {
           game.winner = 3;
