@@ -292,6 +292,8 @@ export function WindowsillStage({
               {soundscape.track === 'bowl' && t(lang, '颂钵', 'Bowl')}
               {soundscape.track === 'wind' && t(lang, '晚风', 'Breeze')}
               {soundscape.track === 'pink' && t(lang, '粉噪', 'Pink')}
+              {soundscape.track === 'jog_beat' && t(lang, '轻跑', 'Jog')}
+              {soundscape.track === 'cardio_rhythm' && t(lang, '跳操', 'Cardio')}
             </span>
           </button>
         )}
@@ -1243,6 +1245,8 @@ export function WindowsillStage({
                 {soundscape.track === 'bowl' && t(lang, '颂钵', 'Bowl')}
                 {soundscape.track === 'wind' && t(lang, '晚风', 'Breeze')}
                 {soundscape.track === 'pink' && t(lang, '粉噪', 'Pink')}
+                {soundscape.track === 'jog_beat' && t(lang, '轻跑', 'Jog')}
+                {soundscape.track === 'cardio_rhythm' && t(lang, '跳操', 'Cardio')}
               </span>
             </button>
           )}

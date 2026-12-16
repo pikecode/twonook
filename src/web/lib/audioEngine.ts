@@ -32,6 +32,8 @@ const TRACK_LABELS_ZH: Record<SoundTrackId, string> = {
   bowl: '治愈颂钵',
   wind: '夜晚林风',
   pink: '柔和粉噪',
+  jog_beat: '轻跑韵律 · 128 BPM',
+  cardio_rhythm: '跳操节拍 · 136 BPM',
 };
 
 // Deterministic fast PRNG so track generation is crisp, reproducible, and GC-free
@@ -623,6 +625,256 @@ function synthOceanPcm(seconds = 16): StereoPcm {
   return normalizeStereo({ left, right, sampleRate: SAMPLE_RATE }, 0.21, 0.92);
 }
 
+/**
+ * 9. Jogging & Cycling Groove (轻跑韵律 · 128 BPM, exact 32-beat = 15.0s seamless loop):
+ *    Warm four-on-the-floor kick + crisp stereo shaker + bouncy bass + Rhodes-like chord groove.
+ */
+function synthJogBeatPcm(): StereoPcm {
+  const bpm = 128;
+  const beatSec = 60 / bpm;
+  const totalBeats = 32; // 8 bars of 4/4 = exactly 15.0s
+  const n = Math.round(totalBeats * beatSec * SAMPLE_RATE);
+  const left = new Float32Array(n);
+  const right = new Float32Array(n);
+  const rand = mulberry32(909);
+
+  // Warm punchy kick drum on every quarter beat (0..31)
+  for (let b = 0; b < totalBeats; b++) {
+    const start = Math.floor(b * beatSec * SAMPLE_RATE);
+    const len = Math.floor(0.24 * SAMPLE_RATE);
+    let phase = 0;
+    for (let j = 0; j < len; j++) {
+      const tSec = j / SAMPLE_RATE;
+      const freq = 46 + 86 * Math.exp(-tSec * 28);
+      phase += (2 * Math.PI * freq) / SAMPLE_RATE;
+      const env = Math.min(1, tSec / 0.003) * Math.exp(-tSec * 12.5);
+      const val = Math.sin(phase) * env * 0.62;
+      const idx = (start + j) % n;
+      left[idx] += val;
+      right[idx] += val;
+    }
+  }
+
+  // Crisp stereo shaker & off-beat hi-hat groove (16th-note pulse)
+  const totalSixteenths = totalBeats * 4;
+  for (let s = 0; s < totalSixteenths; s++) {
+    const start = Math.floor((s * 0.25) * beatSec * SAMPLE_RATE);
+    const isOffbeatHat = s % 4 === 2;
+    const isAccent = s % 2 === 1;
+    const dur = Math.floor((isOffbeatHat ? 0.075 : 0.028) * SAMPLE_RATE);
+    const amp = isOffbeatHat ? 0.16 : isAccent ? 0.065 : 0.04;
+    const pan = s % 2 === 0 ? 0.38 : 0.62;
+    let prev = 0;
+    for (let j = 0; j < dur; j++) {
+      const w = rand() * 2 - 1;
+      const hp = w - prev * 0.85;
+      prev = w;
+      const env = Math.exp(-j / (dur * 0.35));
+      const val = hp * env * amp;
+      const idx = (start + j) % n;
+      left[idx] += val * (1 - pan * 0.45);
+      right[idx] += val * (0.55 + pan * 0.45);
+    }
+  }
+
+  // Soft rim/snap on beats 2 & 4 for clear stepping cadence
+  for (let b = 1; b < totalBeats; b += 2) {
+    const start = Math.floor(b * beatSec * SAMPLE_RATE);
+    const dur = Math.floor(0.06 * SAMPLE_RATE);
+    for (let j = 0; j < dur; j++) {
+      const tSec = j / SAMPLE_RATE;
+      const env = Math.exp(-tSec * 52);
+      const val = (Math.sin(2 * Math.PI * 860 * tSec) * 0.45 + (rand() * 2 - 1) * 0.55) * env * 0.16;
+      const idx = (start + j) % n;
+      left[idx] += val * 0.92;
+      right[idx] += val * 1.08;
+    }
+  }
+
+  // Feel-good 4-bar chord & bouncy bass progression repeated twice (Fmaj7 -> G6 -> Em7 -> Am7)
+  const bars: { bass: number; chord: number[] }[] = [
+    { bass: 87.31, chord: [261.63, 329.63, 392.0, 440.0] }, // Fmaj7
+    { bass: 98.0, chord: [293.66, 329.63, 392.0, 493.88] }, // G6
+    { bass: 82.41, chord: [246.94, 293.66, 329.63, 392.0] }, // Em7
+    { bass: 110.0, chord: [261.63, 329.63, 392.0, 523.25] }, // Am7
+  ];
+
+  for (let barIdx = 0; barIdx < 8; barIdx++) {
+    const prog = bars[barIdx % 4];
+    const barStartBeat = barIdx * 4;
+
+    // Warm syncopated bass notes on beats 0, 1.5, 2.5, 3.5
+    for (const off of [0, 1.5, 2.5, 3.5]) {
+      const start = Math.floor((barStartBeat + off) * beatSec * SAMPLE_RATE);
+      const dur = Math.floor(0.32 * SAMPLE_RATE);
+      for (let j = 0; j < dur; j++) {
+        const tSec = j / SAMPLE_RATE;
+        const env = Math.min(1, tSec / 0.012) * Math.exp(-tSec * 6.5);
+        const val =
+          (Math.sin(2 * Math.PI * prog.bass * tSec) * 0.78 +
+            Math.sin(2 * Math.PI * prog.bass * 2 * tSec) * 0.22) *
+          env *
+          0.26;
+        const idx = (start + j) % n;
+        left[idx] += val;
+        right[idx] += val;
+      }
+    }
+
+    // Silky Rhodes-like electric piano chord stabs on beats 0, 1.5, 3
+    for (const off of [0, 1.5, 3.0]) {
+      const start = Math.floor((barStartBeat + off) * beatSec * SAMPLE_RATE);
+      const dur = Math.floor(0.55 * SAMPLE_RATE);
+      for (let j = 0; j < dur; j++) {
+        const tSec = j / SAMPLE_RATE;
+        const env = Math.min(1, tSec / 0.015) * Math.exp(-tSec * 4.2);
+        let sumL = 0;
+        let sumR = 0;
+        for (let ci = 0; ci < prog.chord.length; ci++) {
+          const f = prog.chord[ci];
+          const tone = Math.sin(2 * Math.PI * f * tSec) + Math.sin(2 * Math.PI * f * 2 * tSec) * 0.14;
+          const p = ci / (prog.chord.length - 1);
+          sumL += tone * (0.65 + (1 - p) * 0.35);
+          sumR += tone * (0.65 + p * 0.35);
+        }
+        const idx = (start + j) % n;
+        left[idx] += sumL * env * 0.048;
+        right[idx] += sumR * env * 0.048;
+      }
+    }
+  }
+
+  return normalizeStereo({ left, right, sampleRate: SAMPLE_RATE }, 0.22, 0.92);
+}
+
+/**
+ * 10. Cardio & Aerobics Rhythm (跳操节拍 · 136 BPM, exact 32-beat = ~14.12s seamless loop):
+ *     Punchy energetic workout kick + crisp stereo claps + octave disco bass + upbeat pluck synth!
+ */
+function synthCardioRhythmPcm(): StereoPcm {
+  const bpm = 136;
+  const beatSec = 60 / bpm;
+  const totalBeats = 32; // 8 bars of 4/4
+  const n = Math.round(totalBeats * beatSec * SAMPLE_RATE);
+  const left = new Float32Array(n);
+  const right = new Float32Array(n);
+  const rand = mulberry32(1010);
+
+  // Energetic four-on-the-floor kick
+  for (let b = 0; b < totalBeats; b++) {
+    const start = Math.floor(b * beatSec * SAMPLE_RATE);
+    const len = Math.floor(0.22 * SAMPLE_RATE);
+    let phase = 0;
+    for (let j = 0; j < len; j++) {
+      const tSec = j / SAMPLE_RATE;
+      const freq = 48 + 108 * Math.exp(-tSec * 34);
+      phase += (2 * Math.PI * freq) / SAMPLE_RATE;
+      const env = Math.min(1, tSec / 0.002) * Math.exp(-tSec * 14);
+      const val = Math.sin(phase) * env * 0.68;
+      const idx = (start + j) % n;
+      left[idx] += val;
+      right[idx] += val;
+    }
+  }
+
+  // Snappy layered stereo claps on beats 2 & 4
+  for (let b = 1; b < totalBeats; b += 2) {
+    const baseStart = Math.floor(b * beatSec * SAMPLE_RATE);
+    for (const microMs of [0, 9, 19]) {
+      const start = baseStart + Math.floor((microMs / 1000) * SAMPLE_RATE);
+      const dur = Math.floor(0.085 * SAMPLE_RATE);
+      let bp = 0;
+      let prev = 0;
+      for (let j = 0; j < dur; j++) {
+        const w = rand() * 2 - 1;
+        const hp = w - prev * 0.8;
+        prev = w;
+        bp = bp * 0.55 + hp * 0.45;
+        const env = Math.exp(-j / (dur * 0.28));
+        const val = bp * env * 0.22;
+        const idx = (start + j) % n;
+        left[idx] += val * (microMs === 9 ? 1.15 : 0.88);
+        right[idx] += val * (microMs === 9 ? 0.88 : 1.15);
+      }
+    }
+  }
+
+  // Upbeat off-beat hi-hats
+  for (let b = 0; b < totalBeats; b++) {
+    const start = Math.floor((b + 0.5) * beatSec * SAMPLE_RATE);
+    const dur = Math.floor(0.07 * SAMPLE_RATE);
+    let prev = 0;
+    for (let j = 0; j < dur; j++) {
+      const w = rand() * 2 - 1;
+      const hp = w - prev * 0.9;
+      prev = w;
+      const env = Math.exp(-j / (dur * 0.34));
+      const val = hp * env * 0.14;
+      const idx = (start + j) % n;
+      left[idx] += val * 0.85;
+      right[idx] += val * 1.15;
+    }
+  }
+
+  // Uplifting C -> G -> Am -> F octave bassline + lively pluck arpeggio
+  const roots = [130.81, 98.0, 110.0, 87.31];
+  const arpChords = [
+    [261.63, 329.63, 392.0, 523.25], // C
+    [293.66, 392.0, 493.88, 587.33], // G
+    [261.63, 329.63, 440.0, 523.25], // Am
+    [261.63, 349.23, 440.0, 523.25], // F
+  ];
+
+  for (let bar = 0; bar < 8; bar++) {
+    const root = roots[bar % 4];
+    const arp = arpChords[bar % 4];
+    const barBeat = bar * 4;
+
+    // 8th-note bouncy octave bass (low-high-low-high)
+    for (let e = 0; e < 8; e++) {
+      const freq = e % 2 === 0 ? root * 0.5 : root;
+      const start = Math.floor((barBeat + e * 0.5) * beatSec * SAMPLE_RATE);
+      const dur = Math.floor(0.18 * SAMPLE_RATE);
+      for (let j = 0; j < dur; j++) {
+        const tSec = j / SAMPLE_RATE;
+        const env = Math.min(1, tSec / 0.006) * Math.exp(-tSec * 12);
+        const val =
+          (Math.sin(2 * Math.PI * freq * tSec) * 0.72 +
+            Math.sin(2 * Math.PI * freq * 2 * tSec) * 0.28) *
+          env *
+          0.24;
+        const idx = (start + j) % n;
+        left[idx] += val;
+        right[idx] += val;
+      }
+    }
+
+    // Cheerful rhythmic synth plucks on 8th beats
+    const pattern = [0, 2, 1, 3, 2, 3, 1, 2];
+    for (let e = 0; e < 8; e++) {
+      const f = arp[pattern[e]];
+      const start = Math.floor((barBeat + e * 0.5) * beatSec * SAMPLE_RATE);
+      const dur = Math.floor(0.17 * SAMPLE_RATE);
+      const pan = e % 2 === 0 ? 0.35 : 0.65;
+      for (let j = 0; j < dur; j++) {
+        const tSec = j / SAMPLE_RATE;
+        const env = Math.min(1, tSec / 0.005) * Math.exp(-tSec * 14);
+        const val =
+          (Math.sin(2 * Math.PI * f * tSec) * 0.68 +
+            Math.sin(2 * Math.PI * f * 2 * tSec) * 0.24 +
+            Math.sin(2 * Math.PI * f * 3 * tSec) * 0.08) *
+          env *
+          0.11;
+        const idx = (start + j) % n;
+        left[idx] += val * (1 - pan * 0.45);
+        right[idx] += val * (0.55 + pan * 0.45);
+      }
+    }
+  }
+
+  return normalizeStereo({ left, right, sampleRate: SAMPLE_RATE }, 0.22, 0.92);
+}
+
 function generateTrackPcm(track: SoundTrackId): StereoPcm {
   switch (track) {
     case 'rain':
@@ -639,6 +891,10 @@ function generateTrackPcm(track: SoundTrackId): StereoPcm {
       return synthSingingBowlPcm(16);
     case 'wind':
       return synthWindPcm(12);
+    case 'jog_beat':
+      return synthJogBeatPcm();
+    case 'cardio_rhythm':
+      return synthCardioRhythmPcm();
     case 'pink':
     default:
       return synthPinkPcm(12);

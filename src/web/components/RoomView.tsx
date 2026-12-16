@@ -1506,6 +1506,9 @@ export function RoomView({
             whispers={snapshot.whispers ?? []}
             timeCapsules={snapshot.timeCapsules ?? []}
             bucketList={snapshot.bucketList ?? []}
+            workoutSession={snapshot.workoutSession ?? null}
+            workoutLogs={snapshot.workoutLogs ?? []}
+            mealLogs={snapshot.mealLogs ?? []}
             seenWhisperBaseline={seenWhisperBaselineRef.current}
             serverNow={snapshot.serverNow}
             members={snapshot.members}
@@ -1528,6 +1531,19 @@ export function RoomView({
               send({ type: 'bucket_toggle', itemId, memoryNote })
             }
             onBucketDelete={(itemId) => send({ type: 'bucket_delete', itemId })}
+            onWorkoutAction={(action, payload) =>
+              send({
+                type: 'workout_action',
+                action,
+                activity: payload?.activity,
+                durationSec: payload?.durationSec,
+                note: payload?.note,
+              })
+            }
+            onWorkoutCheer={(logId) => send({ type: 'workout_cheer', logId })}
+            onMealAdd={(mealType, tag, text) => send({ type: 'meal_add', mealType, tag, text })}
+            onMealCheer={(mealId, cheer) => send({ type: 'meal_cheer', mealId, cheer })}
+            onMealDelete={(mealId) => send({ type: 'meal_delete', mealId })}
             onToggleSound={handleToggleSound}
             onChangeVolume={(vol) => {
               setLocalVolume(vol);

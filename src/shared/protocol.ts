@@ -28,7 +28,14 @@ export type SoundTrackId =
   | 'bowl'
   | 'wind'
   | 'pink'
-  | 'christmas';
+  | 'christmas'
+  | 'jog_beat'
+  | 'cardio_rhythm';
+
+export type WorkoutActivityId = 'walk' | 'run' | 'aerobics' | 'cycling' | 'stretch';
+export type MealTypeId = 'breakfast' | 'lunch' | 'dinner' | 'snack';
+export type MealTagId = 'healthy' | 'balanced' | 'treat';
+export type MealCheerId = 'healthy_praise' | 'drink_water';
 
 export type PromptPackId =
   | 'christmas'
@@ -352,6 +359,41 @@ export interface SyncHoldState {
   burstCount: number;
 }
 
+export interface WorkoutSessionState {
+  active: boolean;
+  activity: WorkoutActivityId;
+  durationSec: number;
+  startedAt: number | null;
+  endsAt: number | null;
+  startedBy: string | null;
+  startedByName?: string;
+}
+
+export interface WorkoutLogItem {
+  id: string;
+  activity: WorkoutActivityId;
+  durationMin: number;
+  note?: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar: AvatarId;
+  cheeredBy: string[];
+  createdAt: number;
+}
+
+export interface MealLogItem {
+  id: string;
+  mealType: MealTypeId;
+  tag: MealTagId;
+  text: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar: AvatarId;
+  /** Map of memberId -> cheer reaction ('healthy_praise' | 'drink_water') */
+  cheers: Record<string, MealCheerId>;
+  createdAt: number;
+}
+
 export interface RoomSnapshot {
   roomId: string;
   vibe: RelationshipVibe;
@@ -391,6 +433,9 @@ export interface RoomSnapshot {
   dailyFortune?: DailyFortuneState;
   bucketList?: BucketItem[];
   syncHold?: SyncHoldState;
+  workoutSession?: WorkoutSessionState | null;
+  workoutLogs?: WorkoutLogItem[];
+  mealLogs?: MealLogItem[];
 }
 
 export interface CreateRoomRequest {
@@ -669,6 +714,32 @@ export type ClientMessage =
   | {
       type: 'bucket_delete';
       itemId: string;
+    }
+  | {
+      type: 'workout_action';
+      action: 'start' | 'stop' | 'complete' | 'log';
+      activity?: WorkoutActivityId;
+      durationSec?: number;
+      note?: string;
+    }
+  | {
+      type: 'workout_cheer';
+      logId: string;
+    }
+  | {
+      type: 'meal_add';
+      mealType: MealTypeId;
+      tag: MealTagId;
+      text: string;
+    }
+  | {
+      type: 'meal_cheer';
+      mealId: string;
+      cheer: MealCheerId;
+    }
+  | {
+      type: 'meal_delete';
+      mealId: string;
     }
   | {
       type: 'ping';

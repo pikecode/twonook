@@ -4,6 +4,10 @@ import type {
   BucketItem,
   FocusState,
   Lang,
+  MealCheerId,
+  MealLogItem,
+  MealTagId,
+  MealTypeId,
   NudgeEvent,
   NudgeId,
   RelationshipVibe,
@@ -12,8 +16,12 @@ import type {
   SoundTrackId,
   TimeCapsule,
   WhisperNote,
+  WorkoutActivityId,
+  WorkoutLogItem,
+  WorkoutSessionState,
 } from '@shared/protocol';
 import {
+  Activity,
   Bell,
   Check,
   ChevronDown,
@@ -21,6 +29,7 @@ import {
   CloudRain,
   Droplets,
   Flame,
+  Footprints,
   Gift,
   Heart,
   Play,
@@ -40,6 +49,7 @@ import { AvatarIcon } from './AvatarIcon';
 import { BucketListCard } from './BucketListCard';
 import { NudgeButtonIcon } from './NudgeAnimations';
 import { TimeCapsuleCard } from './TimeCapsuleCard';
+import { WellnessCompanionCard } from './WellnessCompanionCard';
 
 interface QuietPresencePanelProps {
   lang: Lang;
@@ -50,6 +60,9 @@ interface QuietPresencePanelProps {
   whispers: WhisperNote[];
   timeCapsules: TimeCapsule[];
   bucketList: BucketItem[];
+  workoutSession: WorkoutSessionState | null;
+  workoutLogs: WorkoutLogItem[];
+  mealLogs: MealLogItem[];
   seenWhisperBaseline: number;
   serverNow?: number;
   members: RoomMember[];
@@ -66,6 +79,14 @@ interface QuietPresencePanelProps {
   onBucketAdd: (text: string) => void;
   onBucketToggle: (itemId: string, memoryNote?: string) => void;
   onBucketDelete: (itemId: string) => void;
+  onWorkoutAction: (
+    action: 'start' | 'stop' | 'complete' | 'log',
+    payload?: { activity?: WorkoutActivityId; durationSec?: number; note?: string }
+  ) => void;
+  onWorkoutCheer: (logId: string) => void;
+  onMealAdd: (mealType: MealTypeId, tag: MealTagId, text: string) => void;
+  onMealCheer: (mealId: string, cheer: MealCheerId) => void;
+  onMealDelete: (mealId: string) => void;
   onToggleSound: (track: SoundTrackId, active: boolean, secondaryTrack?: SoundTrackId | null) => void;
   onChangeVolume: (vol: number) => void;
   onToggleMute: () => void;
@@ -83,6 +104,8 @@ const TRACK_ICONS: Record<SoundTrackId, typeof CloudRain> = {
   bowl: Bell,
   wind: Wind,
   pink: Radio,
+  jog_beat: Footprints,
+  cardio_rhythm: Activity,
 };
 
 function formatSeconds(sec: number): string {
@@ -115,6 +138,9 @@ export function QuietPresencePanel({
   whispers,
   timeCapsules,
   bucketList,
+  workoutSession,
+  workoutLogs,
+  mealLogs,
   seenWhisperBaseline,
   serverNow,
   members,
@@ -131,6 +157,11 @@ export function QuietPresencePanel({
   onBucketAdd,
   onBucketToggle,
   onBucketDelete,
+  onWorkoutAction,
+  onWorkoutCheer,
+  onMealAdd,
+  onMealCheer,
+  onMealDelete,
   onToggleSound,
   onChangeVolume,
   onToggleMute,
@@ -551,7 +582,7 @@ export function QuietPresencePanel({
                             color: 'var(--terracotta)',
                           }}
                         >
-                          {t(lang, '圣诞限定', 'Holiday')}
+                          {t(lang, '限定', 'Festive')}
                         </span>
                       )}
                       {isCurrent && (
@@ -766,6 +797,23 @@ export function QuietPresencePanel({
           </>
         )}
       </section>
+
+      {/* 3.5. Move & Eat Well Together (Synced Workouts + Rhythmic Beats + Healthy Meal Check-Ins) */}
+      <WellnessCompanionCard
+        lang={lang}
+        selfId={selfId}
+        members={members}
+        serverNow={serverNow}
+        workoutSession={workoutSession}
+        workoutLogs={workoutLogs}
+        mealLogs={mealLogs}
+        onWorkoutAction={onWorkoutAction}
+        onWorkoutCheer={onWorkoutCheer}
+        onMealAdd={onMealAdd}
+        onMealCheer={onMealCheer}
+        onMealDelete={onMealDelete}
+        onPlayRecommendedTrack={(track) => onToggleSound(track, true)}
+      />
 
       {/* 4. Shared Bucket List ("一起想做的小事清单") — Long-term emotional archive, zero KPI */}
       <BucketListCard
