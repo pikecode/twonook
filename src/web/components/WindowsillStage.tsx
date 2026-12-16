@@ -1206,36 +1206,36 @@ export function WindowsillStage({
           </div>
         )}
 
-        {/* Top-left Quiet Keepsake Emblem (Zero XP numbers!) */}
+        {/* Top-left Quiet Keepsake Emblem (Compact & translucent so the windowsill breathes!) */}
         <button
           type="button"
           onClick={onOpenKeepsakes}
-          className="absolute top-2.5 left-2.5 flex items-center gap-1.5 min-h-[36px] max-w-[44%] px-3 rounded-full text-xs font-medium backdrop-blur-md transition-transform active:scale-95 cursor-pointer"
+          className="absolute top-2 left-2 flex items-center gap-1 min-h-[30px] max-w-[44%] px-2.5 rounded-full text-[11px] font-medium backdrop-blur-md transition-transform active:scale-95 cursor-pointer"
           style={{
-            backgroundColor: isDark ? 'rgba(28,31,29,0.78)' : 'rgba(253,251,247,0.88)',
+            backgroundColor: isDark ? 'rgba(28,31,29,0.68)' : 'rgba(253,251,247,0.78)',
             color: 'var(--ink)',
             border: '1px solid var(--border-warm)',
           }}
         >
-          <Sparkles className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--terracotta)' }} />
+          <Sparkles className="w-3 h-3 shrink-0" style={{ color: 'var(--terracotta)' }} />
           <span className="truncate">{t(lang, currentMilestone.title.zh, currentMilestone.title.en)}</span>
         </button>
 
         {/* Top-right Quick Audio Mute (when playing) + Sky Mood Pill */}
-        <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+        <div className="absolute top-2 right-2 flex items-center gap-1">
           {soundscape.active && (
             <button
               type="button"
               onClick={onToggleMute}
               aria-label={localMuted ? t(lang, '取消本地静音', 'Unmute local sound') : t(lang, '本地静音', 'Mute local sound')}
-              className="flex min-h-[34px] px-2.5 rounded-full text-xs font-medium backdrop-blur-md items-center gap-1 cursor-pointer transition-transform active:scale-95"
+              className="flex min-h-[30px] px-2 rounded-full text-[11px] font-medium backdrop-blur-md items-center gap-1 cursor-pointer transition-transform active:scale-95"
               style={{
-                backgroundColor: isDark ? 'rgba(28,31,29,0.78)' : 'rgba(253,251,247,0.88)',
+                backgroundColor: isDark ? 'rgba(28,31,29,0.68)' : 'rgba(253,251,247,0.78)',
                 color: localMuted ? 'var(--ink-faint)' : 'var(--sage)',
                 border: '1px solid var(--border-warm)',
               }}
             >
-              {localMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+              {localMuted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
               <span>
                 {soundscape.track === 'rain' && t(lang, '细雨', 'Rain')}
                 {soundscape.track === 'ocean' && t(lang, '海浪', 'Ocean')}
@@ -1260,20 +1260,20 @@ export function WindowsillStage({
               `切换窗外天色（当前：${SKY_LABELS[skyOverride].zh}）`,
               `Switch window sky mood (current: ${SKY_LABELS[skyOverride].en})`
             )}
-            className="inline-flex items-center gap-1 min-h-[34px] px-2.5 rounded-full text-xs font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95"
+            className="inline-flex items-center gap-1 min-h-[30px] px-2 rounded-full text-[11px] font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95"
             style={{
-              backgroundColor: isDark ? 'rgba(28,31,29,0.78)' : 'rgba(253,251,247,0.88)',
+              backgroundColor: isDark ? 'rgba(28,31,29,0.68)' : 'rgba(253,251,247,0.78)',
               color: 'var(--ink-soft)',
               border: '1px solid var(--border-warm)',
             }}
           >
-            <SunMoon className="w-3.5 h-3.5 shrink-0" />
+            <SunMoon className="w-3 h-3 shrink-0" />
             <span>{t(lang, SKY_LABELS[skyOverride].zh, SKY_LABELS[skyOverride].en)}</span>
           </button>
         </div>
 
-        {/* Bottom-left Window View & Festive Switchers (keeps top arch airy on 390px mobile!) */}
-        <div className="absolute bottom-2.5 left-2.5 flex items-center gap-1.5">
+        {/* Bottom-left Window View & Festive Switchers (slim & airy so curtain/sill stay open!) */}
+        <div className="absolute bottom-2 left-2 flex items-center gap-1">
           <button
             type="button"
             onClick={cycleScene}
@@ -1283,9 +1283,9 @@ export function WindowsillStage({
               `切换窗外风景（当前：${SCENE_LABELS[windowScene].zh}）`,
               `Switch window scene (current: ${SCENE_LABELS[windowScene].en})`
             )}
-            className="inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-full text-[11px] font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95"
+            className="inline-flex items-center gap-1 min-h-[26px] px-2 rounded-full text-[11px] font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95"
             style={{
-              backgroundColor: isDark ? 'rgba(28,31,29,0.72)' : 'rgba(253,251,247,0.82)',
+              backgroundColor: isDark ? 'rgba(28,31,29,0.62)' : 'rgba(253,251,247,0.74)',
               color: 'var(--ink-soft)',
               border: '1px solid var(--border-warm)',
             }}
@@ -1302,7 +1302,7 @@ export function WindowsillStage({
               onToggleFestive(isChristmas ? 'none' : 'christmas');
             }}
             title={t(lang, '开启或收起窗台圣诞装扮（双端同步）', 'Toggle shared Christmas windowsill decor')}
-            className="inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-full text-[11px] font-semibold backdrop-blur-md cursor-pointer transition-transform active:scale-95"
+            className="inline-flex items-center gap-1 min-h-[26px] px-2 rounded-full text-[11px] font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95"
             style={{
               backgroundColor: isChristmas
                 ? isDark
@@ -1387,11 +1387,11 @@ export function WindowsillStage({
                 >
                   {partnerMember.online
                     ? partnerDrawing
-                      ? t(lang, '正在画板上动笔…', 'Sketching on the pad...')
+                      ? t(lang, '正在画板上动笔…', 'Sketching now...')
                       : getMoodMeta(partnerMember.mood)
-                      ? `${getMoodMeta(partnerMember.mood)!.emoji} ${t(lang, getMoodMeta(partnerMember.mood)!.zh, getMoodMeta(partnerMember.mood)!.en)}${partnerJustActive ? t(lang, ' · 刚刚活跃', ' · active') : ''}`
+                      ? `${getMoodMeta(partnerMember.mood)!.emoji} ${t(lang, getMoodMeta(partnerMember.mood)!.zh, getMoodMeta(partnerMember.mood)!.en)}`
                       : partnerJustActive
-                      ? t(lang, '刚刚活跃 · 正在窗台', 'Just active here')
+                      ? t(lang, '刚刚活跃 · 在线', 'Active just now')
                       : t(lang, '此刻也在角落里', 'Here with you')
                     : formatGentleAway(lang, partnerMember.lastSeenAt, syncedNow)}
                 </p>
@@ -1403,30 +1403,30 @@ export function WindowsillStage({
               onClick={onInvitePartner}
               className="flex items-center gap-2.5 p-2.5 rounded-2xl text-left cursor-pointer transition-all active:scale-[0.98]"
               style={{
-                backgroundColor: copiedInvite ? 'var(--sage-soft)' : 'var(--terracotta-soft)',
-                border: `1.5px dashed ${copiedInvite ? 'var(--sage)' : 'var(--terracotta)'}`,
+                backgroundColor: 'var(--bg-muted)',
+                border: '1px dashed var(--border-warm)',
               }}
             >
               <div
                 className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
                 style={{
-                  backgroundColor: copiedInvite ? 'var(--sage-fill)' : 'var(--terracotta-fill)',
-                  color: copiedInvite ? 'var(--on-sage)' : 'var(--on-terracotta)',
+                  backgroundColor: copiedInvite ? 'var(--sage-soft)' : 'var(--bg-card)',
+                  color: copiedInvite ? 'var(--sage)' : 'var(--ink-faint)',
                 }}
               >
-                {copiedInvite ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
+                {copiedInvite ? <Check className="w-4 h-4" /> : <Share2 className="w-3.5 h-3.5" />}
               </div>
               <div className="min-w-0">
                 <p
                   className="text-xs font-semibold truncate"
-                  style={{ color: copiedInvite ? 'var(--sage)' : 'var(--terracotta)' }}
+                  style={{ color: copiedInvite ? 'var(--sage)' : 'var(--ink-soft)' }}
                 >
                   {copiedInvite
-                    ? t(lang, '已复制 · 等待 TA 接受…', 'Copied · waiting...')
-                    : t(lang, '点此邀请 TA 入座', 'Tap to invite +1')}
+                    ? t(lang, '邀请已复制', 'Invite copied')
+                    : t(lang, '留给 TA 的座位', 'Seat for +1')}
                 </p>
-                <p className="text-[11px] truncate" style={{ color: 'var(--ink-soft)' }}>
-                  {t(lang, '发链接 3 秒同屏', '3s link invite')}
+                <p className="text-[11px] truncate" style={{ color: 'var(--ink-faint)' }}>
+                  {t(lang, '等 TA 推门进来', 'Waiting quietly')}
                 </p>
               </div>
             </button>

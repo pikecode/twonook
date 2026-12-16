@@ -105,11 +105,13 @@
     - **全新 4-Tab 场景信息架构收口 × 3 秒连线清晰引导（v2.7）**：
       - 全面重组房间导航为 **「窗台 / 一起玩 / 自律 / 记忆」** 4 大场景：Tab 1（窗台）仅保留指尖微碰、留言条与默认收起的单行快捷音轨条（首屏总高瘦身至 `1116px`），并将运动/饮食/专注钟（`FocusTimerCard`）收归「自律」Tab、将每日一签（`DailyFortuneCard`）/ 小事清单 / 慢递信 / 珍藏快捷入口收归「记忆」Tab；「一起玩」统一为无嵌套的 5 合一 3+2 切换栏。
       - 首页建房卡增加 3 步连线微提示，1 人房专属展示 `SoloConnectCard`（延迟显示云端备份提示条），2 人房自动展示 `NextActionBanner` 单行动态建议，零功能丢失、零数据影响。
+    - **双机真实用户体验精修（v2.7.1）**：
+      - 将云端备份/个人钥匙提示条轻柔移至「记忆」Tab 底部避免打断初见氛围；消除 1 人房 3 处重复邀请按钮；为 `SyncQuizPanel` 增加按房间氛围自动推荐的「马上开始第 1 题 →」一键开局首卡；修复 390px 状态文字截断并轻量化窗台四角胶囊。
   - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 全套 E2E 与 Playwright `390×844` 实机视觉验证通过，代码已推送至 `git@github.com:pikecode/twonook.git` 并部署至 `https://twonook.com`。
 
 ## 3. 当前状态与下一步计划
 
-目前处于 **v2.7 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
+目前处于 **v2.7.1 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
 
 - 系统设计与全栈架构：[docs/03-system-architecture.md](03-system-architecture.md)
 - 本地开发、发布与运维：[docs/04-deployment-and-ops.md](04-deployment-and-ops.md)

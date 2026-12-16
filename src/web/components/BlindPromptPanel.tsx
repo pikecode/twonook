@@ -411,6 +411,7 @@ export function BlindPromptPanel({
         <SyncQuizPanel
           lang={lang}
           roomId={roomId}
+          roomVibe={roomVibe}
           quizRound={quizRound}
           quizHistory={quizHistory}
           seenQuizQuestionIds={seenQuizQuestionIds}
