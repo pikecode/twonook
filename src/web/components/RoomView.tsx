@@ -57,6 +57,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { RemoteCursorState } from './DoodleWallPanel';
+import { JoinRoomView } from './JoinRoomView';
 import { NextActionBanner } from './NextActionBanner';
 import { NookSwitcher } from './NookSwitcher';
 import { NudgeStageOverlay } from './NudgeAnimations';
@@ -65,9 +66,6 @@ import { SoloConnectCard } from './SoloConnectCard';
 import { SyncBurstOverlay } from './SyncBurstOverlay';
 import { WindowsillStage } from './WindowsillStage';
 
-const JoinRoomView = lazy(() =>
-  import('./JoinRoomView').then((m) => ({ default: m.JoinRoomView }))
-);
 const BlindPromptPanel = lazy(() =>
   import('./BlindPromptPanel').then((m) => ({ default: m.BlindPromptPanel }))
 );
