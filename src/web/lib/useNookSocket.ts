@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AvatarId,
   ClientMessage,
+  DoodleBoardId,
   DoodlePoint,
   DoodleStroke,
   NudgeEvent,
@@ -30,9 +31,9 @@ export interface UseNookSocketOptions {
   onNudge?: (event: NudgeEvent) => void;
   onCatPetted?: (info: { byId: string; byName: string; at: number }) => void;
   onSillPoked?: (event: SillPokeEvent) => void;
-  onRemoteStrokeStart?: (stroke: DoodleStroke) => void;
-  onRemoteStrokeAppend?: (strokeId: string, points: DoodlePoint[]) => void;
-  onRemoteStrokeEnd?: (strokeId: string) => void;
+  onRemoteStrokeStart?: (stroke: DoodleStroke, board: DoodleBoardId) => void;
+  onRemoteStrokeAppend?: (strokeId: string, points: DoodlePoint[], board: DoodleBoardId) => void;
+  onRemoteStrokeEnd?: (strokeId: string, board: DoodleBoardId) => void;
 }
 
 /**
@@ -70,7 +71,9 @@ export function useNookSocket({
   const lastSillPokeIdRef = useRef<string | null>(null);
   const lastRevRef = useRef<string | null>(null);
   const strokeTransportRef = useRef<Map<string, 'ws' | 'http'>>(new Map());
-  const pendingHttpStrokesRef = useRef<Map<string, DoodleStroke>>(new Map());
+  const pendingHttpStrokesRef = useRef<Map<string, { board: DoodleBoardId; stroke: DoodleStroke }>>(
+    new Map()
+  );
 
   const callbacksRef = useRef({
     onNudge,
@@ -187,14 +190,18 @@ export function useNookSocket({
 
       // Keep each stroke sticky to one transport so mid-stroke WS transitions never drop strokes!
       if (msg.type === 'stroke_start') {
+        const board: DoodleBoardId = msg.board === 'pictionary' ? 'pictionary' : 'free';
         if (wsOpen && ws) {
           strokeTransportRef.current.set(msg.stroke.id, 'ws');
           ws.send(JSON.stringify(msg));
         } else {
           strokeTransportRef.current.set(msg.stroke.id, 'http');
           pendingHttpStrokesRef.current.set(msg.stroke.id, {
-            ...msg.stroke,
-            points: [...msg.stroke.points],
+            board,
+            stroke: {
+              ...msg.stroke,
+              points: [...msg.stroke.points],
+            },
           });
         }
         return;
@@ -207,7 +214,7 @@ export function useNookSocket({
         } else {
           const existing = pendingHttpStrokesRef.current.get(msg.strokeId);
           if (existing) {
-            existing.points.push(...msg.points);
+            existing.stroke.points.push(...msg.points);
           }
         }
         return;
@@ -223,7 +230,11 @@ export function useNookSocket({
           pendingHttpStrokesRef.current.delete(msg.strokeId);
           if (finished) {
             // Single atomic commit over HTTP/2!
-            void postActionOverHttp({ type: 'stroke_commit', stroke: finished });
+            void postActionOverHttp({
+              type: 'stroke_commit',
+              board: finished.board,
+              stroke: finished.stroke,
+            });
           }
         }
         return;
@@ -504,27 +515,49 @@ export function useNookSocket({
             callbacksRef.current.onSillPoked?.(msg.event);
             break;
 
-          case 'stroke_start':
-            setSnapshot((prev) =>
-              prev ? { ...prev, doodleStrokes: [...prev.doodleStrokes, msg.stroke] } : prev
-            );
-            callbacksRef.current.onRemoteStrokeStart?.(msg.stroke);
-            break;
-
-          case 'stroke_append':
+          case 'stroke_start': {
+            const board: DoodleBoardId = msg.board === 'pictionary' ? 'pictionary' : 'free';
             setSnapshot((prev) => {
               if (!prev) return prev;
+              if (board === 'pictionary') {
+                return {
+                  ...prev,
+                  pictionaryStrokes: [...(prev.pictionaryStrokes ?? []), msg.stroke],
+                };
+              }
+              return { ...prev, doodleStrokes: [...prev.doodleStrokes, msg.stroke] };
+            });
+            callbacksRef.current.onRemoteStrokeStart?.(msg.stroke, board);
+            break;
+          }
+
+          case 'stroke_append': {
+            const board: DoodleBoardId = msg.board === 'pictionary' ? 'pictionary' : 'free';
+            setSnapshot((prev) => {
+              if (!prev) return prev;
+              if (board === 'pictionary') {
+                const list = prev.pictionaryStrokes ?? [];
+                return {
+                  ...prev,
+                  pictionaryStrokes: list.map((s) =>
+                    s.id === msg.strokeId ? { ...s, points: [...s.points, ...msg.points] } : s
+                  ),
+                };
+              }
               const nextStrokes = prev.doodleStrokes.map((s) =>
                 s.id === msg.strokeId ? { ...s, points: [...s.points, ...msg.points] } : s
               );
               return { ...prev, doodleStrokes: nextStrokes };
             });
-            callbacksRef.current.onRemoteStrokeAppend?.(msg.strokeId, msg.points);
+            callbacksRef.current.onRemoteStrokeAppend?.(msg.strokeId, msg.points, board);
             break;
+          }
 
-          case 'stroke_end':
-            callbacksRef.current.onRemoteStrokeEnd?.(msg.strokeId);
+          case 'stroke_end': {
+            const board: DoodleBoardId = msg.board === 'pictionary' ? 'pictionary' : 'free';
+            callbacksRef.current.onRemoteStrokeEnd?.(msg.strokeId, board);
             break;
+          }
 
           case 'pong':
             if (pongTimerRef.current) {
