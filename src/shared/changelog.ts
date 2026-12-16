@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.9.2';
+export const APP_VERSION = 'v2.9.3';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,22 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.9.3',
+    date: '2026-12-16',
+    titleZh: '全平台跨渠道破冰：首页输房号进房 · 防屏蔽无链接纯文字口令 · 仅复制问题',
+    titleEn: 'Cross-Platform Sharing: Home Room-Code Entry, Anti-Block No-Link Text & Copy Q',
+    itemsZh: [
+      '首页首屏新增「🔑 输房号进入」切换入口：支持手输 8 位房号或整段粘贴对方发来的文字，自动识别房号 3 秒进房（适配小红书/Soul/探探/抖音/QQ/短信）',
+      '新增「复制防屏蔽纯文字版（无链接 · 输房号进）」：不含 http/https，彻底绕开交友软件与私信的外链/二维码拦截',
+      '全站分享文案与二维码海报去除「微信」强绑定，改为全渠道通用表达并在海报醒目标注房号；单题盲盒新增「仅复制问题」方便直接借题破冰',
+    ],
+    itemsEn: [
+      'Added above-the-fold “Enter Room Code” tab on Landing supporting 8-char codes or pasted whole messages for non-WeChat apps',
+      'Added 1-tap “No-Link Room Code Text” share option with zero URLs so dating apps and DMs never block or hide your invite',
+      'De-coupled sharing copy & QR card footer from WeChat-only wording, and added 1-tap “Copy Question Only” on blind prompts',
+    ],
+  },
   {
     version: 'v2.9.2',
     date: '2026-12-16',

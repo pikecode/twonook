@@ -70,7 +70,9 @@ export function LandingView({
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
+  const [cardMode, setCardMode] = useState<'create' | 'join'>('create');
   const [joinCode, setJoinCode] = useState('');
+  const [joiningByCode, setJoiningByCode] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [showFeedback, setShowFeedback] = useState(false);
   const [showShareSite, setShowShareSite] = useState(false);
@@ -202,23 +204,69 @@ export function LandingView({
     await createNookWithMode(undefined);
   };
 
-  const handleJoinByCode = (e: React.FormEvent) => {
+  const extractRoomIdFromInput = (raw: string): string | null => {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    // 1. Full URL like https://twonook.com/r/nmgs2c4b
+    const urlMatch = trimmed.match(/\/r\/([a-z0-9]{6,12})/i);
+    if (urlMatch) return urlMatch[1].toLowerCase();
+    // 2. Explicit #CODE marker like #NMGS2C4B
+    const hashMatch = trimmed.match(/#([a-z0-9]{6,12})\b/i);
+    if (hashMatch) return hashMatch[1].toLowerCase();
+    // 3. Pure code with optional spaces/dashes like "nmgs-2c4b" or "NMGS 2C4B"
+    const compact = trimmed.replace(/[\s\-_#]+/g, '');
+    if (/^[a-z0-9]{6,12}$/i.test(compact)) return compact.toLowerCase();
+    // 4. Whole pasted message from dating apps / Xiaohongshu / SMS
+    const tokens = trimmed.match(/\b[a-z0-9]{6,12}\b/gi) ?? [];
+    const candidate =
+      tokens.find(
+        (tok) =>
+          tok.toLowerCase() !== 'twonook' &&
+          tok.toLowerCase() !== 'https' &&
+          /[a-z]/i.test(tok) &&
+          /\d/.test(tok)
+      ) ?? tokens.find((tok) => tok.toLowerCase() !== 'twonook' && tok.length === 8);
+    return candidate ? candidate.toLowerCase() : null;
+  };
+
+  const handleJoinByCode = async (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = joinCode.trim();
-    if (!trimmed) {
-      setJoinError(t(lang, '请粘贴房号或邀请链接', 'Paste a room code or invite link'));
-      return;
-    }
-    const match = trimmed.match(/\/r\/([a-z0-9]{6,12})/i) ?? trimmed.match(/^([a-z0-9]{6,12})$/i);
-    if (!match) {
+    const roomId = extractRoomIdFromInput(joinCode);
+    if (!roomId) {
       setJoinError(
-        t(lang, '没有识别到有效房号，试试粘贴完整链接', 'No valid room code found — try pasting the full link')
+        t(
+          lang,
+          '没识别到有效房号，试试输入 8 位字母数字房号或整段粘贴邀请文案',
+          'No valid room code found — enter the 8-character code or paste the invite message'
+        )
       );
       return;
     }
+    setJoiningByCode(true);
     setJoinError(null);
-    audioEngine.stop();
-    onEnterRoom(match[1].toLowerCase());
+    try {
+      const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}`);
+      if (res.ok) {
+        const meta = (await res.json()) as RoomMetaResponse;
+        if (!meta.exists) {
+          setJoinError(
+            t(
+              lang,
+              `没找到房号 #${roomId.toUpperCase()}，请核对一下有没有输错哦`,
+              `Room #${roomId.toUpperCase()} was not found — please double-check the code`
+            )
+          );
+          return;
+        }
+      }
+      audioEngine.stop();
+      onEnterRoom(roomId);
+    } catch {
+      audioEngine.stop();
+      onEnterRoom(roomId);
+    } finally {
+      setJoiningByCode(false);
+    }
   };
 
   const handleForgetRoom = (roomId: string) => {
@@ -349,14 +397,124 @@ export function LandingView({
 
           {/* Right Column: Compact 3-Second Create Form (CTA Above the Fold!) */}
           <section className="lg:col-span-5 space-y-3.5">
-            <form onSubmit={handleCreate} className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3.5">
+            <div className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3.5">
+              {/* Top 2-Mode Switcher: Create Nook vs Enter by Room Code (above the fold!) */}
+              <div
+                role="tablist"
+                aria-label={t(lang, '开房或输房号进入', 'Create or join by room code')}
+                className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl"
+                style={{ backgroundColor: 'var(--bg-muted)', border: '1px solid var(--border-warm)' }}
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={cardMode === 'create'}
+                  onClick={() => setCardMode('create')}
+                  className="min-h-[38px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                  style={{
+                    backgroundColor: cardMode === 'create' ? 'var(--bg-card)' : 'transparent',
+                    color: cardMode === 'create' ? 'var(--ink)' : 'var(--ink-soft)',
+                    boxShadow: cardMode === 'create' ? '0 1px 6px rgba(0,0,0,0.06)' : 'none',
+                  }}
+                >
+                  <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--terracotta)' }} />
+                  <span>{t(lang, '点亮新角落', 'Create a Nook')}</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={cardMode === 'join'}
+                  onClick={() => setCardMode('join')}
+                  className="min-h-[38px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                  style={{
+                    backgroundColor: cardMode === 'join' ? 'var(--bg-card)' : 'transparent',
+                    color: cardMode === 'join' ? 'var(--ink)' : 'var(--ink-soft)',
+                    boxShadow: cardMode === 'join' ? '0 1px 6px rgba(0,0,0,0.06)' : 'none',
+                  }}
+                >
+                  <KeyRound className="w-3.5 h-3.5" style={{ color: 'var(--sage)' }} />
+                  <span>{t(lang, '输房号进入', 'Enter Room Code')}</span>
+                </button>
+              </div>
+
+              {cardMode === 'join' ? (
+                <form onSubmit={(e) => void handleJoinByCode(e)} className="space-y-3.5 pt-1">
+                  <div className="space-y-1">
+                    <h2 className="font-serif-editorial text-lg font-semibold">
+                      {t(lang, '输入房号，3 秒推门进房', 'Enter a room code to step in')}
+                    </h2>
+                    <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                      {t(
+                        lang,
+                        '在交友软件、小红书或短信里收到房号？直接输入 8 位房号，或整段粘贴对方发来的文字都会自动识别。',
+                        'Got a room code in a chat app or SMS? Enter the 8-character code or paste the whole invite message.'
+                      )}
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label htmlFor={joinId} className="text-xs font-semibold block" style={{ color: 'var(--ink-soft)' }}>
+                      {t(lang, '房号 / 邀请文字 / 链接', 'Room code, pasted message, or link')}
+                    </label>
+                    <input
+                      id={joinId}
+                      type="text"
+                      value={joinCode}
+                      onChange={(e) => {
+                        setJoinCode(e.target.value);
+                        if (joinError) setJoinError(null);
+                      }}
+                      placeholder={t(lang, '例如：NMGS2C4B 或直接粘贴整段邀请文字', 'e.g. NMGS2C4B or paste invite text')}
+                      className="w-full min-h-[48px] px-4 rounded-2xl text-base sm:text-sm font-mono tracking-wide"
+                      style={{
+                        backgroundColor: 'var(--bg-muted)',
+                        color: 'var(--ink)',
+                        border: '1px solid var(--border-warm)',
+                      }}
+                    />
+                  </div>
+
+                  {joinError && (
+                    <p
+                      role="alert"
+                      className="text-xs font-medium px-3 py-2 rounded-xl"
+                      style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}
+                    >
+                      {joinError}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={joiningByCode || !joinCode.trim()}
+                    className="w-full min-h-[48px] rounded-2xl text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-[0.99] disabled:opacity-55"
+                    style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                  >
+                    <span>
+                      {joiningByCode
+                        ? t(lang, '正在寻找这扇窗台…', 'Finding this nook...')
+                        : t(lang, '推门进入房间', 'Step Inside')}
+                    </span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+
+                  <p className="text-[11px] text-center" style={{ color: 'var(--ink-faint)' }}>
+                    {t(
+                      lang,
+                      '纯网页免下载 · 无需注册登录 · 仅对你们两人可见',
+                      'Browser-only · No signup needed · Private to just you two'
+                    )}
+                  </p>
+                </form>
+              ) : (
+                <form onSubmit={handleCreate} className="space-y-3.5">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <h2 className="font-serif-editorial text-lg font-semibold">
                     {t(lang, '点亮一扇窗台', 'Light up a window')}
                   </h2>
                   <p className="text-xs mt-0.5" style={{ color: 'var(--ink-soft)' }}>
-                    {t(lang, '免注册，起个昵称就能生成专属链接', 'No signup — pick a name for your private link')}
+                    {t(lang, '免注册，起个昵称就能生成专属链接与房号', 'No signup — get a private link & room code')}
                   </p>
                 </div>
                 <button
@@ -390,7 +548,7 @@ export function LandingView({
               >
                 {[
                   { n: '1', zh: '起昵称开角落', en: '1. Open nook' },
-                  { n: '2', zh: '发微信链接', en: '2. Share link' },
+                  { n: '2', zh: '发链接或房号', en: '2. Share code' },
                   { n: '3', zh: 'TA 3 秒入座', en: '3. Join in 3s' },
                 ].map((s) => (
                   <div
@@ -637,48 +795,9 @@ export function LandingView({
                   />
                 )}
               </div>
-            </form>
-
-            {/* Join Existing Room by Code or Pasted WeChat Invite */}
-            <form onSubmit={handleJoinByCode} className="nook-card rounded-[20px] p-3.5 space-y-2">
-              <label htmlFor={joinId} className="sr-only">
-                {t(lang, '输入房号或邀请链接', 'Enter room code or invite link')}
-              </label>
-              <div className="flex gap-2">
-                <input
-                  id={joinId}
-                  type="text"
-                  value={joinCode}
-                  onChange={(e) => {
-                    setJoinCode(e.target.value);
-                    if (joinError) setJoinError(null);
-                  }}
-                  placeholder={t(lang, '粘贴房号或邀请链接', 'Paste a room code or invite link')}
-                  className="flex-1 min-w-0 min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm"
-                  style={{
-                    backgroundColor: 'var(--bg-muted)',
-                    color: 'var(--ink)',
-                    border: '1px solid var(--border-warm)',
-                  }}
-                />
-                <button
-                  type="submit"
-                  className="min-h-[44px] px-4 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer transition-opacity shrink-0"
-                  style={{
-                    backgroundColor: joinCode.trim() ? 'var(--terracotta-fill)' : 'var(--bg-muted)',
-                    color: joinCode.trim() ? 'var(--on-terracotta)' : 'var(--ink-soft)',
-                    border: '1px solid var(--border-warm)',
-                  }}
-                >
-                  {t(lang, '进入角落', 'Join')}
-                </button>
-              </div>
-              {joinError && (
-                <p role="alert" className="text-xs px-1" style={{ color: 'var(--terracotta)' }}>
-                  {joinError}
-                </p>
+                </form>
               )}
-            </form>
+            </div>
 
             {/* Recent 1-on-1 Nooks with Smart Priority Sorting, Filters & Cloud Backup */}
             {recentRooms.length > 0 ? (

@@ -14,7 +14,7 @@ import type {
   RoomMember,
 } from '@shared/protocol';
 import { type ExportedPolaroid, generatePromptPolaroid } from '@web/lib/polaroidExport';
-import { Check, Download, Edit3, Lock, PenLine, RefreshCw, Send, Share2, Sparkles, Zap } from 'lucide-react';
+import { Check, Copy, Download, Edit3, Lock, PenLine, RefreshCw, Send, Share2, Sparkles, Zap } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
 import { SyncQuizPanel } from './SyncQuizPanel';
 
@@ -102,6 +102,7 @@ export function BlindPromptPanel({
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
   const [optionNote, setOptionNote] = useState('');
   const [copiedPass, setCopiedPass] = useState(false);
+  const [copiedQuestion, setCopiedQuestion] = useState(false);
   const [editingLocked, setEditingLocked] = useState(false);
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [confirmCustomReplace, setConfirmCustomReplace] = useState(false);
@@ -641,23 +642,46 @@ export function BlindPromptPanel({
                     })()}
               </span>
 
-              {/* Hide duplicate Next Card button when revealed footer button is shown */}
-              {!promptRound.revealed && (
+              {/* Copy Pure Question (no link!) + Next Card */}
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={handleRequestNextCard}
-                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-full text-xs font-semibold cursor-pointer transition-colors"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(currentQuestion.text);
+                      setCopiedQuestion(true);
+                      window.setTimeout(() => setCopiedQuestion(false), 2000);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  title={t(lang, '仅复制纯文字问题（不含链接），可直接发在交友软件或聊天里', 'Copy question text only (no link)')}
+                  className="inline-flex items-center gap-1 min-h-[36px] px-2.5 rounded-full text-[11px] font-semibold cursor-pointer transition-colors"
                   style={{
-                    backgroundColor: confirmReplace ? 'var(--terracotta-fill)' : 'var(--bg-muted)',
-                    color: confirmReplace ? 'var(--on-terracotta)' : 'var(--ink-soft)',
+                    backgroundColor: copiedQuestion ? 'var(--sage-fill)' : 'var(--bg-muted)',
+                    color: copiedQuestion ? 'var(--on-sage)' : 'var(--ink-soft)',
                   }}
                 >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  {confirmReplace
-                    ? t(lang, '再点确认换题', 'Tap again to replace')
-                    : t(lang, '换一题', 'Next card')}
+                  {copiedQuestion ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedQuestion ? t(lang, '已复制问题', 'Copied') : t(lang, '仅复制问题', 'Copy Q')}</span>
                 </button>
-              )}
+                {!promptRound.revealed && (
+                  <button
+                    type="button"
+                    onClick={handleRequestNextCard}
+                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full text-xs font-semibold cursor-pointer transition-colors"
+                    style={{
+                      backgroundColor: confirmReplace ? 'var(--terracotta-fill)' : 'var(--bg-muted)',
+                      color: confirmReplace ? 'var(--on-terracotta)' : 'var(--ink-soft)',
+                    }}
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    {confirmReplace
+                      ? t(lang, '再点确认换题', 'Tap again to replace')
+                      : t(lang, '换一题', 'Next card')}
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Question Text */}
@@ -750,7 +774,7 @@ export function BlindPromptPanel({
                       >
                         {copiedPass ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
                         {copiedPass
-                          ? t(lang, '已复制悬念文案，去微信发给 TA 吧 ✓', 'Copied! Paste to nudge your +1 ✓')
+                          ? t(lang, '已复制悬念文案，去粘贴发给 TA 吧 ✓', 'Copied! Paste to nudge your +1 ✓')
                           : t(lang, `顺手喊 ${partner.nickname} 来翻牌`, `Nudge ${partner.nickname} to flip`)}
                       </button>
                     ) : null}

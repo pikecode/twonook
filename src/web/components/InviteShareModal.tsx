@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import {
   formatInviteClipboardText,
+  formatNoLinkInviteText,
   getContextInviteHook,
   INVITE_TONES,
   type InviteToneId,
@@ -9,7 +10,7 @@ import {
 import type { Lang, RoomSnapshot } from '@shared/protocol';
 import { type ExportedPolaroid, generateInviteCard } from '@web/lib/polaroidExport';
 import { triggerHaptic } from '@web/lib/storage';
-import { Check, Copy, Download, Image as ImageIcon, Link2, MessageSquareText, Share2 } from 'lucide-react';
+import { Check, Copy, Download, Image as ImageIcon, KeyRound, Link2, MessageSquareText, Share2 } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
 
 interface InviteShareModalProps {
@@ -85,6 +86,7 @@ export function InviteShareModal({
   const [selectedTone, setSelectedTone] = useState<InviteToneId>(defaultTone);
   const [messageBody, setMessageBody] = useState<string>(() => getBodyForTone(defaultTone));
   const [copiedFull, setCopiedFull] = useState(false);
+  const [copiedNoLink, setCopiedNoLink] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [manualFallback, setManualFallback] = useState(false);
   const [card, setCard] = useState<ExportedPolaroid | null>(null);
@@ -98,6 +100,12 @@ export function InviteShareModal({
     lang,
     messageBody || getBodyForTone('casual'),
     roomUrl,
+    snapshot.hasPasscode
+  );
+  const noLinkClipboardText = formatNoLinkInviteText(
+    lang,
+    messageBody || getBodyForTone('casual'),
+    snapshot.roomId,
     snapshot.hasPasscode
   );
 
@@ -156,6 +164,19 @@ export function InviteShareModal({
       triggerHaptic(14);
       onCopied?.();
       window.setTimeout(() => setCopiedFull(false), 2400);
+    } catch {
+      setManualFallback(true);
+    }
+  };
+
+  const handleCopyNoLink = async () => {
+    try {
+      await navigator.clipboard.writeText(noLinkClipboardText);
+      setCopiedNoLink(true);
+      setManualFallback(false);
+      triggerHaptic(14);
+      onCopied?.();
+      window.setTimeout(() => setCopiedNoLink(false), 2600);
     } catch {
       setManualFallback(true);
     }
@@ -378,11 +399,12 @@ export function InviteShareModal({
               <span className="font-mono truncate" style={{ color: 'var(--ink-soft)' }}>
                 {roomUrl}
               </span>
-              {snapshot.hasPasscode && (
-                <span className="text-[11px] font-semibold shrink-0" style={{ color: 'var(--terracotta)' }}>
-                  {t(lang, '含口令', 'Passcode')}
-                </span>
-              )}
+              <span
+                className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-full shrink-0"
+                style={{ backgroundColor: 'var(--bg-card)', color: 'var(--sage)' }}
+              >
+                #{snapshot.roomId.toUpperCase()}
+              </span>
             </div>
           </div>
 
@@ -391,7 +413,7 @@ export function InviteShareModal({
             <button
               type="button"
               onClick={handleCopyFull}
-              className="w-full min-h-[48px] rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-[0.99]"
+              className="w-full min-h-[46px] rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-[0.99]"
               style={{
                 backgroundColor: copiedFull ? 'var(--sage-fill)' : 'var(--terracotta-fill)',
                 color: copiedFull ? 'var(--on-sage)' : 'var(--on-terracotta)',
@@ -400,8 +422,30 @@ export function InviteShareModal({
               {copiedFull ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
               <span>
                 {copiedFull
-                  ? t(lang, '已复制，去微信粘贴发给 TA 吧 ✓', 'Copied! Paste & send to your +1 ✓')
-                  : t(lang, '复制文案发给 TA', 'Copy invite message')}
+                  ? t(lang, '已复制，去聊天窗口粘贴发给 TA 吧 ✓', 'Copied! Paste & send to your +1 ✓')
+                  : t(lang, '复制带链接文案发给 TA', 'Copy message with link')}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCopyNoLink}
+              className="w-full min-h-[42px] px-3 rounded-2xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-transform active:scale-[0.99]"
+              style={{
+                backgroundColor: copiedNoLink ? 'var(--sage-fill)' : 'var(--sage-soft)',
+                color: copiedNoLink ? 'var(--on-sage)' : 'var(--sage)',
+                border: '1px solid var(--sage)',
+              }}
+            >
+              {copiedNoLink ? <Check className="w-3.5 h-3.5 shrink-0" /> : <KeyRound className="w-3.5 h-3.5 shrink-0" />}
+              <span>
+                {copiedNoLink
+                  ? t(lang, '防屏蔽纯文字版已复制 ✓（不含链接，适合私信）', 'No-link room code invite copied ✓')
+                  : t(
+                      lang,
+                      '复制防屏蔽纯文字版（无链接 · 输房号进，适合交友软件/小红书）',
+                      'Copy no-link text with room code (anti-block for dating apps)'
+                    )}
               </span>
             </button>
 

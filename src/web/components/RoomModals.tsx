@@ -670,7 +670,7 @@ export function SettingsModal({
               {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
               {copied
                 ? t(lang, '已复制温暖邀请文案 ✓', 'Warm invite copied ✓')
-                : t(lang, '一键复制微信/短信邀请文案', 'Copy warm invite message')}
+                : t(lang, '一键复制邀请文案（支持任意聊天软件）', 'Copy warm invite message')}
             </button>
             {onOpenInviteModal && (
               <button

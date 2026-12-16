@@ -390,7 +390,7 @@ export function QuietPresencePanel({
             >
               {copiedWhisperPass ? <Check className="w-3 h-3" /> : <Share2 className="w-3 h-3" />}
               {copiedWhisperPass
-                ? t(lang, '已复制提醒，去微信发给 TA 吧 ✓', 'Copied! Send it to your +1 ✓')
+                ? t(lang, '已复制提醒，去粘贴发给 TA 吧 ✓', 'Copied! Send it to your +1 ✓')
                 : t(lang, `顺手喊 ${partner.nickname} 来看看纸条`, `Nudge ${partner.nickname} to read your note`)}
             </button>
           )}
