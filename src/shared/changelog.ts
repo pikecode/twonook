@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.7';
+export const APP_VERSION = 'v2.7.1';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,24 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.7.1',
+    date: '2026-12-16',
+    titleZh: '细节精修：更纯粹的重逢首屏 · 5 连测一键开玩',
+    titleEn: 'Polish Pass: Calmer Reunion Screen & 1-Tap Quiz Start',
+    itemsZh: [
+      '把「云端备份与个人钥匙」轻柔收归「记忆」页底部，朋友刚推门进来不再被工程提示打断氛围',
+      '1 人房精简重复邀请入口，只保留正中一张清爽连线引导卡，窗台右侧改为温柔的「留给 TA 的座位」',
+      '「一起玩 → 5 连测」顶部新增按房间氛围自动推荐的「马上开始第 1 题 →」快捷开局卡，告别选择困难',
+      '修复手机端对方状态文字「刚刚活跃 · 正在…」截断问题，并让窗台四角小胶囊更轻巧通透',
+    ],
+    itemsEn: [
+      'Moved the cloud backup & seat key reminder calmly to the Memory tab so fresh reunions stay uninterrupted',
+      'Removed duplicate invite buttons in solo rooms — one clean connection card takes center stage',
+      'Added a 1-tap vibe-matched “Start Q1 Now →” hero card at the top of 5-Round Sync',
+      'Fixed partner status truncation on mobile and lightened windowsill corner badges for extra breathing room',
+    ],
+  },
   {
     version: 'v2.7',
     date: '2026-12-16',

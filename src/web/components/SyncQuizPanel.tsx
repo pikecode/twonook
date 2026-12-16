@@ -5,6 +5,7 @@ import type {
   Lang,
   QuizHistoryItem,
   QuizRoundState,
+  RelationshipVibe,
   RoomMember,
 } from '@shared/protocol';
 import {
@@ -35,6 +36,7 @@ import { AvatarIcon } from './AvatarIcon';
 interface SyncQuizPanelProps {
   lang: Lang;
   roomId: string;
+  roomVibe?: RelationshipVibe;
   quizRound: QuizRoundState | null;
   quizHistory: QuizHistoryItem[];
   seenQuizQuestionIds: string[];
@@ -46,9 +48,17 @@ interface SyncQuizPanelProps {
   onInvitePartner: () => void;
 }
 
+function getRecommendedQuizPackId(vibe?: RelationshipVibe): string {
+  if (vibe === 'besties') return 'bestie_quiz';
+  if (vibe === 'couple') return 'heart_quiz';
+  if (vibe === 'study') return 'lifestyle_quiz';
+  return 'lifestyle_quiz';
+}
+
 export function SyncQuizPanel({
   lang,
   roomId,
+  roomVibe,
   quizRound,
   quizHistory,
   seenQuizQuestionIds,
@@ -94,6 +104,14 @@ export function SyncQuizPanel({
     () => QUIZ_PACKS.filter((p) => latestByPackId.has(p.id)).length,
     [latestByPackId]
   );
+
+  const recommendedPack = useMemo(() => {
+    const preferredId = getRecommendedQuizPackId(roomVibe);
+    const preferred = QUIZ_PACKS.find((p) => p.id === preferredId && !latestByPackId.has(p.id));
+    if (preferred) return preferred;
+    const anyUnplayed = QUIZ_PACKS.find((p) => !latestByPackId.has(p.id));
+    return anyUnplayed ?? QUIZ_PACKS[0];
+  }, [roomVibe, latestByPackId]);
 
   const viewingHistoryIndex = useMemo(
     () => (viewingHistoryId ? quizHistory.findIndex((h) => h.roundId === viewingHistoryId) : -1),
@@ -450,7 +468,7 @@ export function SyncQuizPanel({
               viewingHistory.revealedAt
             );
           })()
-        : quizRound && activePack && (
+        : quizRound && activePack ? (
             quizRound.revealed ? (
               renderReportCard(
                 quizRound.quizId,
@@ -613,6 +631,62 @@ export function SyncQuizPanel({
                 )}
               </section>
             )
+          ) : (
+            /* Zero-friction 1-Tap Recommended Quick Start Hero when no active quiz yet */
+            <section
+              className="nook-card rounded-[22px] p-4 sm:p-5 space-y-3"
+              style={{
+                border: '1.5px solid var(--terracotta)',
+                backgroundColor: 'var(--bg-card)',
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full"
+                  style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}
+                >
+                  <Sparkles className="w-3 h-3" />
+                  {t(lang, '为你推荐 · 30 秒免打字盲选', 'Picked for you · 30s zero-typing')}
+                </span>
+                <span className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>
+                  {t(lang, '5 题秒出战报', '5 Qs → Report')}
+                </span>
+              </div>
+
+              <div className="space-y-1">
+                <h2 className="font-serif-editorial text-lg sm:text-xl font-semibold">
+                  {recommendedPack.emoji} {t(lang, recommendedPack.titleZh, recommendedPack.titleEn)}
+                </h2>
+                <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                  {t(lang, recommendedPack.subtitleZh, recommendedPack.subtitleEn)}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => requestStartPack(recommendedPack.id)}
+                  className="flex-1 min-h-[46px] px-4 rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-transform active:scale-[0.98]"
+                  style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+                >
+                  <Zap className="w-4 h-4" />
+                  <span>{t(lang, '马上开始第 1 题 →', 'Start Q1 Now →')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => requestStartPack(RANDOM_QUIZ_PACK_ID)}
+                  className="min-h-[46px] px-3.5 rounded-2xl text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0 transition-transform active:scale-95"
+                  style={{
+                    backgroundColor: 'var(--sage-soft)',
+                    color: 'var(--sage)',
+                    border: '1px solid var(--border-warm)',
+                  }}
+                >
+                  <Shuffle className="w-3.5 h-3.5" />
+                  <span>{t(lang, '盲抽', 'Mix')}</span>
+                </button>
+              </div>
+            </section>
           )}
 
       {/* Prominent Saved 5-Round Quiz History Card (Right Below Active Quiz, Above Pack Selector!) */}

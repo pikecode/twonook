@@ -1231,50 +1231,35 @@ export function RoomView({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {snapshot.members.length < 2 ? (
-              <button
-                type="button"
-                onClick={handleOpenInvite}
-                className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-full text-xs font-semibold cursor-pointer transition-transform active:scale-95"
-                style={{
-                  backgroundColor: copiedInvite ? 'var(--sage-fill)' : 'var(--terracotta-fill)',
-                  color: copiedInvite ? 'var(--on-sage)' : 'var(--on-terracotta)',
-                }}
-              >
-                {copiedInvite ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
-                <span>{copiedInvite ? t(lang, '已复制', 'Copied') : t(lang, '邀请 TA', 'Invite')}</span>
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={handleOpenInvite}
-                  aria-label={t(lang, '分享角落或安利 TwoNook', 'Share nook or TwoNook')}
-                  className="inline-flex items-center gap-1 min-h-[40px] px-3 rounded-full text-xs font-semibold cursor-pointer transition-transform active:scale-95"
-                  style={{
-                    backgroundColor: 'var(--terracotta-soft)',
-                    color: 'var(--terracotta)',
-                    border: '1px solid var(--border-warm)',
-                  }}
-                >
-                  <Share2 className="w-3.5 h-3.5" />
-                  <span className="hidden xs:inline sm:inline">{t(lang, '分享', 'Share')}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onToggleTheme}
-                  aria-label={t(lang, '切换昼夜氛围', 'Toggle day and night theme')}
-                  className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors"
-                  style={{
-                    backgroundColor: 'var(--bg-card)',
-                    color: 'var(--ink-soft)',
-                    border: '1px solid var(--border-warm)',
-                  }}
-                >
-                  {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-                </button>
-              </>
-            )}
+            <button
+              type="button"
+              onClick={handleOpenInvite}
+              aria-label={t(lang, '分享角落或邀请对方', 'Share nook or invite partner')}
+              className="inline-flex items-center gap-1 min-h-[40px] px-3 rounded-full text-xs font-semibold cursor-pointer transition-transform active:scale-95"
+              style={{
+                backgroundColor: copiedInvite ? 'var(--sage-soft)' : 'var(--terracotta-soft)',
+                color: copiedInvite ? 'var(--sage)' : 'var(--terracotta)',
+                border: '1px solid var(--border-warm)',
+              }}
+            >
+              {copiedInvite ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
+              <span className="hidden xs:inline sm:inline">
+                {copiedInvite ? t(lang, '已复制', 'Copied') : t(lang, '分享', 'Share')}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={t(lang, '切换昼夜氛围', 'Toggle day and night theme')}
+              className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors"
+              style={{
+                backgroundColor: 'var(--bg-card)',
+                color: 'var(--ink-soft)',
+                border: '1px solid var(--border-warm)',
+              }}
+            >
+              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
 
             <button
               type="button"
@@ -1345,76 +1330,6 @@ export function RoomView({
           onToggleMute={handleToggleMute}
           onExpandSill={() => handleSwitchTab('home')}
         />
-
-        {/* Gentle 1-time Backup & Seat Key Tip (Shown ONLY once paired on Home tab so solo host stays focused on connecting!) */}
-        {(() => {
-          const selfSeatCode = snapshot.members.find((m) => m.id === selfId)?.seatCode;
-          if (
-            snapshot.members.length < 2 ||
-            activeTab !== 'home' ||
-            dismissedSeatTip ||
-            !selfSeatCode ||
-            loadVaultCode()
-          ) {
-            return null;
-          }
-          return (
-            <div
-              className="rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs"
-              style={{
-                backgroundColor: 'var(--sage-soft)',
-                border: '1px solid var(--border-warm)',
-              }}
-            >
-              <div className="min-w-0 space-y-0.5">
-                <div className="font-semibold flex items-center gap-1.5" style={{ color: 'var(--ink)' }}>
-                  <Cloud className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--sage)' }} />
-                  <span>{t(lang, '怕微信清缓存丢房间？', 'Keep your nooks safe?')}</span>
-                </div>
-                <div className="text-[11px] flex items-center gap-1" style={{ color: 'var(--ink-soft)' }}>
-                  <KeyRound className="w-3 h-3 shrink-0" style={{ color: 'var(--sage)' }} />
-                  <span>
-                    {lang === 'zh' ? (
-                      <>
-                        本房个人钥匙 <strong className="font-mono">{selfSeatCode}</strong>（换手机用）
-                      </>
-                    ) : (
-                      <>
-                        Room seat key <strong className="font-mono">{selfSeatCode}</strong>
-                      </>
-                    )}
-                  </span>
-                </div>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setShowVaultModal(true)}
-                  className="inline-flex items-center gap-1 min-h-[32px] px-3 rounded-full text-[11px] font-semibold cursor-pointer"
-                  style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
-                >
-                  {t(lang, '设云端密码', 'Cloud sync')}
-                </button>
-                <button
-                  type="button"
-                  aria-label={t(lang, '知道了，不再提示', 'Dismiss tip')}
-                  onClick={() => {
-                    setDismissedSeatTip(true);
-                    try {
-                      localStorage.setItem(`twonook:seat-tip-seen:v1:${roomId.toLowerCase()}`, '1');
-                    } catch {
-                      // ignore
-                    }
-                  }}
-                  className="w-7 h-7 rounded-full flex items-center justify-center cursor-pointer"
-                  style={{ color: 'var(--ink-soft)' }}
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          );
-        })()}
 
         {/* Public Hallway Waiting Banner (host can unlist anytime; auto-unlists as soon as +1 steps in) */}
         {snapshot.isPublicHallway && snapshot.members.length < 2 && (
@@ -1824,6 +1739,68 @@ export function RoomView({
               </button>
             </div>
           </section>
+
+          {/* Quiet, Non-Intrusive Cloud Backup & Seat Key Card (Lives calmly in Memory tab instead of interrupting Home!) */}
+          {(() => {
+            const selfSeatCode = snapshot.members.find((m) => m.id === selfId)?.seatCode;
+            if (dismissedSeatTip || !selfSeatCode || loadVaultCode()) return null;
+            return (
+              <div
+                className="rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs"
+                style={{
+                  backgroundColor: 'var(--sage-soft)',
+                  border: '1px solid var(--border-warm)',
+                }}
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="font-semibold flex items-center gap-1.5" style={{ color: 'var(--ink)' }}>
+                    <Cloud className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--sage)' }} />
+                    <span>{t(lang, '想把这间角落永久备份到云端？', 'Back up this nook to the cloud?')}</span>
+                  </div>
+                  <div className="text-[11px] flex items-center gap-1" style={{ color: 'var(--ink-soft)' }}>
+                    <KeyRound className="w-3 h-3 shrink-0" style={{ color: 'var(--sage)' }} />
+                    <span>
+                      {lang === 'zh' ? (
+                        <>
+                          本房个人钥匙 <strong className="font-mono">{selfSeatCode}</strong>（换手机用）
+                        </>
+                      ) : (
+                        <>
+                          Room seat key <strong className="font-mono">{selfSeatCode}</strong>
+                        </>
+                      )}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowVaultModal(true)}
+                    className="inline-flex items-center gap-1 min-h-[32px] px-3 rounded-full text-[11px] font-semibold cursor-pointer"
+                    style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                  >
+                    {t(lang, '设云端密码', 'Cloud sync')}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={t(lang, '知道了，不再提示', 'Dismiss tip')}
+                    onClick={() => {
+                      setDismissedSeatTip(true);
+                      try {
+                        localStorage.setItem(`twonook:seat-tip-seen:v1:${roomId.toLowerCase()}`, '1');
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className="w-7 h-7 rounded-full flex items-center justify-center cursor-pointer"
+                    style={{ color: 'var(--ink-soft)' }}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
         {/* Gentle Room Footer Feedback Strip (Visible at bottom of all tabs without crowding top fold) */}
