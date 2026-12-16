@@ -77,6 +77,114 @@ export function NudgeButtonIcon({
     );
   }
 
+  if (nudgeId === 'kiss') {
+    return (
+      <svg viewBox="0 0 28 28" className={cls} aria-hidden="true">
+        <circle cx="14" cy="14" r="12" fill="rgba(201,109,91,0.16)" />
+        {/* Soft editorial terracotta lips / kiss mark */}
+        <path
+          d="M7.5 14.5 C9.8 11.2 12.2 11.4 14 13 C15.8 11.4 18.2 11.2 20.5 14.5 C18.2 17.8 15.6 18.2 14 17.2 C12.4 18.2 9.8 17.8 7.5 14.5 Z"
+          fill="#C96D5B"
+          stroke="#7E3F33"
+          strokeWidth="1.1"
+          strokeLinejoin="round"
+        />
+        <path d="M9.6 14.6 Q14 15.4 18.4 14.6" fill="none" stroke="#F8E7DF" strokeWidth="1.1" strokeLinecap="round" opacity="0.85" />
+        <circle cx="20.4" cy="9.2" r="1.4" fill="#D98B76" />
+      </svg>
+    );
+  }
+
+  if (nudgeId === 'massage') {
+    return (
+      <svg viewBox="0 0 28 28" className={cls} aria-hidden="true">
+        <circle cx="14" cy="14" r="12" fill="rgba(184,137,90,0.16)" />
+        {/* Warm shoulder curve + gentle soothing motion waves */}
+        <path d="M7.5 19.5 C8.5 15.2 11.2 14 14 14 C16.8 14 19.5 15.2 20.5 19.5" fill="#DFB68A" stroke="#7E5C36" strokeWidth="1.2" strokeLinecap="round" />
+        <circle cx="14" cy="10.4" r="2.7" fill="#E8C69F" stroke="#7E5C36" strokeWidth="1.15" />
+        <path d="M8.2 11.5 Q9.8 9.8 11.4 11.2" fill="none" stroke="#C07A58" strokeWidth="1.35" strokeLinecap="round" />
+        <path d="M16.6 11.2 Q18.2 9.8 19.8 11.5" fill="none" stroke="#C07A58" strokeWidth="1.35" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (nudgeId === 'pat') {
+    return (
+      <svg viewBox="0 0 28 28" className={cls} aria-hidden="true">
+        <circle cx="14" cy="14" r="12" fill="rgba(199,155,102,0.16)" />
+        <circle cx="14" cy="16.2" r="5" fill="#E8C69F" stroke="#7A5A38" strokeWidth="1.2" />
+        <path d="M11.6 16.4 Q12.6 17.5 13.5 16.4 M14.6 16.4 Q15.6 17.5 16.5 16.4" fill="none" stroke="#5A3F29" strokeWidth="1.15" strokeLinecap="round" />
+        {/* Gentle patting hand arc above */}
+        <path d="M9.5 9.6 Q14 7.2 18.5 9.6" fill="none" stroke="#C07A58" strokeWidth="1.6" strokeLinecap="round" />
+        <circle cx="19.8" cy="11.2" r="1.1" fill="#E5B57D" />
+      </svg>
+    );
+  }
+
+  if (nudgeId === 'milktea') {
+    return (
+      <svg viewBox="0 0 28 28" className={cls} aria-hidden="true">
+        <circle cx="14" cy="14" r="12" fill="rgba(181,123,82,0.15)" />
+        <line x1="15.5" y1="6.4" x2="14.2" y2="11.2" stroke="#4D6D5E" strokeWidth="1.8" strokeLinecap="round" />
+        <path d="M9.6 11.2 L18.4 11.2 L17.2 20.6 L10.8 20.6 Z" fill="#DFB892" stroke="#7A5434" strokeWidth="1.2" strokeLinejoin="round" />
+        <circle cx="12.5" cy="18.3" r="1.05" fill="#5A3F29" />
+        <circle cx="15.3" cy="18.5" r="1.05" fill="#5A3F29" />
+        <circle cx="14" cy="16.4" r="1.0" fill="#5A3F29" />
+      </svg>
+    );
+  }
+
+  if (nudgeId === 'gossip') {
+    return (
+      <svg viewBox="0 0 28 28" className={cls} aria-hidden="true">
+        <circle cx="14" cy="14" r="12" fill="rgba(79,122,101,0.16)" />
+        {/* Cute watermelon slice for 吃瓜 */}
+        <path d="M7.5 15.8 A6.8 6.8 0 0 0 20.5 15.8 Z" fill="#4F7A65" stroke="#2F4D3E" strokeWidth="1.1" strokeLinejoin="round" />
+        <path d="M9 15.6 A5.2 5.2 0 0 0 19 15.6 Z" fill="#D47462" />
+        <circle cx="12.2" cy="17.2" r="0.8" fill="#2D2F2D" />
+        <circle cx="14.4" cy="18" r="0.8" fill="#2D2F2D" />
+        <circle cx="16.2" cy="17.1" r="0.8" fill="#2D2F2D" />
+        <path d="M13 8.5 L14 6.5 L15 8.5" fill="none" stroke="#C07A58" strokeWidth="1.3" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (nudgeId === 'highfive') {
+    return (
+      <svg viewBox="0 0 28 28" className={cls} aria-hidden="true">
+        <circle cx="14" cy="14" r="12" fill="rgba(199,138,74,0.16)" />
+        <path d="M9.5 19.5 L12.4 11.2 L14 14.4 L15.6 11.2 L18.5 19.5" fill="none" stroke="#B57B48" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M14 6.8 L14 9 M9.6 8.2 L11.2 9.8 M18.4 8.2 L16.8 9.8" stroke="#D49B54" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (nudgeId === 'coffee') {
+    return (
+      <svg viewBox="0 0 28 28" className={cls} aria-hidden="true">
+        <circle cx="14" cy="14" r="12" fill="rgba(140,98,68,0.16)" />
+        <rect x="8.8" y="12.5" width="9.2" height="7.6" rx="2.4" fill="#A67653" stroke="#5E3F29" strokeWidth="1.2" />
+        <path d="M18 14.2 C20.4 14.2 20.4 18.2 18 18.2" fill="none" stroke="#5E3F29" strokeWidth="1.3" strokeLinecap="round" />
+        <path d="M11.6 10.6 Q12.4 8.6 11.6 7.4 M14.8 10.6 Q15.6 8.6 14.8 7.4" fill="none" stroke="#9D7D63" strokeWidth="1.2" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (nudgeId === 'cheer') {
+    return (
+      <svg viewBox="0 0 28 28" className={cls} aria-hidden="true">
+        <circle cx="14" cy="14" r="12" fill="rgba(77,115,95,0.16)" />
+        <path
+          d="M14 7.4 L15.9 11.6 L20.4 12.1 L17 15.2 L17.9 19.7 L14 17.4 L10.1 19.7 L11 15.2 L7.6 12.1 L12.1 11.6 Z"
+          fill="#E5B96F"
+          stroke="#7E5D2B"
+          strokeWidth="1.15"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+
   // breath ('辛苦啦')
   return (
     <svg viewBox="0 0 28 28" className={cls} aria-hidden="true">
@@ -404,6 +512,155 @@ export function NudgeStageOverlay({
                 fill="#F0CD87"
                 className="animate-nudge-twinkle"
                 style={{ animationDelay: st.delay }}
+              />
+            ))}
+          </svg>
+        )}
+
+        {nudgeId === 'kiss' && (
+          <svg viewBox="0 0 240 240" className="w-56 h-56 sm:w-64 sm:h-64 overflow-visible" aria-hidden="true">
+            <defs>
+              <radialGradient id="nudgeKissGlow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="#D67A68" stopOpacity={isDark ? '0.45' : '0.35'} />
+                <stop offset="100%" stopColor="#D67A68" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+            <circle cx="120" cy="122" r="82" fill="url(#nudgeKissGlow)" />
+            <g className="animate-nudge-heart">
+              <path
+                d="M74 126 C92 100 108 102 120 114 C132 102 148 100 166 126 C148 152 130 154 120 146 C110 154 92 152 74 126 Z"
+                fill="#C96D5B"
+                stroke="#7E3F33"
+                strokeWidth="2.8"
+                strokeLinejoin="round"
+              />
+              <path d="M90 126 Q120 132 150 126" fill="none" stroke="#FBF0EA" strokeWidth="3" strokeLinecap="round" opacity="0.82" />
+            </g>
+            {[
+              { x: 92, y: 96, dx: '-34px', dy: '-62px', rot: '-14deg', delay: '0.18s' },
+              { x: 148, y: 94, dx: '34px', dy: '-66px', rot: '16deg', delay: '0.35s' },
+              { x: 120, y: 84, dx: '4px', dy: '-76px', rot: '6deg', delay: '0.52s' },
+            ].map((h, i) => (
+              <path
+                key={i}
+                d={`M ${h.x} ${h.y + 7} C ${h.x} ${h.y + 7} ${h.x - 9} ${h.y} ${h.x - 9} ${h.y - 5} C ${h.x - 9} ${h.y - 9} ${h.x - 4} ${h.y - 10} ${h.x} ${h.y - 6} C ${h.x + 4} ${h.y - 10} ${h.x + 9} ${h.y - 9} ${h.x + 9} ${h.y - 5} C ${h.x + 9} ${h.y} ${h.x} ${h.y + 7} ${h.x} ${h.y + 7} Z`}
+                fill={i % 2 === 0 ? '#D98572' : '#F2C099'}
+                className="animate-nudge-particle"
+                style={{ '--dx': h.dx, '--dy': h.dy, '--rot': h.rot, animationDelay: h.delay } as CSSProperties}
+              />
+            ))}
+          </svg>
+        )}
+
+        {(nudgeId === 'massage' || nudgeId === 'pat') && (
+          <svg viewBox="0 0 240 240" className="w-56 h-56 sm:w-64 sm:h-64 overflow-visible" aria-hidden="true">
+            <defs>
+              <radialGradient id="nudgeMassageGlow" cx="50%" cy="52%" r="50%">
+                <stop offset="0%" stopColor="#E6B97A" stopOpacity={isDark ? '0.42' : '0.35'} />
+                <stop offset="100%" stopColor="#E6B97A" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+            <circle cx="120" cy="124" r="82" fill="url(#nudgeMassageGlow)" />
+            {/* Cozy resting silhouette */}
+            <g className="animate-cat-breathe">
+              <path d="M74 176 C80 144 98 134 120 134 C142 134 160 144 166 176" fill="#DFB68A" stroke="#745132" strokeWidth="2.6" strokeLinecap="round" />
+              <circle cx="120" cy="108" r="24" fill="#F0D0AD" stroke="#745132" strokeWidth="2.6" />
+              <path d="M110 109 Q114 113 118 109 M123 109 Q127 113 131 109" fill="none" stroke="#5A3F29" strokeWidth="2.2" strokeLinecap="round" />
+              <ellipse cx="106" cy="116" rx="4" ry="2.2" fill="#D48464" opacity="0.55" />
+              <ellipse cx="134" cy="116" rx="4" ry="2.2" fill="#D48464" opacity="0.55" />
+            </g>
+            {/* Gentle kneading / patting rhythm arcs */}
+            <g className="animate-nudge-pat">
+              {nudgeId === 'massage' ? (
+                <>
+                  <path d="M76 130 Q90 116 104 128" fill="none" stroke="#C07A58" strokeWidth="3.2" strokeLinecap="round" />
+                  <path d="M136 128 Q150 116 164 130" fill="none" stroke="#C07A58" strokeWidth="3.2" strokeLinecap="round" />
+                  <circle cx="90" cy="114" r="3.4" fill="#F3CF94" />
+                  <circle cx="150" cy="114" r="3.4" fill="#F3CF94" />
+                </>
+              ) : (
+                <>
+                  <path d="M96 74 Q120 58 144 74" fill="none" stroke="#C07A58" strokeWidth="3.2" strokeLinecap="round" />
+                  <path d="M106 84 Q120 75 134 84" fill="none" stroke="#E5B96F" strokeWidth="2.4" strokeLinecap="round" />
+                </>
+              )}
+            </g>
+          </svg>
+        )}
+
+        {(nudgeId === 'milktea' || nudgeId === 'coffee') && (
+          <svg viewBox="0 0 240 240" className="w-56 h-56 sm:w-64 sm:h-64 overflow-visible" aria-hidden="true">
+            <defs>
+              <radialGradient id="nudgeDrinkGlow" cx="50%" cy="52%" r="50%">
+                <stop offset="0%" stopColor="#D49B6A" stopOpacity={isDark ? '0.42' : '0.32'} />
+                <stop offset="100%" stopColor="#D49B6A" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+            <circle cx="120" cy="126" r="80" fill="url(#nudgeDrinkGlow)" />
+            <g className="animate-nudge-heart">
+              {nudgeId === 'milktea' ? (
+                <>
+                  <line x1="132" y1="62" x2="122" y2="100" stroke="#4D6D5E" strokeWidth="6" strokeLinecap="round" />
+                  <path d="M88 100 L152 100 L143 172 L97 172 Z" fill="#E3BC94" stroke="#744E2F" strokeWidth="2.8" strokeLinejoin="round" />
+                  <rect x="84" y="94" width="72" height="10" rx="5" fill="#FAF6EF" stroke="#744E2F" strokeWidth="2.4" />
+                  <circle cx="108" cy="156" r="5" fill="#4A3423" />
+                  <circle cx="122" cy="160" r="5" fill="#4A3423" />
+                  <circle cx="134" cy="154" r="5" fill="#4A3423" />
+                  <circle cx="116" cy="144" r="4.5" fill="#4A3423" />
+                </>
+              ) : (
+                <>
+                  <rect x="86" y="108" width="64" height="58" rx="14" fill="#A67653" stroke="#5E3F29" strokeWidth="2.8" />
+                  <path d="M150 120 C170 120 170 152 150 152" fill="none" stroke="#5E3F29" strokeWidth="3" strokeLinecap="round" />
+                  <path d="M106 96 Q114 80 106 68" fill="none" stroke="#D8B894" strokeWidth="3" strokeLinecap="round" className="animate-steam" />
+                  <path d="M126 94 Q134 78 126 66" fill="none" stroke="#D8B894" strokeWidth="3" strokeLinecap="round" className="animate-steam" style={{ animationDelay: '0.6s' }} />
+                </>
+              )}
+            </g>
+          </svg>
+        )}
+
+        {(nudgeId === 'gossip' || nudgeId === 'highfive' || nudgeId === 'cheer') && (
+          <svg viewBox="0 0 240 240" className="w-56 h-56 sm:w-64 sm:h-64 overflow-visible" aria-hidden="true">
+            <defs>
+              <radialGradient id="nudgeSparkGlow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="#E6B97A" stopOpacity={isDark ? '0.45' : '0.35'} />
+                <stop offset="100%" stopColor="#E6B97A" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+            <circle cx="120" cy="120" r="82" fill="url(#nudgeSparkGlow)" />
+            <g className="animate-nudge-heart">
+              {nudgeId === 'gossip' ? (
+                <>
+                  <path d="M68 128 A52 52 0 0 0 172 128 Z" fill="#4F7A65" stroke="#2F4D3E" strokeWidth="2.8" strokeLinejoin="round" />
+                  <path d="M80 126 A40 40 0 0 0 160 126 Z" fill="#D47462" />
+                  <circle cx="104" cy="142" r="3.4" fill="#2D2F2D" />
+                  <circle cx="120" cy="148" r="3.4" fill="#2D2F2D" />
+                  <circle cx="136" cy="142" r="3.4" fill="#2D2F2D" />
+                </>
+              ) : (
+                <path
+                  d="M120 72 L133 102 L166 106 L141 128 L148 160 L120 144 L92 160 L99 128 L74 106 L107 102 Z"
+                  fill="#E8BE72"
+                  stroke="#87622C"
+                  strokeWidth="2.8"
+                  strokeLinejoin="round"
+                />
+              )}
+            </g>
+            {[
+              { x: 76, y: 84, dx: '-28px', dy: '-38px', delay: '0.15s' },
+              { x: 164, y: 84, dx: '28px', dy: '-38px', delay: '0.3s' },
+              { x: 120, y: 66, dx: '0px', dy: '-44px', delay: '0.45s' },
+            ].map((s, idx) => (
+              <circle
+                key={idx}
+                cx={s.x}
+                cy={s.y}
+                r="4.2"
+                fill={idx % 2 === 0 ? '#E8B973' : '#C87E5B'}
+                className="animate-nudge-particle"
+                style={{ '--dx': s.dx, '--dy': s.dy, animationDelay: s.delay } as CSSProperties}
               />
             ))}
           </svg>

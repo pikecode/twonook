@@ -19,6 +19,7 @@ import type {
   HallwayWindow,
   MoodId,
   NudgeEvent,
+  NudgeId,
   PictionaryState,
   PromptHistoryItem,
   PromptPackId,
@@ -102,8 +103,23 @@ function detectGomokuWin(board: number[], lastIdx: number, stone: 1 | 2): number
 }
 const VALID_VIBES = new Set<RelationshipVibe>(['couple', 'besties', 'study', 'justus']);
 const VALID_MOODS = new Set<MoodId>(['busy', 'slacking', 'rain', 'sleepy', 'none']);
+const VALID_NUDGES = new Set<NudgeId>([
+  'missing',
+  'hug',
+  'kiss',
+  'massage',
+  'pat',
+  'water',
+  'breath',
+  'milktea',
+  'gossip',
+  'highfive',
+  'coffee',
+  'cheer',
+]);
 const VALID_TRACKS = new Set<SoundTrackId>([
   'rain',
+  'ocean',
   'fireplace',
   'stream',
   'bowl',
@@ -1683,6 +1699,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       }
 
       case 'send_nudge': {
+        if (!VALID_NUDGES.has(msg.nudgeId)) break;
         const members = this.getMembers();
         const sender = members.find((m) => m.id === memberId);
         if (!sender) break;

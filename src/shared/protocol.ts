@@ -6,9 +6,29 @@ export type AvatarId = 'cat' | 'rabbit' | 'bear' | 'cloud' | 'star' | 'teacup';
 
 export type MoodId = 'rain' | 'slacking' | 'busy' | 'sleepy' | 'none';
 
-export type NudgeId = 'missing' | 'hug' | 'water' | 'breath';
+export type NudgeId =
+  | 'missing'
+  | 'hug'
+  | 'kiss'
+  | 'massage'
+  | 'pat'
+  | 'water'
+  | 'breath'
+  | 'milktea'
+  | 'gossip'
+  | 'highfive'
+  | 'coffee'
+  | 'cheer';
 
-export type SoundTrackId = 'rain' | 'fireplace' | 'stream' | 'bowl' | 'wind' | 'pink' | 'christmas';
+export type SoundTrackId =
+  | 'rain'
+  | 'ocean'
+  | 'fireplace'
+  | 'stream'
+  | 'bowl'
+  | 'wind'
+  | 'pink'
+  | 'christmas';
 
 export type PromptPackId =
   | 'christmas'

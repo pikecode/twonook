@@ -25,6 +25,7 @@ interface StereoPcm {
 
 const TRACK_LABELS_ZH: Record<SoundTrackId, string> = {
   rain: '窗外细雨',
+  ocean: '海浪拍岸',
   fireplace: '暖炉柴火',
   christmas: '铃儿响叮当 · 圣诞八音盒',
   stream: '泉水叮咚',
@@ -550,10 +551,84 @@ function synthChristmasPcm(): StereoPcm {
   return normalizeStereo({ left, right, sampleRate: SAMPLE_RATE }, 0.20, 0.90);
 }
 
+/**
+ * 8. Ocean Waves (海浪拍岸): Authentic slow coastal surf in 16s seamless stereo loop.
+ *    Two overlapping asymmetric tide cycles (~8s each): deep low-end rolling swell (< 240Hz)
+ *    cresting into bright foamy wash (600–3200Hz) that gently retreats across the stereo field!
+ */
+function synthOceanPcm(seconds = 16): StereoPcm {
+  const n = SAMPLE_RATE * seconds;
+  const left = new Float32Array(n);
+  const right = new Float32Array(n);
+  const rand = mulberry32(808);
+
+  // Two waves per 16s loop -> natural 8-second coastal rhythm
+  const waveCycles = 2;
+
+  for (let c = 0; c < 2; c++) {
+    const out = c === 0 ? left : right;
+    let b0 = 0,
+      b1 = 0,
+      b2 = 0,
+      low1 = 0,
+      low2 = 0,
+      foamHpPrev = 0,
+      foamHpOut = 0,
+      foamLp = 0;
+
+    // Slight stereo phase lag makes each wave wash naturally across left -> right shore
+    const phaseLag = c === 0 ? 0 : 0.085;
+
+    for (let i = 0; i < n; i++) {
+      const w = rand() * 2 - 1;
+      // Pinkish ocean noise base
+      b0 = 0.992 * b0 + w * 0.055;
+      b1 = 0.962 * b1 + w * 0.115;
+      b2 = 0.86 * b2 + w * 0.22;
+      const pink = b0 * 0.52 + b1 * 0.36 + b2 * 0.24 + w * 0.07;
+
+      // Deep rolling undertow (< 240Hz)
+      low1 = low1 * 0.968 + pink * 0.032;
+      low2 = low2 * 0.952 + low1 * 0.048;
+
+      // Airy foamy surf wash (band-shaped 500–2800Hz)
+      foamHpOut = 0.915 * (foamHpOut + pink - foamHpPrev);
+      foamHpPrev = pink;
+      foamLp = foamLp * 0.42 + foamHpOut * 0.58;
+
+      // Asymmetric wave phase u in [0, 1): slow swell up (0..0.38), bright foam crest & long gentle retreat (0.38..1)
+      const u = ((i / n) * waveCycles + phaseLag) % 1;
+      const swell =
+        u < 0.38
+          ? Math.pow(Math.sin((u / 0.38) * Math.PI * 0.5), 1.45)
+          : Math.pow(Math.cos(((u - 0.38) / 0.62) * Math.PI * 0.5), 1.35);
+
+      // Receding foam peaks slightly AFTER the deep water crest (0.42..0.95)
+      const foamU = (u + 0.91) % 1;
+      const foamEnv =
+        foamU < 0.28
+          ? Math.pow(foamU / 0.28, 1.8)
+          : Math.exp(-((foamU - 0.28) / 0.36));
+
+      // Gentle continuous horizon sea air so troughs feel serene, never dead silent
+      const deepLayer = low2 * 5.8 * (0.32 + 0.85 * swell);
+      const foamLayer = foamLp * 0.72 * (0.14 + 0.95 * foamEnv);
+
+      out[i] = deepLayer + foamLayer;
+    }
+
+    crossfadeCircular(out, Math.floor(SAMPLE_RATE * 0.65));
+  }
+
+  return normalizeStereo({ left, right, sampleRate: SAMPLE_RATE }, 0.21, 0.92);
+}
+
 function generateTrackPcm(track: SoundTrackId): StereoPcm {
   switch (track) {
     case 'rain':
       return synthRainPcm(12);
+    case 'ocean':
+      return synthOceanPcm(16);
     case 'fireplace':
       return synthFireplacePcm(12);
     case 'christmas':
