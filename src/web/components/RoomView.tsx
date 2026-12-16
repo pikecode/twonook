@@ -2046,6 +2046,10 @@ export function RoomView({
               setShowSettings(false);
               setShowInviteModal(true);
             }}
+            onOpenVaultModal={() => {
+              setShowSettings(false);
+              setShowVaultModal(true);
+            }}
             onClose={() => {
               setShowSettings(false);
               setShowInviteFallback(false);

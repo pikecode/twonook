@@ -111,11 +111,13 @@
       - `index.html` 内联暗夜/浅色启动壳实现首帧零白屏，并新增 `/r/:roomId` 并行 API 预热脚本（`window.__TWONOOK_PRELOAD__` 由 `JoinRoomView` 与 `useNookSocket` 直接复用），砍掉串行 API 等待；
       - `App.tsx` / `RoomView.tsx` / `vite.config.ts` 深度拆分 `LandingView`、`vendor-react` 与全部非首屏 3 个 Tab（`RoomView` 主包从 `99 KB gzip` 直降至 `45 KB gzip`，剔除 4 个无用 `.woff2` 字体子集）；
       - 新增 `public/_headers`（`/assets/*` 配置 `max-age=31536000, immutable` 修复此前 `max-age=0` 重复校验）与 `public/sw.js`（仅缓存哈希静态资源，不拦截 `/api/*` 与 `/ws/*`）。
+    - **收尾精修：云端安心标识 × 五子棋/运动一键微信喊人（v2.8.1）**：
+      - 首页与房间设置页展示「已同步 · 别名」云端角落簿状态；五子棋落子/赢奖牌与同步运动开练补齐一键复制微信喊人话术；统一手机端首页底部文案。
   - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 全套 E2E 与 Playwright `390×844` 实机视觉验证通过，代码已推送至 `git@github.com:pikecode/twonook.git` 并部署至 `https://twonook.com`。
 
 ## 3. 当前状态与下一步计划
 
-目前处于 **v2.8 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
+目前处于 **v2.8.1 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
 
 - 系统设计与全栈架构：[docs/03-system-architecture.md](03-system-architecture.md)
 - 本地开发、发布与运维：[docs/04-deployment-and-ops.md](04-deployment-and-ops.md)

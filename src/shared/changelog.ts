@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.8';
+export const APP_VERSION = 'v2.8.1';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,22 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.8.1',
+    date: '2026-12-16',
+    titleZh: '收尾精修：云端已同步安心标识 · 五子棋与运动一键喊人',
+    titleEn: 'Finishing Polish: Cloud Sync Status & 1-Tap WeChat Callouts',
+    itemsZh: [
+      '首页与房间设置中直观显示「云端已同步（别名：xxx）」安心标识，换手机前心里更有底',
+      '五子棋落子/赢奖牌与一起运动开练新增「复制一句去微信喊 TA」快捷话术，错峰互动更丝滑',
+      '同步更新手机端首页底部介绍文案，与桌面端保持完全一致',
+    ],
+    itemsEn: [
+      'Added a reassuring “Cloud Synced (Alias)” status badge on Home and inside Room Settings',
+      'Added 1-tap shareable chat callouts for Gomoku moves/wins and live co-workout sessions',
+      'Synced mobile landing footer copy with desktop to reflect all latest features',
+    ],
+  },
   {
     version: 'v2.8',
     date: '2026-12-16',

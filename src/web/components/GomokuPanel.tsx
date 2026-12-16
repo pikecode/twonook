@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { t } from '@shared/i18n';
 import type { GomokuState, Lang, RoomMember } from '@shared/protocol';
 import { triggerHaptic } from '@web/lib/storage';
-import { RefreshCw, Sparkles, Trophy } from 'lucide-react';
+import { Check, RefreshCw, Share2, Sparkles, Trophy } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
 
 const SIZE = 11;
@@ -26,6 +26,39 @@ export function GomokuPanel({
   onReset,
 }: GomokuPanelProps) {
   const [confirmReset, setConfirmReset] = useState(false);
+  const [copiedCallout, setCopiedCallout] = useState(false);
+
+  const handleCopyCallout = async () => {
+    const url = window.location.href.split('?')[0];
+    let text: string;
+    if (gomoku && gomoku.winner !== 0 && gomoku.winner !== 3) {
+      const iWon = winnerMember?.id === selfId;
+      const prizeZh = gomoku.lastPrize?.prizeZh ?? '金色暖阳奖牌';
+      const prizeEn = gomoku.lastPrize?.prizeEn ?? 'Golden Sunburst Medal';
+      text =
+        lang === 'zh'
+          ? iWon
+            ? `我刚在 TwoNook 五子棋五子连珠，领走了「${prizeZh}」🏅 敢不敢点进来复仇一局 → ${url}`
+            : `这局五子棋算你赢啦！奖牌已经钉上钉子板，点进来再来一局 → ${url}`
+          : iWon
+          ? `Five in a row on TwoNook! Just won "${prizeEn}" 🏅 Ready for a rematch? → ${url}`
+          : `You got me on Gomoku! Your medal is pinned on the board — rematch? → ${url}`;
+    } else {
+      const moves = gomoku?.moveCount ?? 1;
+      text =
+        lang === 'zh'
+          ? `我在 TwoNook 五子棋刚落完第 ${moves} 手，轮到你来接招啦 → ${url}`
+          : `I just played move #${moves} in our TwoNook Gomoku game — your turn! → ${url}`;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      triggerHaptic(12);
+      setCopiedCallout(true);
+      window.setTimeout(() => setCopiedCallout(false), 2400);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   const board = gomoku?.board ?? Array<number>(SIZE * SIZE).fill(0);
   const p1 = members.find((m) => m.id === (gomoku?.player1Id ?? selfId)) ?? members[0];
@@ -191,6 +224,27 @@ export function GomokuPanel({
               </span>
             </div>
           )}
+          {gomoku.winner !== 3 && (
+            <button
+              type="button"
+              onClick={handleCopyCallout}
+              className="w-full min-h-[38px] px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-transform active:scale-[0.98]"
+              style={{
+                backgroundColor: copiedCallout ? 'var(--sage-fill)' : 'var(--bg-card)',
+                color: copiedCallout ? 'var(--on-sage)' : 'var(--terracotta)',
+                border: '1px solid var(--border-warm)',
+              }}
+            >
+              {copiedCallout ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
+              <span>
+                {copiedCallout
+                  ? t(lang, '话术已复制 ✓ 去微信发给 TA', 'Copied ✓ Paste in chat')
+                  : winnerMember?.id === selfId
+                  ? t(lang, '复制一句，炫耀奖牌喊 TA 来复仇', 'Brag & challenge them to a rematch')
+                  : t(lang, '复制一句，喊 TA 再来一局', 'Copy 1-tap rematch invite')}
+              </span>
+            </button>
+          )}
         </div>
       )}
 
@@ -287,7 +341,23 @@ export function GomokuPanel({
             : t(lang, '点任意交叉点直接开局（先手青玉）', 'Tap any intersection to start')}
         </span>
 
-        {gomoku && gomoku.moveCount > 0 && (
+        <div className="flex items-center gap-1.5">
+          {gomoku && gomoku.moveCount > 0 && gomoku.winner === 0 && !isMyTurn && (
+            <button
+              type="button"
+              onClick={handleCopyCallout}
+              className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-xl text-xs font-semibold cursor-pointer transition-transform active:scale-95"
+              style={{
+                backgroundColor: copiedCallout ? 'var(--sage-fill)' : 'var(--terracotta-soft)',
+                color: copiedCallout ? 'var(--on-sage)' : 'var(--terracotta)',
+              }}
+            >
+              {copiedCallout ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
+              <span>{copiedCallout ? t(lang, '已复制 ✓', 'Copied ✓') : t(lang, '喊 TA 接招', 'Nudge turn')}</span>
+            </button>
+          )}
+
+          {gomoku && gomoku.moveCount > 0 && (
           !confirmReset ? (
             <button
               type="button"
@@ -322,6 +392,7 @@ export function GomokuPanel({
             </div>
           )
         )}
+        </div>
       </div>
     </section>
   );
