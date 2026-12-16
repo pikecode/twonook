@@ -559,7 +559,11 @@ export function LandingView({
                 style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
               >
                 <span>
-                  {creating ? t(lang, '正在点亮窗台…', 'Opening your nook...') : t(lang, '留一个两人角落', 'Create a Nook')}
+                  {creating
+                    ? t(lang, '正在点亮窗台…', 'Opening your nook...')
+                    : vibe === 'icebreaker'
+                    ? t(lang, '生成 30 秒破冰链接', 'Create 30s Icebreaker Link')
+                    : t(lang, '留一个两人角落', 'Create a Nook')}
                 </span>
                 <ArrowRight className="w-4 h-4" />
               </button>

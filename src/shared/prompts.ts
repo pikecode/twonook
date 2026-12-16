@@ -911,6 +911,70 @@ export const PROMPTS: PromptCard[] = [
     hintZh: '翻牌后顺理成章接着聊',
     hintEn: 'A natural spark for what to talk about next',
   },
+  {
+    id: 'i17',
+    packId: 'icebreaker',
+    zh: '如果突然多出一个月的带薪自由长假，不考虑别人，你第一周会怎么过？',
+    en: 'You unexpectedly get a paid month off — how do you spend Week 1?',
+    hintZh: '先躺三天？买机票？还是做一直没空做的事？',
+    hintEn: 'Sleep for 3 days, book a flight, or dive into a passion?',
+  },
+  {
+    id: 'i18',
+    packId: 'icebreaker',
+    zh: '你身上有一个“熟人全都知道、但刚认识的人完全猜不到”的反差萌是什么？',
+    en: 'What is a fun contrast about you that close friends know but newcomers never guess?',
+    hintZh: '比如看起来高冷其实超爱看搞笑动物视频',
+    hintEn: 'e.g., looks calm on the outside, secretly huge goofball',
+  },
+  {
+    id: 'i19',
+    packId: 'icebreaker',
+    zh: '在交朋友或相处里，哪一个很小的细节会让你觉得“这个人真靠谱”？',
+    en: 'What tiny everyday detail makes you think “this person is genuinely thoughtful”?',
+    hintZh: '守时、记得说过的小事、还是说话留余地？',
+    hintEn: 'Showing up on time, remembering small details, kindness?',
+  },
+  {
+    id: 'i20',
+    packId: 'icebreaker',
+    zh: '如果把你现在的生活比作一家小店，你觉得这家店卖的是什么、营业到几点？',
+    en: 'If your life right now were a tiny corner shop, what would it sell and when would it close?',
+    hintZh: '深夜拉面馆、午后二手书店、还是阳光花店？',
+    hintEn: 'Midnight ramen bar, sunny bookshop, or slow bakery?',
+  },
+  {
+    id: 'i21',
+    packId: 'icebreaker',
+    zh: '聊到现在，对方身上有没有哪一个小瞬间或回答，让你觉得“嗯，挺有意思/挺合拍”？',
+    en: 'So far, was there one small answer or vibe from the other person that made you smile?',
+    hintZh: '大大方方夸一个小细节，最容易让聊天升温',
+    hintEn: 'A tiny honest compliment warms the whole room',
+  },
+  {
+    id: 'i22',
+    packId: 'icebreaker',
+    zh: '如果哪天真有机会一起在线下（或周末线上）打发两小时，你会提议干嘛？',
+    en: 'If we had two chill hours to hang out in real life (or online), what would you suggest?',
+    hintZh: '散步、探一家咖啡店、看展、还是组队打一局？',
+    hintEn: 'Cafe hop, sunset walk, museum, or a cozy co-op game?',
+  },
+  {
+    id: 'i23',
+    packId: 'icebreaker',
+    zh: '你最希望新认识的朋友怎么称呼你，或者有什么你特别受用的相处方式？',
+    en: 'What is the easiest way for someone new to get along with you naturally?',
+    hintZh: '直球一点、慢热一点、还是可以随便开玩笑？',
+    hintEn: 'Direct & playful, slow & gentle, or random memes?',
+  },
+  {
+    id: 'i24',
+    packId: 'icebreaker',
+    zh: '如果要在我们刚认识的这几天里共同完成一件超小的小事，你选什么？',
+    en: 'If we picked one tiny fun thing to share over the next few days, what would it be?',
+    hintZh: '互相安利一首歌、分享一张天空照、或者再玩一盘五子棋',
+    hintEn: 'Trade one favorite song, a sky photo, or a Gomoku rematch',
+  },
 
   // === DAILY & PLAY (16) ===
   {
@@ -1179,4 +1243,24 @@ export function getPromptById(id: string): PromptCard | undefined {
 
 export function getPromptsByPack(packId: PromptPackId): PromptCard[] {
   return PROMPTS.filter((p) => p.packId === packId);
+}
+
+export type IcebreakerDepth = 'light' | 'deeper' | 'spark';
+
+const ICEBREAKER_DEPTH_IDS: Record<IcebreakerDepth, string[]> = {
+  light: ['i01', 'i02', 'i03', 'i08', 'i09', 'i11', 'i12', 'i13'],
+  deeper: ['i04', 'i05', 'i06', 'i07', 'i14', 'i15', 'i17', 'i18', 'i19', 'i20'],
+  spark: ['i10', 'i16', 'i21', 'i22', 'i23', 'i24'],
+};
+
+export function pickIcebreakerPromptByDepth(
+  depth: IcebreakerDepth,
+  excludeIds: string[] = []
+): PromptCard {
+  const poolIds = ICEBREAKER_DEPTH_IDS[depth] ?? ICEBREAKER_DEPTH_IDS.light;
+  const exclude = new Set(excludeIds);
+  const unseen = poolIds.filter((id) => !exclude.has(id));
+  const candidates = unseen.length > 0 ? unseen : poolIds;
+  const chosenId = candidates[Math.floor(Math.random() * candidates.length)] ?? 'i01';
+  return getPromptById(chosenId) ?? PROMPTS[0];
 }

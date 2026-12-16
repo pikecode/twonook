@@ -1534,6 +1534,19 @@ export function RoomView({
                   handleSelectPlayActivity('pictionary');
                   handleSwitchTab('play');
                 }}
+                onDrawRescueTopic={(depth) => {
+                  const excludeIds = [
+                    ...(snapshot.seenPromptIds ?? []),
+                    ...snapshot.promptHistory.map((h) => h.promptId),
+                    ...(snapshot.promptRound ? [snapshot.promptRound.promptId] : []),
+                  ];
+                  handleSelectPlayActivity('single');
+                  handleSwitchTab('play');
+                  void import('@shared/prompts').then(({ pickIcebreakerPromptByDepth }) => {
+                    const card = pickIcebreakerPromptByDepth(depth, excludeIds);
+                    send({ type: 'draw_prompt', packId: 'icebreaker', promptId: card.id });
+                  });
+                }}
                 onSendGreetingWhisper={(text) => send({ type: 'send_whisper', text })}
                 onUpgradeVibe={(nextVibe) => send({ type: 'update_room_settings', vibe: nextVibe })}
               />

@@ -673,13 +673,18 @@ export default {
         const meta = (await metaRes.json()) as RoomMetaResponse;
         if (meta.exists && meta.memberNames && meta.memberNames.length > 0) {
           const host = meta.memberNames[0];
+          const isIcebreaker = meta.vibe === 'icebreaker';
           const ogTitle = meta.hasPendingPrompt
             ? `${host} 偷偷锁好了一道盲答题，等你翻牌 · TwoNook`
+            : isIcebreaker
+            ? `👋 ${host} 邀你 30 秒破冰不尬聊 · TwoNook`
             : meta.soundscapeActive
             ? `${host} 点开了窗外雨声，进来一起听会儿吧 · TwoNook`
             : `${host} 在安静角落里等你 · TwoNook`;
           const ogDesc = meta.hasPendingPrompt
             ? '不用下载，点进来写完你的答案就能同时翻开彼此的心思 →'
+            : isIcebreaker
+            ? '告别「在干嘛/吃了吗」尬聊，30 秒合拍 5 连测 + 3 阶破冰话题，看看咱俩多同频 →'
             : '不用下载、不用注册，3 秒推门进来同听细雨、轻碰抱抱、翻两张默契卡。';
           const ogUrl = `${url.origin}/r/${roomId}`;
 

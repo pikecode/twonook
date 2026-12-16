@@ -6,7 +6,7 @@
 ## 项目状态
 
 - **线上地址**：`https://twonook.com`（已绑定 `twonook.com` / `www.twonook.com` 自定义域）
-- **当前版本**：**v2.9 已正式上线**（2026-12-16，详见 [CHANGELOG.md](CHANGELOG.md)）
+- **当前版本**：**v2.9.1 已正式上线**（2026-12-16，详见 [CHANGELOG.md](CHANGELOG.md)）
 - **核心特性**：
   - **免下载 3 秒 1 对 1 开房 & 「先玩再甩链接」悬念开局** + PWA 添加到主屏幕 + 中英双语 + 昼夜自适应主题 + **零免密顶号防护与免注册云端角落簿**；
   - **10 阶反 KPI 治愈窗台 & 第 1 天即活起来的共享小猫**（3 套同步窗景 + 全小物可点击互动 + 圣诞节日特别版装扮 + 共享小猫喂小鱼干/换装/改名/俏皮气泡 + 每日窗台一签 + **双人同时按住 3 秒流星烟花**）；
@@ -39,8 +39,8 @@ npm run deploy
 | 文档 | 核心内容 | 适用场景 |
 | :--- | :--- | :--- |
 | **[AGENTS.md](AGENTS.md)** | AI 协作规范、产品红线（反 KPI、零下载、全关系友好、移动端优先）与工程门禁 | 每次新开会话或提交代码前必读 |
-| **[CHANGELOG.md](CHANGELOG.md)** | `v1.0` → `v2.9` 标准版本更新日志（与站内「最近更新」弹窗同步维护） | 快速回溯每次上线改动 |
-| **[docs/00-handoff-context.md](docs/00-handoff-context.md)** | v1.0 → v2.9 完整演进日志与当前上线状态 | 换机 / 开新窗口 10 秒恢复上下文 |
+| **[CHANGELOG.md](CHANGELOG.md)** | `v1.0` → `v2.9.1` 标准版本更新日志（与站内「最近更新」弹窗同步维护） | 快速回溯每次上线改动 |
+| **[docs/00-handoff-context.md](docs/00-handoff-context.md)** | v1.0 → v2.9.1 完整演进日志与当前上线状态 | 换机 / 开新窗口 10 秒恢复上下文 |
 | **[docs/03-system-architecture.md](docs/03-system-architecture.md)** | **系统设计与全栈架构手册**（架构图、模块映射、WS+HTTP/2 双通道、9 张 SQLite 表、API 契约、音频 v2 与出图引擎） | 深入理解系统如何设计与运作 |
 | **[docs/04-deployment-and-ops.md](docs/04-deployment-and-ops.md)** | **本地开发、发布上线与运维手册**（Cloudflare 域名与 Secret 配置、标准发布流水线、反馈后台、数据持久化与排障） | 搭建环境、部署发布与线上运维 |
 | **[docs/05-extension-and-roadmap.md](docs/05-extension-and-roadmap.md)** | **系统扩展开发指南与演进路线图**（新增音轨/节日主题/题包/窗台小物/数据库表手把手 Cookbook + Phase 2–4 规划） | 二次开发与规划后续迭代 |
