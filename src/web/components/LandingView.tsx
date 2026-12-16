@@ -500,27 +500,41 @@ export function LandingView({
                 <div className="grid grid-cols-2 gap-1.5">
                   {VIBES.map((v) => {
                     const selected = vibe === v.id;
+                    const isIcebreaker = v.id === 'icebreaker';
                     return (
                       <button
                         key={v.id}
                         type="button"
                         onClick={() => setVibe(v.id)}
                         aria-pressed={selected}
-                        className="min-h-[44px] px-3 py-2 rounded-xl text-left transition-all cursor-pointer active:scale-[0.98]"
+                        className={`${isIcebreaker ? 'col-span-2 flex items-center justify-between gap-2' : ''} min-h-[44px] px-3 py-2 rounded-xl text-left transition-all cursor-pointer active:scale-[0.98]`}
                         style={{
                           backgroundColor: selected ? 'var(--terracotta-soft)' : 'var(--bg-muted)',
                           border: `1.5px solid ${selected ? 'var(--terracotta)' : 'transparent'}`,
                         }}
                       >
-                        <div
-                          className="text-xs font-semibold"
-                          style={{ color: selected ? 'var(--terracotta)' : 'var(--ink)' }}
-                        >
-                          {t(lang, v.zh, v.en)}
+                        <div className="min-w-0">
+                          <div
+                            className="text-xs font-semibold flex items-center gap-1.5"
+                            style={{ color: selected ? 'var(--terracotta)' : 'var(--ink)' }}
+                          >
+                            <span>{isIcebreaker ? '👋 ' : ''}{t(lang, v.zh, v.en)}</span>
+                          </div>
+                          <div className="text-[11px] truncate" style={{ color: 'var(--ink-soft)' }}>
+                            {t(lang, v.descZh, v.descEn)}
+                          </div>
                         </div>
-                        <div className="text-[11px] truncate" style={{ color: 'var(--ink-soft)' }}>
-                          {t(lang, v.descZh, v.descEn)}
-                        </div>
+                        {isIcebreaker && (
+                          <span
+                            className="text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0"
+                            style={{
+                              backgroundColor: selected ? 'var(--terracotta-fill)' : 'var(--bg-card)',
+                              color: selected ? 'var(--on-terracotta)' : 'var(--sage)',
+                            }}
+                          >
+                            {t(lang, '新朋友推荐', 'New friends')}
+                          </span>
+                        )}
                       </button>
                     );
                   })}

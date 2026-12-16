@@ -49,6 +49,7 @@ interface SyncQuizPanelProps {
 }
 
 function getRecommendedQuizPackId(vibe?: RelationshipVibe): string {
+  if (vibe === 'icebreaker') return 'icebreaker_quiz';
   if (vibe === 'besties') return 'bestie_quiz';
   if (vibe === 'couple') return 'heart_quiz';
   if (vibe === 'study') return 'lifestyle_quiz';
@@ -794,8 +795,8 @@ export function SyncQuizPanel({
             <p className="text-xs mt-0.5" style={{ color: 'var(--ink-soft)' }}>
               {t(
                 lang,
-                `共 8 套主题 ${totalQuestionPool} 题 · 已探索 ${totalQuestionPool - unseenCount}/${totalQuestionPool} 题（已测题包直接回顾战报，不重复）`,
-                `8 themed packs (${totalQuestionPool} Qs) · ${totalQuestionPool - unseenCount}/${totalQuestionPool} explored`
+                `共 ${QUIZ_PACKS.length} 套主题 ${totalQuestionPool} 题 · 已探索 ${totalQuestionPool - unseenCount}/${totalQuestionPool} 题（已测题包直接回顾战报，不重复）`,
+                `${QUIZ_PACKS.length} themed packs (${totalQuestionPool} Qs) · ${totalQuestionPool - unseenCount}/${totalQuestionPool} explored`
               )}
             </p>
           </div>

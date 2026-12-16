@@ -378,7 +378,7 @@ export default {
       const roomId = generateRoomId(8);
       const memberId = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
       const intent: HallwayIntent = body.intent ?? 'quiet';
-      const vibe = intent === 'rain' ? 'study' : 'justus';
+      const vibe = intent === 'rain' ? 'study' : 'icebreaker';
 
       const roomStub = env.NOOK_ROOMS.get(env.NOOK_ROOMS.idFromName(roomId));
       const initRes = await roomStub.fetch('https://nook.internal/internal/init', {

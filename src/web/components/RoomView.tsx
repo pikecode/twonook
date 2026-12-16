@@ -90,6 +90,9 @@ const BucketListCard = lazy(() =>
 const TimeCapsuleCard = lazy(() =>
   import('./TimeCapsuleCard').then((m) => ({ default: m.TimeCapsuleCard }))
 );
+const IcebreakerFlowCard = lazy(() =>
+  import('./IcebreakerFlowCard').then((m) => ({ default: m.IcebreakerFlowCard }))
+);
 
 const CatCompanionModal = lazy(() =>
   import('./CatCompanionModal').then((m) => ({ default: m.CatCompanionModal }))
@@ -1500,6 +1503,7 @@ export function RoomView({
             <SoloConnectCard
               lang={lang}
               roomId={snapshot.roomId}
+              roomVibe={snapshot.vibe}
               onOpenInviteModal={handleOpenInvite}
               onStartQuizFirst={() => {
                 handleSelectPlayActivity('quiz');
@@ -1510,6 +1514,30 @@ export function RoomView({
                 handleSwitchTab('play');
               }}
             />
+          ) : snapshot.vibe === 'icebreaker' ? (
+            <Suspense fallback={null}>
+              <IcebreakerFlowCard
+                lang={lang}
+                roomId={snapshot.roomId}
+                partner={partnerMember}
+                quizRound={snapshot.quizRound ?? null}
+                quizHistory={snapshot.quizHistory ?? []}
+                pictionary={snapshot.pictionary ?? null}
+                gomoku={snapshot.gomoku ?? null}
+                doodleStrokes={snapshot.doodleStrokes}
+                whispers={snapshot.whispers ?? []}
+                onStartIcebreakerQuiz={() => {
+                  handleSelectPlayActivity('quiz');
+                  handleSwitchTab('play');
+                }}
+                onStartMiniGame={() => {
+                  handleSelectPlayActivity('pictionary');
+                  handleSwitchTab('play');
+                }}
+                onSendGreetingWhisper={(text) => send({ type: 'send_whisper', text })}
+                onUpgradeVibe={(nextVibe) => send({ type: 'update_room_settings', vibe: nextVibe })}
+              />
+            </Suspense>
           ) : (
             <NextActionBanner
               lang={lang}

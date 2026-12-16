@@ -185,6 +185,23 @@ export function NudgeButtonIcon({
     );
   }
 
+  if (nudgeId === 'wave') {
+    return (
+      <svg viewBox="0 0 28 28" className={cls} aria-hidden="true">
+        <circle cx="14" cy="14" r="12" fill="rgba(91,123,107,0.16)" />
+        <path
+          d="M11 16 V10.2 C11 9.4 12.2 9.4 12.2 10.2 V13.5 M12.2 13 V9.2 C12.2 8.4 13.6 8.4 13.6 9.2 V13.2 M13.6 13 V9.6 C13.6 8.8 15 8.8 15 9.6 V13.5 M15 13.4 V11 C15 10.2 16.3 10.2 16.3 11 V15.4 C16.3 18.2 14.5 19.6 12.2 19.6 C10.3 19.6 9.2 18.2 9.2 16.4 V13.6 C9.2 12.8 10.5 12.8 10.5 13.6"
+          fill="#F4D7BD"
+          stroke="#4D6D5E"
+          strokeWidth="1.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path d="M18.4 9.5 Q20 11 19 13" fill="none" stroke="#C07A58" strokeWidth="1.2" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
   // breath ('辛苦啦')
   return (
     <svg viewBox="0 0 28 28" className={cls} aria-hidden="true">
@@ -665,6 +682,30 @@ export function NudgeStageOverlay({
             ))}
           </svg>
         )}
+        {nudgeId === 'wave' && (
+          <svg viewBox="0 0 240 240" className="w-56 h-56 sm:w-64 sm:h-64 overflow-visible" aria-hidden="true">
+            <defs>
+              <radialGradient id="nudgeWaveGlow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="#7EA390" stopOpacity={isDark ? '0.45' : '0.32'} />
+                <stop offset="100%" stopColor="#7EA390" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+            <circle cx="120" cy="120" r="82" fill="url(#nudgeWaveGlow)" />
+            <g className="animate-nudge-pat">
+              <path
+                d="M96 132 V86 C96 80 106 80 106 86 V114 M106 112 V78 C106 72 117 72 117 78 V112 M117 112 V82 C117 76 128 76 128 82 V114 M128 115 V94 C128 88 138 88 138 94 V128 C138 152 124 164 106 164 C90 164 81 152 81 136 V112 C81 106 92 106 92 112"
+                fill="#F5D9BF"
+                stroke="#4D6D5E"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path d="M152 84 Q166 96 158 114" fill="none" stroke="#C07A58" strokeWidth="3" strokeLinecap="round" />
+              <path d="M162 74 Q180 92 170 116" fill="none" stroke="#C07A58" strokeWidth="2.2" strokeLinecap="round" opacity="0.65" />
+            </g>
+          </svg>
+        )}
+
       </div>
     </div>
   );

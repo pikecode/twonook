@@ -21,6 +21,68 @@ export interface QuizPack {
 
 export const QUIZ_PACKS: QuizPack[] = [
   {
+    id: 'icebreaker_quiz',
+    emoji: '👋',
+    titleZh: '初见破冰 5 连测',
+    titleEn: 'First-Meet 5-Round Icebreaker',
+    subtitleZh: '社交电量、聊天节奏与理想周末，30 秒不尬聊快速合拍',
+    subtitleEn: 'Social battery, chat pace & ideal weekend — zero-awkward 30s sync',
+    badgeZh: '破冰推荐',
+    badgeEn: 'Icebreaker',
+    questions: [
+      {
+        id: 'ibq1',
+        zh: '刚认识新朋友时，你的真实社交电量通常属于哪一型？',
+        en: 'With someone new, what is your real social battery type?',
+        options: [
+          { id: 'a', zh: '慢热型：先熟一点再话痨', en: 'Slow warm-up, then super chatty' },
+          { id: 'b', zh: '遇强则强：对方聊得来我立刻接梗', en: 'Mirror energy — I match great vibes fast' },
+          { id: 'c', zh: '安静同频：不说话也能舒服待一块', en: 'Calm presence — comfy even in silence' },
+        ],
+      },
+      {
+        id: 'ibq2',
+        zh: '平时发微信聊天，你更习惯哪种节奏？',
+        en: 'What is your natural texting rhythm?',
+        options: [
+          { id: 'a', zh: '看到就秒回，喜欢一来一回实时聊', en: 'Quick back-and-forth live banter' },
+          { id: 'b', zh: '留言板式：忙完一大段认真回复', en: 'Thoughtful replies when free' },
+          { id: 'c', zh: '随缘派：突然想起好玩的事就甩一条', en: 'Random sparks & memes anytime' },
+        ],
+      },
+      {
+        id: 'ibq3',
+        zh: '周六难得一整天完全自由，你最想怎么给灵魂充电？',
+        en: 'A completely free Saturday — how do you recharge?',
+        options: [
+          { id: 'a', zh: '宅家睡到自然醒 + 追剧/打游戏/听歌', en: 'Sleep in, cozy home, music or games' },
+          { id: 'b', zh: '找家舒服的咖啡馆或去公园漫无目的散步', en: 'Sunny cafe or aimless park stroll' },
+          { id: 'c', zh: '探店吃顿好的、看展或约着出去运动流汗', en: 'Food hunt, exhibit, or an active outing' },
+        ],
+      },
+      {
+        id: 'ibq4',
+        zh: '如果第一次约见面/线上一起玩，哪种方式最让你放松？',
+        en: 'For a first hangout or online session, what feels easiest?',
+        options: [
+          { id: 'a', zh: '边吃顿轻松的饭或喝杯咖啡边随便聊', en: 'Easy coffee or casual meal chat' },
+          { id: 'b', zh: '一起玩点小游戏/看场电影，有共同话题不尬', en: 'Play a mini-game or watch something together' },
+          { id: 'c', zh: '一起去散步/压马路/逛书店，并肩走最自在', en: 'Walk side by side — park, bookstore, or street' },
+        ],
+      },
+      {
+        id: 'ibq5',
+        zh: '认识新朋友时，哪种瞬间最容易让你对对方加分？',
+        en: 'What moment makes you instantly warm up to someone new?',
+        options: [
+          { id: 'a', zh: '能听懂我的冷笑话、顺手接住奇怪脑洞', en: 'Catches my dry humor & weird tangents' },
+          { id: 'b', zh: '说话真诚温和、不端着也没有压迫感', en: 'Genuine, warm, zero pretension' },
+          { id: 'c', zh: '愿意分享自己真正热爱的小众爱好或歌单', en: 'Lights up sharing a favorite song or hobby' },
+        ],
+      },
+    ],
+  },
+  {
     id: 'christmas_quiz',
     emoji: '🎄',
     titleZh: '圣诞默契 5 连测',
