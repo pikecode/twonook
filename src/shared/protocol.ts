@@ -189,6 +189,20 @@ export interface DoodleStroke {
   points: DoodlePoint[];
 }
 
+export interface GomokuTrophyInfo {
+  kind: 'gomoku';
+  winnerId: string;
+  winnerName: string;
+  winnerAvatar: AvatarId;
+  medalEmoji: string;
+  prizeZh: string;
+  prizeEn: string;
+  winNumber: number;
+  scoreText: string;
+  board: number[];
+  winningLine: number[];
+}
+
 export interface WallNote {
   id: string;
   authorId: string;
@@ -197,6 +211,8 @@ export interface WallNote {
   caption: string;
   template?: DoodleTemplateId;
   strokes: DoodleStroke[];
+  /** Optional Gomoku victory medal & mini board snapshot pinned automatically on win */
+  trophy?: GomokuTrophyInfo;
   createdAt: number;
 }
 
@@ -316,6 +332,13 @@ export interface GomokuState {
   winningLine: number[];
   moveCount: number;
   scores: Record<string, number>;
+  lastPrize?: {
+    medalEmoji: string;
+    prizeZh: string;
+    prizeEn: string;
+    winNumber: number;
+    pinnedNoteId?: string;
+  };
   updatedAt: number;
 }
 

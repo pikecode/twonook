@@ -1492,3 +1492,128 @@ export function generatePictionaryReportPolaroid(
     title: input.lang === 'zh' ? 'TwoNook 灵魂画手鉴定书' : 'TwoNook Masterpiece Verdict',
   };
 }
+
+export interface GomokuTrophyPolaroidInput {
+  lang: Lang;
+  winnerName: string;
+  medalEmoji: string;
+  prizeTitle: string;
+  winNumber: number;
+  scoreText: string;
+  board: number[];
+  winningLine: number[];
+  createdAt: number;
+}
+
+/**
+ * Generates a 1080×1440 Gomoku Victory Medal Certificate Polaroid PNG
+ * showing the awarded medal, mini 11×11 board with glowing winning 5-in-a-row, and score!
+ */
+export function generateGomokuTrophyPolaroid(
+  input: GomokuTrophyPolaroidInput
+): ExportedPolaroid | null {
+  const canvas = document.createElement('canvas');
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  drawPaperBackdrop(ctx);
+
+  // Header
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#9D5536';
+  ctx.font = `600 24px ${SANS_FONT}`;
+  ctx.fillText(
+    input.lang === 'zh'
+      ? `TWONOOK · 五子棋荣誉奖牌 · 第 ${input.winNumber} 局`
+      : `TWONOOK · GOMOKU HONOR MEDAL · MATCH #${input.winNumber}`,
+    WIDTH / 2,
+    144
+  );
+
+  // Big Medal Badge Circle
+  ctx.beginPath();
+  ctx.arc(WIDTH / 2, 246, 68, 0, Math.PI * 2);
+  ctx.fillStyle = '#F6E6C6';
+  ctx.fill();
+  ctx.strokeStyle = '#C9963B';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  ctx.font = '68px sans-serif';
+  ctx.fillText(input.medalEmoji, WIDTH / 2, 270);
+
+  ctx.fillStyle = '#1F2220';
+  ctx.font = `700 42px ${SERIF_FONT}`;
+  ctx.fillText(input.prizeTitle, WIDTH / 2, 372);
+
+  ctx.fillStyle = '#3D5B4D';
+  ctx.font = `600 28px ${SANS_FONT}`;
+  ctx.fillText(
+    input.lang === 'zh'
+      ? `授予「${input.winnerName}」· 当前比分 ${input.scoreText}`
+      : `Awarded to ${input.winnerName} · Score ${input.scoreText}`,
+    WIDTH / 2,
+    422
+  );
+
+  // Warm Wood 11×11 Board Snapshot
+  const boardSize = 680;
+  const bx = (WIDTH - boardSize) / 2;
+  const by = 480;
+  drawRoundedRect(ctx, bx, by, boardSize, boardSize, 32);
+  ctx.fillStyle = '#E8D8BE';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(120, 88, 52, 0.45)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  const pad = 44;
+  const step = (boardSize - pad * 2) / 10;
+  ctx.strokeStyle = 'rgba(104, 78, 49, 0.48)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 11; i++) {
+    const pos = pad + i * step;
+    ctx.beginPath();
+    ctx.moveTo(bx + pad, by + pos);
+    ctx.lineTo(bx + boardSize - pad, by + pos);
+    ctx.moveTo(bx + pos, by + pad);
+    ctx.lineTo(bx + pos, by + boardSize - pad);
+    ctx.stroke();
+  }
+
+  const winSet = new Set(input.winningLine);
+  for (let idx = 0; idx < Math.min(121, input.board.length); idx++) {
+    const cell = input.board[idx];
+    if (cell === 0) continue;
+    const r = Math.floor(idx / 11);
+    const c = idx % 11;
+    const cx = bx + pad + c * step;
+    const cy = by + pad + r * step;
+    const radius = step * 0.4;
+    if (winSet.has(idx)) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius + 6, 0, Math.PI * 2);
+      ctx.fillStyle = '#E6B84C';
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fillStyle = cell === 1 ? '#2F4F3E' : '#B85C3B';
+    ctx.fill();
+  }
+
+  const dateStr = new Date(input.createdAt).toLocaleDateString(
+    input.lang === 'zh' ? 'zh-CN' : 'en-US',
+    { year: 'numeric', month: 'short', day: 'numeric' }
+  );
+  ctx.textAlign = 'left';
+  drawFooter(ctx, dateStr, input.lang);
+
+  return {
+    dataUrl: canvas.toDataURL('image/png'),
+    filename: `twonook-gomoku-medal-${Date.now().toString(36)}.png`,
+    title: input.lang === 'zh' ? 'TwoNook 五子棋荣誉奖牌' : 'TwoNook Gomoku Honor Medal',
+  };
+}

@@ -6,6 +6,7 @@ import type {
   DoodleStroke,
   DoodleTemplateId,
   GomokuState,
+  GomokuTrophyInfo,
   Lang,
   PictionaryState,
   RoomMember,
@@ -14,6 +15,7 @@ import type {
 import {
   type ExportedPolaroid,
   generateDoodlePostcard,
+  generateGomokuTrophyPolaroid,
   generatePictionaryReportPolaroid,
   renderStrokesToCanvas,
 } from '@web/lib/polaroidExport';
@@ -154,6 +156,70 @@ function TemplateUnderlay({ template, lang }: { template: DoodleTemplateId; lang
         </g>
       )}
     </svg>
+  );
+}
+
+function MiniGomokuTrophyCard({
+  trophy,
+  lang,
+}: {
+  trophy: GomokuTrophyInfo;
+  lang: Lang;
+}) {
+  const winSet = new Set(trophy.winningLine);
+  return (
+    <div
+      className="relative w-full aspect-[4/3] rounded-xl overflow-hidden p-3 flex items-center gap-3"
+      style={{
+        background: 'linear-gradient(135deg, #FBF4E4 0%, #EFE2C6 100%)',
+        border: '1px solid rgba(191, 143, 62, 0.35)',
+      }}
+    >
+      {/* Left: Medal & Prize Badge */}
+      <div className="flex-1 min-w-0 space-y-1.5 text-left">
+        <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/80 text-[#9D5536]">
+          <span>{trophy.medalEmoji}</span>
+          <span>{t(lang, `五子棋第 ${trophy.winNumber} 胜`, `Gomoku Win #${trophy.winNumber}`)}</span>
+        </div>
+        <div className="font-serif-editorial text-xs sm:text-sm font-bold leading-snug text-[#2B2620] line-clamp-2">
+          {t(lang, trophy.prizeZh, trophy.prizeEn)}
+        </div>
+        <div className="text-[11px] font-semibold text-[#3D5B4D]">
+          {t(lang, `🏆 授予 ${trophy.winnerName}`, `🏆 For ${trophy.winnerName}`)} · {trophy.scoreText}
+        </div>
+      </div>
+
+      {/* Right: Mini 11x11 Winning Board Snapshot */}
+      <svg
+        viewBox="0 0 120 120"
+        className="w-24 h-24 shrink-0 rounded-lg shadow-xs"
+        style={{ backgroundColor: '#E8D8BE', border: '1px solid rgba(120,88,52,0.35)' }}
+        aria-hidden="true"
+      >
+        {Array.from({ length: 11 }).map((_, i) => {
+          const p = 10 + i * 10;
+          return (
+            <g key={i} stroke="rgba(104,78,49,0.42)" strokeWidth="0.7">
+              <line x1="10" y1={p} x2="110" y2={p} />
+              <line x1={p} y1="10" x2={p} y2="110" />
+            </g>
+          );
+        })}
+        {trophy.board.slice(0, 121).map((cell, idx) => {
+          if (cell === 0) return null;
+          const r = Math.floor(idx / 11);
+          const c = idx % 11;
+          const cx = 10 + c * 10;
+          const cy = 10 + r * 10;
+          return (
+            <g key={idx}>
+              {winSet.has(idx) && <circle cx={cx} cy={cy} r="5.1" fill="#E6B84C" />}
+              <circle cx={cx} cy={cy} r="3.9" fill={cell === 1 ? '#2F4F3E' : '#B85C3B'} />
+            </g>
+          );
+        })}
+      </svg>
+    </div>
   );
 }
 
@@ -1179,17 +1245,19 @@ export function DoodleWallPanel({
         </div>
         )}
       </section>
+        </>
+      )}
 
-      {/* Pinned Note Wall (Free Doodle Only!) */}
-      {activeMode === 'free' && (
+      {/* Unified Cork/Note Wall (Pinned Drawings + Gomoku Victory Medals! Visible under Free Doodle & Gomoku!) */}
+      {activeMode !== 'pictionary' && (
       <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="space-y-0.5">
           <h3 className="font-serif-editorial text-base font-semibold">
-            {t(lang, `窗台纸条墙（${wallNotes.length}/12）`, `Windowsill Note Wall (${wallNotes.length}/12)`)}
+            {t(lang, `窗台纸条墙 · 钉子板（${wallNotes.length}/16）`, `Windowsill Note & Medal Wall (${wallNotes.length}/16)`)}
           </h3>
-          <span className="text-xs" style={{ color: 'var(--ink-faint)' }}>
-            {t(lang, '留存最近 12 张共同记忆', 'Keeps latest 12 keepsakes')}
-          </span>
+          <p className="text-xs" style={{ color: 'var(--ink-faint)' }}>
+            {t(lang, '一起画的涂鸦与赢下的五子棋荣誉奖牌，都会钉在这里留念', 'Your pinned sketches & Gomoku victory medals live here')}
+          </p>
         </div>
 
         {wallNotes.length === 0 ? (
@@ -1199,8 +1267,8 @@ export function DoodleWallPanel({
           >
             {t(
               lang,
-              '纸条墙还空着呢，画点什么钉上来留个纪念吧',
-              'The note wall is waiting for your first shared sketch'
+              '钉子板还空着呢，画点什么钉上来，或赢一局五子棋领走第一枚奖牌吧',
+              'The board is empty — pin a sketch or win a Gomoku round for your first medal'
             )}
           </div>
         ) : (
@@ -1213,15 +1281,19 @@ export function DoodleWallPanel({
                   className="rounded-2xl p-3 space-y-2.5"
                   style={{
                     backgroundColor: 'var(--bg-muted)',
-                    border: '1px solid var(--border-warm)',
+                    border: `1px solid ${note.trophy ? 'rgba(191,143,62,0.45)' : 'var(--border-warm)'}`,
                   }}
                 >
-                  <MiniNoteCanvas
-                    strokes={note.strokes}
-                    bg={canvasBg}
-                    template={note.template}
-                    lang={lang}
-                  />
+                  {note.trophy?.kind === 'gomoku' ? (
+                    <MiniGomokuTrophyCard trophy={note.trophy} lang={lang} />
+                  ) : (
+                    <MiniNoteCanvas
+                      strokes={note.strokes}
+                      bg={canvasBg}
+                      template={note.template}
+                      lang={lang}
+                    />
+                  )}
                   {note.caption && (
                     <p className="text-xs leading-relaxed font-medium px-0.5">{note.caption}</p>
                   )}
@@ -1241,6 +1313,21 @@ export function DoodleWallPanel({
                       <button
                         type="button"
                         onClick={() => {
+                          if (note.trophy?.kind === 'gomoku') {
+                            const out = generateGomokuTrophyPolaroid({
+                              lang,
+                              winnerName: note.trophy.winnerName,
+                              medalEmoji: note.trophy.medalEmoji,
+                              prizeTitle: t(lang, note.trophy.prizeZh, note.trophy.prizeEn),
+                              winNumber: note.trophy.winNumber,
+                              scoreText: note.trophy.scoreText,
+                              board: note.trophy.board,
+                              winningLine: note.trophy.winningLine,
+                              createdAt: note.createdAt,
+                            });
+                            if (out) onOpenPolaroid(out);
+                            return;
+                          }
                           const coAuthorIds = Array.from(new Set(note.strokes.map((s) => s.authorId)));
                           const coAuthors = coAuthorIds
                             .map((id) => members.find((m) => m.id === id)?.nickname)
@@ -1255,7 +1342,7 @@ export function DoodleWallPanel({
                           });
                           if (out) onOpenPolaroid(out);
                         }}
-                        aria-label={t(lang, '预览保存明信片', 'Preview postcard')}
+                        aria-label={t(lang, '预览保存拍立得', 'Preview Polaroid')}
                         className="w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer"
                         style={{ backgroundColor: 'var(--bg-card)', color: 'var(--sage)' }}
                       >
@@ -1286,8 +1373,6 @@ export function DoodleWallPanel({
           </div>
         )}
       </section>
-      )}
-        </>
       )}
     </div>
   );
