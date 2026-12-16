@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import type {
   AvatarId,
+  BucketItem,
   CatAccessoryId,
   CatCompanionState,
   CatPetEvent,
@@ -32,6 +33,7 @@ import type {
   SillPokeTarget,
   SoundscapeState,
   SoundTrackId,
+  SyncHoldState,
   TimeCapsule,
   VaultRoomEntry,
   WallNote,
@@ -145,6 +147,7 @@ async function hashPasscode(code: string): Promise<string> {
 export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespace<NookRoom> }> {
   private sql: SqlStorage;
   private activeStrokes = new Map<string, { board: DoodleBoardId; stroke: DoodleStroke }>();
+  private syncHolders = new Map<string, number>();
   private httpHeartbeats = new Map<string, number>();
   private stateSeq = Math.floor(Date.now() % 1_000_000_000);
 
@@ -511,13 +514,34 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       .filter((x): x is WhisperNote => x !== null);
   }
 
+  private getBucketList(): BucketItem[] {
+    const raw = this.getKV<BucketItem[]>('bucket_list');
+    return Array.isArray(raw) ? raw : [];
+  }
+
+  private getSyncHoldState(now = Date.now()): SyncHoldState {
+    for (const [id, ts] of this.syncHolders.entries()) {
+      if (now - ts > 8000) this.syncHolders.delete(id);
+    }
+    const meta = this.getKV<{ lastBurstAt: number | null; burstCount: number }>('sync_hold_meta') ?? {
+      lastBurstAt: null,
+      burstCount: 0,
+    };
+    return {
+      holderIds: Array.from(this.syncHolders.keys()),
+      lastBurstAt: meta.lastBurstAt,
+      burstCount: meta.burstCount,
+    };
+  }
+
   private computeRev(members: RoomMember[], focus: FocusState, unlockedCapsules = 0): string {
     const onlineKey = members
       .filter((m) => m.online)
       .map((m) => m.id)
       .sort()
       .join(',');
-    return `${this.stateSeq}:${onlineKey}:${focus.active ? 1 : 0}:${unlockedCapsules}`;
+    const holdKey = Array.from(this.syncHolders.keys()).sort().join(',');
+    return `${this.stateSeq}:${onlineKey}:${focus.active ? 1 : 0}:${unlockedCapsules}:${holdKey}`;
   }
 
   private buildSnapshotFor(viewerId: string): RoomSnapshot | null {
@@ -638,6 +662,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       gomoku,
       catCompanion,
       dailyFortune,
+      bucketList: this.getBucketList(),
+      syncHold: this.getSyncHoldState(now),
     };
   }
 
@@ -1116,6 +1142,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         initialSoundTrack?: SoundTrackId;
         initialPrompt?: { packId: PromptPackId; promptId: string; answer: string };
         initialWhisper?: string;
+        initialMode?: 'quiz' | 'pictionary';
       };
 
       const existing = this.getMeta();
@@ -1207,6 +1234,48 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         }
       }
 
+      if (body.initialMode === 'quiz') {
+        const defaultQuizId =
+          meta.vibe === 'besties'
+            ? 'bestie_quiz'
+            : new Date(now).getUTCMonth() === 11
+            ? 'christmas_quiz'
+            : 'lifestyle_quiz';
+        const qr: QuizRoundState = {
+          roundId: crypto.randomUUID().slice(0, 10),
+          quizId: defaultQuizId,
+          startedBy: body.memberId,
+          createdAt: now,
+          submittedIds: [],
+          answers: {},
+          revealed: false,
+          revealedAt: null,
+        };
+        this.setKV('quiz_round', qr);
+      } else if (body.initialMode === 'pictionary') {
+        const picked = pickRandomPictionaryWord();
+        const pic: PictionaryState = {
+          roundId: crypto.randomUUID().slice(0, 10),
+          active: true,
+          drawerId: body.memberId,
+          wordId: picked.id,
+          wordZh: picked.zh,
+          wordEn: picked.en,
+          categoryZh: picked.categoryZh,
+          categoryEn: picked.categoryEn,
+          wordLengthZh: Array.from(picked.zh).length,
+          hintRevealed: false,
+          firstCharZh: Array.from(picked.zh)[0] ?? '',
+          firstCharEn: picked.en.slice(0, 1).toUpperCase(),
+          solved: false,
+          guesses: [],
+          streakCount: 0,
+          createdAt: now,
+        };
+        this.setKV('pictionary', pic);
+        this.setKV('pictionary_strokes', []);
+      }
+
       return Response.json({ ok: true, roomId: meta.roomId, memberId: body.memberId });
     }
 
@@ -1227,7 +1296,15 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         members.some((m) => m.online && (!viewerId || m.id !== viewerId));
       const round = this.getPromptRound();
       const quiz = this.getKV<QuizRoundState>('quiz_round');
+      const pic = this.getKV<PictionaryState>('pictionary');
+      const picStrokes = this.getPictionaryStrokes();
       const gomoku = this.getKV<GomokuState>('gomoku');
+      const activeChallenge: 'quiz' | 'pictionary' | null =
+        quiz && !quiz.revealed && quiz.submittedIds.length > 0
+          ? 'quiz'
+          : pic && pic.active && !pic.solved && picStrokes.length > 0
+          ? 'pictionary'
+          : null;
       const hasPendingPrompt = Boolean(
         (round && !round.revealed && round.submittedIds.length > 0) ||
           (quiz && !quiz.revealed && quiz.submittedIds.length > 0)
@@ -1299,6 +1376,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
             })),
         warmthPoints: meta.warmthPoints,
         hasPendingPrompt: isPrivateSealed ? false : hasPendingPrompt,
+        activeChallenge: isPrivateSealed ? null : activeChallenge,
         promptWaitingOnMe,
         capsuleNeedsAttention,
         lastActivityAt: meta.lastActivityAt ?? meta.createdAt,
@@ -2550,6 +2628,89 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         }
         break;
       }
+
+      case 'sync_hold': {
+        if (msg.holding) {
+          this.syncHolders.set(memberId, now);
+        } else {
+          this.syncHolders.delete(memberId);
+        }
+        const curState = this.getSyncHoldState(now);
+        if (msg.burst && curState.holderIds.length >= 2) {
+          const prevMeta = this.getKV<{ lastBurstAt: number | null; burstCount: number }>(
+            'sync_hold_meta'
+          ) ?? { lastBurstAt: null, burstCount: 0 };
+          if (!prevMeta.lastBurstAt || now - prevMeta.lastBurstAt > 3500) {
+            const nextMeta = {
+              lastBurstAt: now,
+              burstCount: prevMeta.burstCount + 1,
+            };
+            this.setKV('sync_hold_meta', nextMeta);
+            this.syncHolders.clear();
+            this.addWarmth(WARMTH_REWARDS.nudge);
+            this.broadcastToAll({
+              type: 'sync_hold',
+              state: { holderIds: [], lastBurstAt: nextMeta.lastBurstAt, burstCount: nextMeta.burstCount },
+            });
+            this.broadcastSnapshots();
+            break;
+          }
+        }
+        this.broadcastToAll({ type: 'sync_hold', state: curState });
+        break;
+      }
+
+      case 'bucket_add': {
+        const text = clampText(msg.text, 60);
+        if (!text) break;
+        const list = this.getBucketList();
+        if (list.length >= 30) break;
+        const sender = this.getMembers().find((m) => m.id === memberId);
+        const item: BucketItem = {
+          id: crypto.randomUUID().slice(0, 10),
+          text,
+          createdBy: memberId,
+          createdByName: sender?.nickname ?? 'Guest',
+          createdAt: now,
+          done: false,
+        };
+        this.setKV('bucket_list', [item, ...list]);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'bucket_toggle': {
+        const list = this.getBucketList();
+        const target = list.find((i) => i.id === msg.itemId);
+        if (!target) break;
+        const sender = this.getMembers().find((m) => m.id === memberId);
+        const nextDone = !target.done;
+        target.done = nextDone;
+        if (nextDone) {
+          target.doneAt = now;
+          target.doneByName = sender?.nickname ?? 'Guest';
+          const note = clampText(msg.memoryNote, 80);
+          if (note) target.memoryNote = note;
+          this.addWarmth(WARMTH_REWARDS.note);
+        } else {
+          delete target.doneAt;
+          delete target.doneByName;
+          delete target.memoryNote;
+        }
+        this.setKV('bucket_list', list);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'bucket_delete': {
+        const list = this.getBucketList();
+        const next = list.filter((i) => i.id !== msg.itemId);
+        if (next.length !== list.length) {
+          this.setKV('bucket_list', next);
+          this.broadcastSnapshots();
+        }
+        break;
+      }
     }
 
     return { nudgeEvent, catPetted, sillPoked };
@@ -2687,6 +2848,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       // Update last_seen_at & clear bootstrap HTTP heartbeat on disconnect so departure reflects immediately
       this.sql.exec('UPDATE members SET last_seen_at = ? WHERE id = ?', Date.now(), att.memberId);
       this.httpHeartbeats.delete(att.memberId);
+      this.syncHolders.delete(att.memberId);
       ws.serializeAttachment({ memberId: null } satisfies WsAttachment);
       this.stateSeq++;
       this.broadcastSnapshots();

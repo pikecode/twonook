@@ -511,6 +511,7 @@ export default {
           avatar: body.avatar ?? 'cat',
           vibe: body.vibe ?? 'justus',
           passcode: body.passcode ?? '',
+          initialMode: body.initialMode,
         }),
       });
 

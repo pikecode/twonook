@@ -8,6 +8,7 @@ import type {
   PictionaryState,
   QuizRoundState,
   RoomMember,
+  SyncHoldState,
 } from '@shared/protocol';
 import { audioEngine } from '@web/lib/audioEngine';
 import { triggerHaptic } from '@web/lib/storage';
@@ -19,6 +20,7 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react';
+import { SyncHoldOrb } from './SyncHoldOrb';
 
 interface PlayHubStripProps {
   lang: Lang;
@@ -29,10 +31,12 @@ interface PlayHubStripProps {
   pictionary: PictionaryState | null;
   gomoku: GomokuState | null;
   dailyFortune: DailyFortuneState | null;
+  syncHold: SyncHoldState | null;
   onLaunchQuiz: () => void;
   onLaunchPictionary: () => void;
   onLaunchGomoku: () => void;
   onDrawDailyFortune: () => void;
+  onSyncHold: (holding: boolean, burst?: boolean) => void;
 }
 
 export function PlayHubStrip({
@@ -44,10 +48,12 @@ export function PlayHubStrip({
   pictionary,
   gomoku,
   dailyFortune,
+  syncHold,
   onLaunchQuiz,
   onLaunchPictionary,
   onLaunchGomoku,
   onDrawDailyFortune,
+  onSyncHold,
 }: PlayHubStripProps) {
   const [fortuneExpanded, setFortuneExpanded] = useState(true);
 
@@ -218,6 +224,15 @@ export function PlayHubStrip({
           </span>
         </button>
       </div>
+
+      {/* 3-Second Dual Sync-Hold Fireworks Orb */}
+      <SyncHoldOrb
+        lang={lang}
+        selfId={selfId}
+        members={members}
+        syncHold={syncHold}
+        onSyncHold={onSyncHold}
+      />
 
       {/* Compact Daily Windowsill Fortune Strip (Anti-KPI: zero streaks, resets gently each day) */}
       <div

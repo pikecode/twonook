@@ -58,6 +58,7 @@ import { NookSwitcher } from './NookSwitcher';
 import { NudgeStageOverlay } from './NudgeAnimations';
 import { PlayHubStrip } from './PlayHubStrip';
 import { QuietPresencePanel } from './QuietPresencePanel';
+import { SyncBurstOverlay } from './SyncBurstOverlay';
 import { WindowsillStage } from './WindowsillStage';
 
 const CatCompanionModal = lazy(() =>
@@ -97,6 +98,7 @@ interface ActiveRipple {
 
 interface RoomViewProps {
   roomId: string;
+  initialGoMode?: 'quiz' | 'pictionary' | null;
   lang: Lang;
   isDark: boolean;
   onToggleLang: () => void;
@@ -122,6 +124,7 @@ function resolveInitialIdentity(roomId: string) {
 
 export function RoomView({
   roomId,
+  initialGoMode = null,
   lang,
   isDark,
   onToggleLang,
@@ -138,10 +141,16 @@ export function RoomView({
     allowDuplicateName?: boolean;
   } | null>(() => resolveInitialIdentity(roomId));
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>('presence');
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
+    initialGoMode === 'quiz' ? 'prompt' : initialGoMode === 'pictionary' ? 'doodle' : 'presence'
+  );
   const [promptSubMode, setPromptSubMode] = useState<PromptSubMode>('quiz');
-  const [playSubMode, setPlaySubMode] = useState<PlaySubMode>('free');
+  const [playSubMode, setPlaySubMode] = useState<PlaySubMode>(() =>
+    initialGoMode === 'pictionary' ? 'pictionary' : 'free'
+  );
   const [showCatModal, setShowCatModal] = useState(false);
+  const [syncBurstCount, setSyncBurstCount] = useState<number | null>(null);
+  const [justJoinedFromInvite, setJustJoinedFromInvite] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [showKeepsakes, setShowKeepsakes] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -188,6 +197,8 @@ export function RoomView({
   const prevPictionarySolvedRef = useRef<string | null>(null);
   const prevGomokuWinKeyRef = useRef<string | null>(null);
   const prevCatActionAtRef = useRef<number | null>(null);
+  const prevSyncBurstAtRef = useRef<number | null | undefined>(undefined);
+  const autoRoutedChallengeRef = useRef(false);
   const prevStageRef = useRef<number | null>(null);
   const prevPartnerPresentRef = useRef<boolean | null>(null);
   const prevPartnerOnlineRef = useRef<boolean | null>(null);
@@ -751,6 +762,41 @@ export function RoomView({
     }
   }, [snapshot?.catCompanion, lang]);
 
+  // Trigger celebratory full-screen meteor/firework burst whenever 3s dual sync-hold completes!
+  useEffect(() => {
+    const sh = snapshot?.syncHold;
+    if (!sh) return;
+    if (prevSyncBurstAtRef.current === undefined) {
+      prevSyncBurstAtRef.current = sh.lastBurstAt;
+      return;
+    }
+    if (sh.lastBurstAt && sh.lastBurstAt !== prevSyncBurstAtRef.current) {
+      prevSyncBurstAtRef.current = sh.lastBurstAt;
+      audioEngine.playGentleChime('jingle');
+      audioEngine.playGentleChime('reveal');
+      triggerHaptic([24, 40, 28, 40, 36]);
+      setSyncBurstCount(sh.burstCount || 1);
+      window.setTimeout(() => setSyncBurstCount(null), 4600);
+    }
+  }, [snapshot?.syncHold?.lastBurstAt, snapshot?.syncHold?.burstCount]);
+
+  // If an invited partner JUST stepped in from JoinRoomView and the host left an active quiz/pictionary challenge, auto-focus it!
+  useEffect(() => {
+    if (!justJoinedFromInvite || autoRoutedChallengeRef.current || !snapshot || !selfId) return;
+    autoRoutedChallengeRef.current = true;
+    const qr = snapshot.quizRound;
+    if (qr && !qr.revealed && qr.submittedIds.some((id) => id !== selfId) && !qr.submittedIds.includes(selfId)) {
+      setPromptSubMode('quiz');
+      setActiveTab('prompt');
+      return;
+    }
+    const pic = snapshot.pictionary;
+    if (pic && pic.active && !pic.solved && pic.drawerId !== selfId) {
+      setPlaySubMode('pictionary');
+      setActiveTab('doodle');
+    }
+  }, [justJoinedFromInvite, snapshot, selfId]);
+
   useEffect(() => {
     const sound = snapshot?.soundscape;
     if (!sound || !sound.active) {
@@ -935,6 +981,9 @@ export function RoomView({
             );
             window.setTimeout(() => setArrivalToast(null), 5000);
           }
+          if (!nextId.reclaim) {
+            setJustJoinedFromInvite(true);
+          }
           setIdentity(nextId);
         }}
       />
@@ -1014,6 +1063,11 @@ export function RoomView({
 
   return (
     <div className="min-h-screen pb-24 sm:pb-12 relative">
+      {/* Celebratory 3-Second Dual Sync-Hold Fireworks & Meteor Shower */}
+      {syncBurstCount !== null && (
+        <SyncBurstOverlay lang={lang} burstCount={syncBurstCount} isDark={isDark} />
+      )}
+
       {/* Bespoke Gentle Nudge Animations & Floating Toast Overlay */}
       <div aria-live="polite">
         {(ripples.length > 0 || unlockToast || arrivalToast || focusToast) && (
@@ -1427,6 +1481,7 @@ export function RoomView({
             pictionary={snapshot.pictionary ?? null}
             gomoku={snapshot.gomoku ?? null}
             dailyFortune={snapshot.dailyFortune ?? null}
+            syncHold={snapshot.syncHold ?? null}
             onLaunchQuiz={() => {
               setPromptSubMode('quiz');
               handleSwitchTab('prompt');
@@ -1440,6 +1495,7 @@ export function RoomView({
               handleSwitchTab('doodle');
             }}
             onDrawDailyFortune={() => send({ type: 'draw_daily_fortune' })}
+            onSyncHold={(holding, burst) => send({ type: 'sync_hold', holding, burst })}
           />
           <QuietPresencePanel
             lang={lang}
@@ -1448,6 +1504,7 @@ export function RoomView({
             recentNudge={snapshot.recentNudge}
             whispers={snapshot.whispers ?? []}
             timeCapsules={snapshot.timeCapsules ?? []}
+            bucketList={snapshot.bucketList ?? []}
             seenWhisperBaseline={seenWhisperBaselineRef.current}
             serverNow={snapshot.serverNow}
             members={snapshot.members}
@@ -1465,6 +1522,11 @@ export function RoomView({
               send({ type: 'seal_capsule', capsuleId, letter })
             }
             onDeleteCapsule={(capsuleId) => send({ type: 'delete_capsule', capsuleId })}
+            onBucketAdd={(text) => send({ type: 'bucket_add', text })}
+            onBucketToggle={(itemId, memoryNote) =>
+              send({ type: 'bucket_toggle', itemId, memoryNote })
+            }
+            onBucketDelete={(itemId) => send({ type: 'bucket_delete', itemId })}
             onToggleSound={handleToggleSound}
             onChangeVolume={(vol) => {
               setLocalVolume(vol);

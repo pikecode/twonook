@@ -1266,3 +1266,229 @@ export function generateQuizReportPolaroid(input: QuizReportPolaroidInput): Expo
     title: input.lang === 'zh' ? 'TwoNook 默契 5 连测战报' : 'TwoNook 5-Round Sync Report',
   };
 }
+
+export interface PictionaryReportInput {
+  lang: Lang;
+  word: string;
+  drawerName: string;
+  guesserName: string;
+  strokes: DoodleStroke[];
+  guesses: { authorName: string; text: string; correct: boolean }[];
+  streakCount: number;
+}
+
+/**
+ * Generates a hilarious 1080×1440 "Masterpiece Verdict / 灵魂画手鉴定书" Polaroid PNG
+ * pairing the drawer's sketch with the guesser's funniest wrong guesses + stamp verdict!
+ */
+export function generatePictionaryReportPolaroid(
+  input: PictionaryReportInput
+): ExportedPolaroid | null {
+  const canvas = document.createElement('canvas');
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  drawPaperBackdrop(ctx);
+
+  const wrongGuesses = input.guesses.filter((g) => !g.correct).slice(-3);
+  const totalTries = Math.max(1, input.guesses.length);
+
+  // Determine witty verdict stamp based on attempt count
+  const verdict =
+    totalTries <= 1
+      ? {
+          stampZh: '一发入魂 · 心有灵犀',
+          stampEn: '1-SHOT TELEPATHY',
+          roastZh: '这画技都能一秒猜中，你们俩绝对共用一个大脑。',
+          roastEn: 'Guessed on try #1 — you two clearly share one brain cell.',
+          color: '#3D5B4D',
+        }
+      : totalTries <= 3
+      ? {
+          stampZh: '抽象派 · 达芬奇在世',
+          stampEn: 'ABSTRACT MASTERPIECE',
+          roastZh: '画风清奇但灵魂到位，好在对方懂你的脑回路。',
+          roastEn: 'Wildly abstract lines, yet somehow your partner decoded it.',
+          color: '#9D5536',
+        }
+      : {
+          stampZh: '极限破译 · 全靠爱在猜',
+          stampEn: 'PURE LOVE DECODED',
+          roastZh: `歪楼了 ${wrongGuesses.length} 次居然还能圆回来，这份默契值得颁个奖。`,
+          roastEn: `${wrongGuesses.length} chaotic detours later and STILL got it right.`,
+          color: '#8F642B',
+        };
+
+  // Top Header + Stamp
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#9D5536';
+  ctx.font = `600 22px ${SANS_FONT}`;
+  ctx.fillText(
+    input.lang === 'zh' ? 'TWONOOK · 灵魂画手鉴定委员会' : 'TWONOOK · ART CRITIC BUREAU',
+    102,
+    136
+  );
+
+  ctx.fillStyle = '#1F2220';
+  ctx.font = `700 48px ${SERIF_FONT}`;
+  ctx.fillText(input.lang === 'zh' ? '灵魂画手鉴定书' : 'Masterpiece Verdict', 100, 198);
+
+  // Tilted editorial stamp pill on top-right
+  ctx.save();
+  ctx.translate(WIDTH - 220, 168);
+  ctx.rotate(0.08);
+  drawRoundedRect(ctx, -148, -32, 296, 64, 14);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  ctx.strokeStyle = verdict.color;
+  ctx.lineWidth = 3.5;
+  ctx.stroke();
+  ctx.fillStyle = verdict.color;
+  ctx.font = `700 22px ${SANS_FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillText(input.lang === 'zh' ? verdict.stampZh : verdict.stampEn, 0, 8);
+  ctx.restore();
+
+  // Framed 4:3 Masterpiece Canvas
+  const artW = 860;
+  const artH = 600;
+  const artX = (WIDTH - artW) / 2;
+  const artY = 238;
+
+  drawRoundedRect(ctx, artX - 16, artY - 16, artW + 32, artH + 32, 32);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(58, 66, 60, 0.14)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Subtle dot-grid paper backdrop inside frame
+  ctx.save();
+  drawRoundedRect(ctx, artX, artY, artW, artH, 20);
+  ctx.clip();
+  ctx.fillStyle = '#FAF6EF';
+  ctx.fillRect(artX, artY, artW, artH);
+  ctx.fillStyle = 'rgba(61, 91, 77, 0.14)';
+  for (let gx = artX + 20; gx < artX + artW; gx += 28) {
+    for (let gy = artY + 20; gy < artY + artH; gy += 28) {
+      ctx.beginPath();
+      ctx.arc(gx, gy, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  renderStrokesToCanvas(ctx, input.strokes, artX, artY, artW, artH, '#FAF6EF', true);
+  ctx.restore();
+
+  // Artist signature tag bottom-right of canvas
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#6A655C';
+  ctx.font = `600 20px ${SANS_FONT}`;
+  ctx.fillText(
+    input.lang === 'zh' ? `画手：${input.drawerName}` : `Artist: ${input.drawerName}`,
+    artX + artW - 18,
+    artY + artH - 16
+  );
+
+  // Answer Banner + Streak
+  const ansY = artY + artH + 74;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#3D5B4D';
+  ctx.font = `600 24px ${SANS_FONT}`;
+  ctx.fillText(
+    input.lang === 'zh' ? '本题真身' : 'SECRET WORD',
+    110,
+    ansY - 10
+  );
+
+  ctx.fillStyle = '#1F2220';
+  ctx.font = `700 44px ${SERIF_FONT}`;
+  ctx.fillText(`「${input.word}」`, 220, ansY - 4);
+
+  if (input.streakCount > 0) {
+    const streakLabel =
+      input.lang === 'zh' ? `🔥 连胜 ${input.streakCount} 轮` : `🔥 Streak ${input.streakCount}`;
+    ctx.font = `600 22px ${SANS_FONT}`;
+    const sw = ctx.measureText(streakLabel).width + 36;
+    drawRoundedRect(ctx, WIDTH - 110 - sw, ansY - 40, sw, 46, 23);
+    ctx.fillStyle = '#E6EEE9';
+    ctx.fill();
+    ctx.fillStyle = '#3D5B4D';
+    ctx.textAlign = 'center';
+    ctx.fillText(streakLabel, WIDTH - 110 - sw / 2, ansY - 10);
+  }
+
+  // Chaotic Guess Transcript Card
+  const boxY = ansY + 26;
+  const boxH = 266;
+  drawRoundedRect(ctx, 102, boxY, WIDTH - 204, boxH, 26);
+  ctx.fillStyle = '#F7F2E9';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(58, 66, 60, 0.12)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#6A655C';
+  ctx.font = `600 21px ${SANS_FONT}`;
+  ctx.fillText(
+    input.lang === 'zh'
+      ? `猜词实录（${input.guesserName} 共猜了 ${totalTries} 次）`
+      : `Guess Log (${input.guesserName} · ${totalTries} tries)`,
+    132,
+    boxY + 42
+  );
+
+  // Render wrong guesses + winning guess pills
+  let pillX = 132;
+  let pillY = boxY + 68;
+  const maxRight = WIDTH - 132;
+  const itemsToShow = [
+    ...wrongGuesses.map((g) => ({ text: `${g.text} ✕`, ok: false })),
+    { text: `${input.word} ✓`, ok: true },
+  ];
+
+  ctx.font = `600 22px ${SANS_FONT}`;
+  for (const item of itemsToShow) {
+    const tw = ctx.measureText(item.text).width;
+    const pw = Math.min(maxRight - 132, tw + 40);
+    if (pillX + pw > maxRight) {
+      pillX = 132;
+      pillY += 56;
+    }
+    drawRoundedRect(ctx, pillX, pillY, pw, 44, 22);
+    ctx.fillStyle = item.ok ? '#3D5B4D' : '#FFFFFF';
+    ctx.fill();
+    if (!item.ok) {
+      ctx.strokeStyle = 'rgba(157, 85, 54, 0.35)';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    }
+    ctx.fillStyle = item.ok ? '#FAF6EE' : '#9D5536';
+    ctx.textAlign = 'left';
+    ctx.fillText(item.text, pillX + 20, pillY + 30);
+    pillX += pw + 14;
+  }
+
+  // Roast commentary line at bottom of box
+  ctx.fillStyle = '#3A3E3B';
+  ctx.font = `500 23px ${SERIF_FONT}`;
+  const roastText = input.lang === 'zh' ? `评语：${verdict.roastZh}` : `Verdict: ${verdict.roastEn}`;
+  const roastLines = wrapLines(ctx, roastText, WIDTH - 268, 2);
+  roastLines.forEach((line, idx) => {
+    ctx.fillText(line, 132, boxY + 200 + idx * 34);
+  });
+
+  const dateStr = new Date().toLocaleDateString(
+    input.lang === 'zh' ? 'zh-CN' : 'en-US',
+    { year: 'numeric', month: 'short', day: 'numeric' }
+  );
+  drawFooter(ctx, dateStr, input.lang);
+
+  return {
+    dataUrl: canvas.toDataURL('image/png'),
+    filename: `twonook-pictionary-verdict-${Date.now().toString(36)}.png`,
+    title: input.lang === 'zh' ? 'TwoNook 灵魂画手鉴定书' : 'TwoNook Masterpiece Verdict',
+  };
+}

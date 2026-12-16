@@ -83,11 +83,16 @@
       - **双人你画我猜 + 不限时 11×11 温柔五子棋**：新增 `src/shared/pictionaryWords.ts`（44 个趣味双语词库与模糊命中判定）与 `GomokuPanel.tsx`（11×11 暖木棋盘、青玉 vs 暖陶棋子、四方向五子连珠判定与金环高亮、双端计分与换手再来）；`DoodleWallPanel.tsx` 升级为 `自由画板 / 你画我猜 / 五子棋` 3 模式切换——**「自由画板」与「你画我猜」拥有完全独立的后端画布数据（`doodleStrokes` vs `pictionaryStrokes`）**，互不清空、互不串底图模板，且服务端严格锁定猜词方防误画；同时针对移动端新增 **画布滑动防误触保护**（触屏默认上下滑顺畅滚动、轻点一键解锁画画、画布右上角「恢复滑动」随时切回，并屏蔽多指误触）。
       - **第 1 天即活起来的共享窗台小猫 & 今日窗台一签**：`WindowsillStage.tsx` 移除小猫 Stage 5 门槛，新房首日即可在窗台点击共享小猫打开 `CatCompanionModal.tsx`（喂小鱼干只增不减、挠下巴、5 套双端同步装扮：原味/圣诞帽/暖围巾/小领结/酷墨镜、同步改名）；新增 `src/shared/dailyContent.ts`（12 签反 KPI 暖心签文，UTC+8 按日自然刷新，零断签惩罚）。
       - **首屏直达互动入口（PlayHubStrip）**：`PlayHubStrip.tsx` 紧贴窗台下方，一键直达 `默契 5 连测 / 你画我猜 / 五子棋`（实时动态徽章提示「等你答完 / TA 在画 / 轮到你」）与可展开的 `今日窗台一签`，底部 Tab 3 升级为「涂鸦游乐」。
-  - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 5 大 v2.0 引擎后端 E2E & 服务端脱敏断言 + Playwright `390×844` 移动端 5 幕实机视觉验证（0 报错、0 溢出）全部通过，代码已推送至 `git@github.com:pikecode/twonook.git` 并部署至 `https://twonook.com`。
+    - **传播钩子 × 心动峰值 × 长期沉淀（v2.1）**：
+      - **「先玩再甩链接」首页悬念直通车 & B 端直达悬念**：`LandingView.tsx` 在开房主按钮下方新增「先测 5 题默契 / 先画一笔给 TA 猜」直通入口（`POST /api/rooms` 支持 `initialMode` 自动预开题并直达首题/白纸画布）；`/internal/meta` 对 1/2 开放房间返回 `activeChallenge`（2/2 满员/锁定房依然严格脱敏），`JoinRoomView.tsx` 首屏展示强悬念卡片（如「⚡ Peak 刚答完 30 秒默契 5 连测，填昵称马上解锁分数！」）且入座后自动跳到对应挑战页。
+      - **《灵魂画手鉴定书》爆笑 3:4 拍立得**：`polaroidExport.ts` 新增 `generatePictionaryReportPolaroid()`（`1080×1440`），自动拼合原画、斜盖印章评级（「一发入魂 · 心有灵犀 / 抽象派 · 达芬奇在世 / 极限破译 · 全靠爱在猜」）、猜错的离谱猜词气泡与吐槽评语，天然适合微信群与朋友圈传播。
+      - **双人同时按住 3 秒 · 同频流星烟花**：新增 `SyncHoldOrb.tsx`、`SyncBurstOverlay.tsx` 与 `NookRoom.ts` 实时 `sync_hold` 协议（支持 WebSocket 毫秒同步与 HTTP/2 兜底），双人同时按住屏幕 3 秒渐强微震蓄力，满 3 秒全屏绽放非遮挡流星雨与暖金烟花（尊重 `prefers-reduced-motion`）。
+      - **「一起想做的小事清单」长期沉淀 & 活人感窗台小猫**：新增 `BucketListCard.tsx`（内置 10 条精选双语氛围灵感一键加入、自由写下最多 30 件共同小事、勾选实现不设期限，零 KPI）；`CatCompanionModal.tsx` 新增每日随机暖心/微皮小猫气泡与投喂/挠下巴专属俏皮回应。
+  - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ v2.1 全套后端 E2E & 脱敏断言 + Playwright `390×844` 移动端 5 幕实机视觉验证（0 报错、0 溢出）全部通过，代码已推送至 `git@github.com:pikecode/twonook.git` 并部署至 `https://twonook.com`。
 
 ## 3. 当前状态与下一步计划
 
-目前处于 **v2.0 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
+目前处于 **v2.1 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
 
 - 系统设计与全栈架构：[docs/03-system-architecture.md](03-system-architecture.md)
 - 本地开发、发布与运维：[docs/04-deployment-and-ops.md](04-deployment-and-ops.md)

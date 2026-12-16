@@ -559,6 +559,10 @@ export function useNookSocket({
             break;
           }
 
+          case 'sync_hold':
+            setSnapshot((prev) => (prev ? { ...prev, syncHold: msg.state } : prev));
+            break;
+
           case 'pong':
             if (pongTimerRef.current) {
               window.clearTimeout(pongTimerRef.current);

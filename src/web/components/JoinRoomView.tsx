@@ -552,9 +552,41 @@ export function JoinRoomView({
                     ? t(lang, `${hostName} 在角落里等你`, `${hostName} invited you in`)
                     : t(lang, '欢迎来到两人角落', 'Step into the nook')}
                 </h1>
-                <p className="text-xs" style={{ color: 'var(--ink-soft)' }}>
-                  {t(lang, '填一个属于【你自己】的昵称，3 秒就能同屏听雨聊天', 'Pick YOUR OWN nickname & avatar — 3 seconds to join live')}
-                </p>
+                {meta.activeChallenge === 'quiz' ? (
+                  <div
+                    className="rounded-xl px-3.5 py-2.5 text-xs font-semibold leading-relaxed"
+                    style={{
+                      backgroundColor: 'var(--terracotta-soft)',
+                      color: 'var(--terracotta)',
+                      border: '1px solid var(--terracotta)',
+                    }}
+                  >
+                    {t(
+                      lang,
+                      `⚡ ${hostName || '对方'} 刚答完「30 秒默契 5 连测」，填昵称马上解锁你们的默契分！`,
+                      `⚡ ${hostName || 'Your friend'} just finished a 5-round sync quiz — jump in to unlock your score!`
+                    )}
+                  </div>
+                ) : meta.activeChallenge === 'pictionary' ? (
+                  <div
+                    className="rounded-xl px-3.5 py-2.5 text-xs font-semibold leading-relaxed"
+                    style={{
+                      backgroundColor: 'var(--sage-soft)',
+                      color: 'var(--sage)',
+                      border: '1px solid var(--sage)',
+                    }}
+                  >
+                    {t(
+                      lang,
+                      `🎨 ${hostName || '对方'} 刚画了一幅灵魂画作，填昵称马上来猜 TA 画了啥！`,
+                      `🎨 ${hostName || 'Your friend'} just sketched a mystery word — jump in and guess it!`
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs" style={{ color: 'var(--ink-soft)' }}>
+                    {t(lang, '填一个属于【你自己】的昵称，3 秒就能同屏听雨聊天', 'Pick YOUR OWN nickname & avatar — 3 seconds to join live')}
+                  </p>
+                )}
               </div>
 
               {/* Duplicate Name / Returning Host Guard — stops host from self-occupying Seat 2! */}
