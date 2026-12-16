@@ -285,7 +285,11 @@ export function WindowsillStage({
             {localMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
             <span>
               {soundscape.track === 'rain' && t(lang, '细雨', 'Rain')}
+              {soundscape.track === 'ocean' && t(lang, '海浪', 'Ocean')}
               {soundscape.track === 'fireplace' && t(lang, '暖炉', 'Hearth')}
+              {soundscape.track === 'christmas' && t(lang, '圣诞歌', 'Jingle')}
+              {soundscape.track === 'stream' && t(lang, '泉水', 'Brook')}
+              {soundscape.track === 'bowl' && t(lang, '颂钵', 'Bowl')}
               {soundscape.track === 'wind' && t(lang, '晚风', 'Breeze')}
               {soundscape.track === 'pink' && t(lang, '粉噪', 'Pink')}
             </span>
@@ -1232,6 +1236,7 @@ export function WindowsillStage({
               {localMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
               <span>
                 {soundscape.track === 'rain' && t(lang, '细雨', 'Rain')}
+                {soundscape.track === 'ocean' && t(lang, '海浪', 'Ocean')}
                 {soundscape.track === 'fireplace' && t(lang, '暖炉', 'Hearth')}
                 {soundscape.track === 'christmas' && t(lang, '圣诞歌', 'Jingle')}
                 {soundscape.track === 'stream' && t(lang, '泉水', 'Brook')}

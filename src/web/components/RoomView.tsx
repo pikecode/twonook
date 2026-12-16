@@ -1499,6 +1499,7 @@ export function RoomView({
           />
           <QuietPresencePanel
             lang={lang}
+            roomVibe={snapshot.vibe}
             soundscape={snapshot.soundscape}
             focus={snapshot.focus}
             recentNudge={snapshot.recentNudge}

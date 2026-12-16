@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { NUDGES, SOUND_TRACKS, t } from '@shared/i18n';
+import { getNudgesForVibe, NUDGES, SOUND_TRACKS, t, VIBES } from '@shared/i18n';
 import type {
   BucketItem,
   FocusState,
   Lang,
   NudgeEvent,
   NudgeId,
+  RelationshipVibe,
   RoomMember,
   SoundscapeState,
   SoundTrackId,
@@ -31,6 +32,7 @@ import {
   Timer,
   Volume2,
   VolumeX,
+  Waves,
   Wind,
   X,
 } from 'lucide-react';
@@ -41,6 +43,7 @@ import { TimeCapsuleCard } from './TimeCapsuleCard';
 
 interface QuietPresencePanelProps {
   lang: Lang;
+  roomVibe: RelationshipVibe;
   soundscape: SoundscapeState;
   focus: FocusState;
   recentNudge: NudgeEvent | null;
@@ -73,6 +76,7 @@ interface QuietPresencePanelProps {
 
 const TRACK_ICONS: Record<SoundTrackId, typeof CloudRain> = {
   rain: CloudRain,
+  ocean: Waves,
   fireplace: Flame,
   christmas: Gift,
   stream: Droplets,
@@ -104,6 +108,7 @@ function formatRelativeAgo(lang: Lang, createdAt: number): string {
 
 export function QuietPresencePanel({
   lang,
+  roomVibe,
   soundscape,
   focus,
   recentNudge,
@@ -206,6 +211,8 @@ export function QuietPresencePanel({
   const visibleWhispers = showAllWhispers ? whispers : whispers.slice(0, 2);
   const partner = members.find((m) => m.id !== selfId) ?? null;
   const latestIsOwn = Boolean(whispers[0] && whispers[0].authorId === selfId);
+  const vibeNudges = getNudgesForVibe(roomVibe);
+  const vibeLabel = VIBES.find((v) => v.id === roomVibe);
 
   const handleCopyWhisperPass = async () => {
     const url = window.location.href.split('?')[0];
@@ -224,19 +231,21 @@ export function QuietPresencePanel({
 
   return (
     <div className="space-y-4">
-      {/* 1. Light, Airy Gentle Nudge Strip (No Heavy Nested Card Wrapper!) */}
+      {/* 1. Light, Airy Vibe-Tailored Gentle Nudge Strip (Adapts to Couple / Besties / Study / Just Us!) */}
       <section aria-label={t(lang, '指尖微碰', 'Gentle Nudge')} className="space-y-2 px-0.5">
         <div className="flex items-baseline justify-between gap-2">
           <h2 className="font-serif-editorial text-base font-semibold">
             {t(lang, '指尖微碰', 'Gentle Nudge')}
           </h2>
           <span className="text-xs" style={{ color: 'var(--ink-faint)' }}>
-            {t(lang, '轻点送出一幕小动画', 'Send a soft animation')}
+            {vibeLabel
+              ? t(lang, `${vibeLabel.zh}专属 · 轻点送小动画`, `${vibeLabel.en} · tap to send`)
+              : t(lang, '轻点送出一幕小动画', 'Send a soft animation')}
           </span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {NUDGES.map((item) => {
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          {vibeNudges.map((item) => {
             const active = recentTappedNudge === item.id;
             return (
               <button
@@ -509,9 +518,7 @@ export function QuietPresencePanel({
                 type="button"
                 aria-pressed={isCurrent}
                 onClick={() => onToggleSound(track.id, !isCurrent)}
-                className={`flex items-start gap-3 p-3 min-h-[68px] rounded-2xl text-left transition-all cursor-pointer active:scale-[0.98] ${
-                  isHoliday ? 'col-span-2' : ''
-                }`}
+                className="flex items-start gap-3 p-3 min-h-[68px] rounded-2xl text-left transition-all cursor-pointer active:scale-[0.98]"
                 style={{
                   backgroundColor: isCurrent
                     ? 'var(--sage-soft)'

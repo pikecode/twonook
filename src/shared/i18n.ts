@@ -63,7 +63,85 @@ export const NUDGES: {
     toastEn: (n) => `${n} says: you did well — take a slow breath`,
     color: '#6C7D8C',
   },
+  {
+    id: 'kiss',
+    zh: '亲一下',
+    en: 'Little kiss',
+    toastZh: (n) => `${n} 偷偷凑过来，轻轻亲了你一下`,
+    toastEn: (n) => `${n} leaned in for a soft little kiss`,
+    color: '#C96D5B',
+  },
+  {
+    id: 'massage',
+    zh: '揉揉肩',
+    en: 'Shoulder rub',
+    toastZh: (n) => `${n} 绕到你身后，轻轻帮你揉了揉酸痛的肩膀`,
+    toastEn: (n) => `${n} gave your tired shoulders a gentle rub`,
+    color: '#B8895A',
+  },
+  {
+    id: 'pat',
+    zh: '摸摸头',
+    en: 'Head pat',
+    toastZh: (n) => `${n} 伸手轻轻揉了揉你的头发：乖啦`,
+    toastEn: (n) => `${n} softly patted your head`,
+    color: '#C79B66',
+  },
+  {
+    id: 'milktea',
+    zh: '递杯奶茶',
+    en: 'Boba treat',
+    toastZh: (n) => `${n} 隔空投喂了一杯七分糖热奶茶，请你喝！`,
+    toastEn: (n) => `${n} slid a warm bubble tea across the sill for you`,
+    color: '#B57B52',
+  },
+  {
+    id: 'gossip',
+    zh: '有瓜速来',
+    en: 'Spill the tea',
+    toastZh: (n) => `${n} 疯狂戳你：快来！有好玩的新鲜事要聊`,
+    toastEn: (n) => `${n} poked you: urgent tea to spill!`,
+    color: '#4F7A65',
+  },
+  {
+    id: 'highfive',
+    zh: '击个掌',
+    en: 'High five',
+    toastZh: (n) => `${n} 伸出手和你响亮地击了个掌：默契满分！`,
+    toastEn: (n) => `${n} gave you an energetic high five!`,
+    color: '#C78A4A',
+  },
+  {
+    id: 'coffee',
+    zh: '递杯咖啡',
+    en: 'Warm coffee',
+    toastZh: (n) => `${n} 悄悄在你手边放了一杯香浓热咖啡，续点能量`,
+    toastEn: (n) => `${n} left a fresh cup of warm coffee by your desk`,
+    color: '#8C6244',
+  },
+  {
+    id: 'cheer',
+    zh: '加油打气',
+    en: 'Cheer you on',
+    toastZh: (n) => `${n} 隔空给你比了个大大的赞：稳住，你可以的！`,
+    toastEn: (n) => `${n} cheered you on: you’ve got this!`,
+    color: '#4D735F',
+  },
 ];
+
+const VIBE_NUDGE_ORDER: Record<RelationshipVibe, NudgeId[]> = {
+  couple: ['kiss', 'hug', 'massage', 'missing', 'pat', 'water'],
+  besties: ['milktea', 'gossip', 'massage', 'hug', 'highfive', 'breath'],
+  study: ['coffee', 'massage', 'water', 'cheer', 'highfive', 'breath'],
+  justus: ['missing', 'hug', 'massage', 'milktea', 'pat', 'breath'],
+};
+
+export function getNudgesForVibe(vibe: RelationshipVibe) {
+  const ids = VIBE_NUDGE_ORDER[vibe] ?? VIBE_NUDGE_ORDER.justus;
+  return ids
+    .map((id) => NUDGES.find((n) => n.id === id))
+    .filter((item): item is (typeof NUDGES)[number] => Boolean(item));
+}
 
 export const SOUND_TRACKS: {
   id: SoundTrackId;
@@ -73,6 +151,7 @@ export const SOUND_TRACKS: {
   descEn: string;
 }[] = [
   { id: 'rain', zh: '窗外细雨', en: 'Window Rain', descZh: '绵密雨丝轻敲窗檐', descEn: 'Soft rain tapping the glass' },
+  { id: 'ocean', zh: '海浪拍岸', en: 'Ocean Waves', descZh: '轻柔潮汐涨落与白沫退潮', descEn: 'Gentle rolling surf & receding foam' },
   { id: 'fireplace', zh: '暖炉柴火', en: 'Hearth Fire', descZh: '干脆木柴噼啪爆裂', descEn: 'Dry wood pops & warm hearth' },
   { id: 'christmas', zh: '铃儿响叮当', en: 'Jingle Bells', descZh: '温暖八音盒圣诞旋律', descEn: 'Cozy music-box Jingle Bells' },
   { id: 'stream', zh: '泉水叮咚', en: 'Spring Brook', descZh: '清澈山泉冒泡叮咚', descEn: 'Clear bubbling mountain stream' },
