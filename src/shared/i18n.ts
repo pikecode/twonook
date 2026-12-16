@@ -195,6 +195,7 @@ export type InviteToneId = 'context' | 'casual' | 'warm' | 'bestie' | 'focus';
 
 export interface InviteContext {
   vibe?: RelationshipVibe;
+  hasPendingQuiz?: boolean;
   hasPendingPrompt?: boolean;
   hasStrokes?: boolean;
   soundscapeActive?: boolean;
@@ -247,6 +248,26 @@ export function getContextInviteHook(
   lang: Lang,
   ctx: InviteContext
 ): { label: string; body: string } | null {
+  if (ctx.hasPendingQuiz) {
+    return {
+      label:
+        ctx.vibe === 'icebreaker'
+          ? lang === 'zh'
+            ? '✨ 已封存 5 道破冰题（高回复推荐）'
+            : '✨ 5 icebreaker picks sealed'
+          : lang === 'zh'
+          ? '✨ 已答好 5 题等 TA 揭晓'
+          : '✨ 5-Q Sync waiting',
+      body:
+        ctx.vibe === 'icebreaker'
+          ? lang === 'zh'
+            ? '刚答完 5 道初见破冰题，花 20 秒选完就能立刻看咱俩合拍度 + 我选了啥'
+            : 'I just locked in 5 quick icebreaker picks — answer yours in 20s to unlock our match score'
+          : lang === 'zh'
+          ? '我刚答完 5 道默契题并封存好啦！点开 20 秒选完就能立刻看到咱俩有多同频'
+          : 'I locked in 5 sync quiz answers for us — tap in and pick yours in 20s to reveal our score',
+    };
+  }
   if (ctx.hasPendingPrompt) {
     return {
       label: lang === 'zh' ? '✨ 刚锁好盲答题' : '✨ Prompt waiting',
@@ -285,11 +306,11 @@ export function getContextInviteHook(
   }
   if (ctx.vibe === 'icebreaker') {
     return {
-      label: lang === 'zh' ? '👋 30 秒初见破冰' : '👋 30s Icebreaker',
+      label: lang === 'zh' ? '👋 30 秒初见破冰（自然不突兀）' : '👋 30s Icebreaker',
       body:
         lang === 'zh'
-          ? '别干聊查户口啦！花 30 秒点开玩个破冰 5 连测，看看咱俩合不合拍'
-          : 'Skip the awkward small talk — tap in for a 30s 5-question icebreaker!',
+          ? '刚发现个挺有意思的 30 秒破冰小测，免下载免注册，来测下咱俩合不合拍哈哈'
+          : 'Found a fun 30s icebreaker quiz — no download or signup, wanna see how well we vibe?',
     };
   }
   return null;

@@ -27,6 +27,7 @@ import {
   Download,
   History,
   MessageCircleHeart,
+  QrCode,
   RefreshCw,
   Share2,
   Shuffle,
@@ -47,7 +48,7 @@ interface SyncQuizPanelProps {
   onStartQuiz: (quizId: string) => void;
   onSubmitQuiz: (roundId: string, picks: string[]) => void;
   onOpenPolaroid: (polaroid: ExportedPolaroid) => void;
-  onInvitePartner: () => void;
+  onInvitePartner: (initialTab?: 'text' | 'card') => void;
   onDrawFollowupPrompt?: () => void;
 }
 
@@ -176,17 +177,22 @@ export function SyncQuizPanel({
     if (!activePack) return;
     const url = `${window.location.origin}/r/${roomId}`;
     const packName = lang === 'zh' ? activePack.titleZh : activePack.titleEn;
+    const isIcebreaker = roomVibe === 'icebreaker' || activePack.id === 'icebreaker_quiz';
     const text =
       lang === 'zh'
-        ? `我刚做完「${packName}」，30 秒就能点完！快进来对碰一下咱俩有多同频 → ${url}`
-        : `I just finished "${packName}" (takes 30s)! Jump in to see how synced we are → ${url}`;
+        ? isIcebreaker
+          ? `刚答完 5 道初见破冰题，你点开花 20 秒选完，就能立刻看咱俩合拍度 + 我选了啥（免注册免下载）→ ${url}`
+          : `我刚做完「${packName}」，20 秒就能点完！快进来对碰一下咱俩有多同频 → ${url}`
+        : isIcebreaker
+        ? `I just locked in 5 icebreaker answers — tap in (no signup!) and pick yours in 20s to unlock our match report → ${url}`
+        : `I just finished "${packName}" (takes 20s)! Jump in to see how synced we are → ${url}`;
     try {
       await navigator.clipboard.writeText(text);
       triggerHaptic(12);
       setCopiedCall(true);
       window.setTimeout(() => setCopiedCall(false), 2200);
     } catch {
-      onInvitePartner();
+      onInvitePartner('text');
     }
   };
 
@@ -638,33 +644,60 @@ export function SyncQuizPanel({
                     </div>
                     <div className="space-y-1">
                       <h3 className="font-serif-editorial text-lg font-semibold">
-                        {t(lang, '你的 5 道题已锁好啦！', 'All 5 picks locked in!')}
+                        {t(lang, '你的 5 道题已封存好啦！', 'All 5 picks locked in!')}
                       </h3>
                       <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
                         {partner
                           ? t(
                               lang,
-                              `等「${partner.nickname}」花 30 秒点完这 5 题，马上同屏揭晓你们的默契战报`,
+                              `等「${partner.nickname}」花 20 秒点完这 5 题，马上同屏揭晓你们的合拍战报`,
                               `Once ${partner.nickname} taps through these 5 picks, your match report unlocks live`
                             )
                           : t(
                               lang,
-                              '把邀请链接发给 TA，对方进来 30 秒答完就能立刻看到你们的默契战报',
-                              'Share the link — once they tap through in 30s, your match report flips open'
+                              '现在发给 TA，对方哪怕晚点打开也能 20 秒当场揭晓合拍度，不需要同时在线',
+                              'Send it now — they can unlock your match report in 20s anytime, even asynchronously'
                             )}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleCopySuspenseCall}
-                      className="w-full min-h-[44px] px-4 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                      style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
-                    >
-                      {copiedCall ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
-                      {copiedCall
-                        ? t(lang, '悬念喊人话术已复制 ✓ 去微信发给 TA', 'Invite copied ✓ Paste in chat')
-                        : t(lang, '顺手复制一句话，喊 TA 30 秒来对答案', 'Copy 1-tap nudge to bring them in')}
-                    </button>
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        onClick={handleCopySuspenseCall}
+                        className="w-full min-h-[44px] px-4 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+                      >
+                        {copiedCall ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
+                        {copiedCall
+                          ? t(lang, '悬念邀请已复制 ✓ 去微信发给 TA', 'Invite copied ✓ Paste in chat')
+                          : partner
+                          ? t(lang, '复制一句话，喊 TA 20 秒来对答案', 'Copy 1-tap nudge to bring them in')
+                          : t(lang, '复制悬念邀请发微信', 'Copy suspense invite link')}
+                      </button>
+                      {!partner && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic(10);
+                            onInvitePartner('card');
+                          }}
+                          className="w-full min-h-[40px] px-4 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                          style={{
+                            backgroundColor: 'var(--sage-soft)',
+                            color: 'var(--sage)',
+                          }}
+                        >
+                          <QrCode className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {t(
+                              lang,
+                              '生成破冰二维码图（交友软件可直接发图）',
+                              'Generate Quiz QR Card (great for dating apps)'
+                            )}
+                          </span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ) : (
                   (() => {

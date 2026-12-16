@@ -36,7 +36,7 @@ interface BlindPromptPanelProps {
   members: RoomMember[];
   selfId: string;
   copiedInvite: boolean;
-  onInvitePartner: () => void;
+  onInvitePartner: (initialTab?: 'text' | 'card') => void;
   onStartQuiz: (quizId: string) => void;
   onSubmitQuiz: (roundId: string, picks: string[]) => void;
   onDrawPrompt: (packId: PromptPackId, promptId: string, customQuestion?: string) => void;
@@ -725,7 +725,7 @@ export function BlindPromptPanel({
                     {!partner ? (
                       <button
                         type="button"
-                        onClick={onInvitePartner}
+                        onClick={() => onInvitePartner('text')}
                         className="inline-flex items-center gap-1.5 min-h-[42px] px-4 rounded-full text-xs font-semibold cursor-pointer transition-transform active:scale-95"
                         style={{
                           backgroundColor: copiedInvite ? 'var(--sage-fill)' : 'var(--terracotta-fill)',
