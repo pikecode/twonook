@@ -54,6 +54,7 @@ interface DoodleWallPanelProps {
   isVisible: boolean;
   subMode?: PlaySubMode;
   onChangeSubMode?: (mode: PlaySubMode) => void;
+  hideSubTabs?: boolean;
   strokes: DoodleStroke[];
   pictionaryStrokes: DoodleStroke[];
   template: DoodleTemplateId;
@@ -267,6 +268,7 @@ export function DoodleWallPanel({
   isVisible,
   subMode,
   onChangeSubMode,
+  hideSubTabs,
   strokes,
   pictionaryStrokes,
   template,
@@ -561,6 +563,7 @@ export function DoodleWallPanel({
   return (
     <div className="space-y-4">
       {/* 3-Mode Interactive Play Switcher: Free Canvas / Pictionary / Cozy Gomoku */}
+      {!hideSubTabs && (
       <div
         role="tablist"
         aria-label={t(lang, '互动玩法切换', 'Play modes')}
@@ -599,6 +602,7 @@ export function DoodleWallPanel({
           );
         })}
       </div>
+      )}
 
       {activeMode === 'gomoku' ? (
         <GomokuPanel

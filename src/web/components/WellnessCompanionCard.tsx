@@ -180,7 +180,7 @@ export function WellnessCompanionCard({
   onPlayRecommendedTrack,
 }: WellnessCompanionCardProps) {
   const isLive = Boolean(workoutSession?.active);
-  const [expanded, setExpanded] = useState<boolean>(isLive);
+  const [expanded, setExpanded] = useState<boolean>(true);
   const [subTab, setSubTab] = useState<'workout' | 'meal'>('workout');
   const [selectedActivity, setSelectedActivity] = useState<WorkoutActivityId>('run');
   const [selectedMins, setSelectedMins] = useState<number>(25);

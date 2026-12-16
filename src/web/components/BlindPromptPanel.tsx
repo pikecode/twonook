@@ -26,6 +26,7 @@ interface BlindPromptPanelProps {
   roomVibe: RelationshipVibe;
   subMode?: PromptSubMode;
   onChangeSubMode?: (mode: PromptSubMode) => void;
+  hideSubTabs?: boolean;
   quizRound: QuizRoundState | null;
   quizHistory: QuizHistoryItem[];
   seenQuizQuestionIds: string[];
@@ -58,6 +59,7 @@ export function BlindPromptPanel({
   roomVibe,
   subMode,
   onChangeSubMode,
+  hideSubTabs,
   quizRound,
   quizHistory,
   seenQuizQuestionIds,
@@ -359,6 +361,7 @@ export function BlindPromptPanel({
   return (
     <div className="space-y-4">
       {/* Dual Mode Switcher: 30s 5-Round Sync Quiz vs Classic Single Blind Prompt */}
+      {!hideSubTabs && (
       <div
         role="tablist"
         aria-label={t(lang, '翻牌模式', 'Prompt mode')}
@@ -402,6 +405,7 @@ export function BlindPromptPanel({
           )}
         </button>
       </div>
+      )}
 
       {activeMode === 'quiz' ? (
         <SyncQuizPanel
