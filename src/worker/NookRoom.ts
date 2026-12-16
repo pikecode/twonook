@@ -24,6 +24,7 @@ import type {
   PromptHistoryItem,
   PromptPackId,
   PromptRoundState,
+  QuizHistoryItem,
   QuizRoundState,
   RelationshipVibe,
   RoomMember,
@@ -47,7 +48,12 @@ import {
   isGuessCorrect,
   pickRandomPictionaryWord,
 } from '../shared/pictionaryWords';
-import { getQuizPackById } from '../shared/quizzes';
+import {
+  getQuizPackById,
+  pickRandomUnseenQuizQuestionIds,
+  RANDOM_QUIZ_PACK_ID,
+  resolveQuizPack,
+} from '../shared/quizzes';
 import { WARMTH_REWARDS } from '../shared/windowsill';
 
 interface RoomMetaStored {
@@ -535,6 +541,25 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     return Array.isArray(raw) ? raw : [];
   }
 
+  private getQuizHistory(): QuizHistoryItem[] {
+    const raw = this.getKV<QuizHistoryItem[]>('quiz_history');
+    return Array.isArray(raw) ? raw : [];
+  }
+
+  private getSeenQuizQuestionIds(): string[] {
+    const raw = this.getKV<string[]>('seen_quiz_question_ids');
+    return Array.isArray(raw) ? raw : [];
+  }
+
+  private getSeenPromptIds(history?: PromptHistoryItem[]): string[] {
+    const raw = this.getKV<string[]>('seen_prompt_ids');
+    const set = new Set<string>(Array.isArray(raw) ? raw : []);
+    for (const h of history ?? this.getPromptHistory()) {
+      if (h.packId !== 'custom' && h.promptId) set.add(h.promptId);
+    }
+    return Array.from(set);
+  }
+
   private getSyncHoldState(now = Date.now()): SyncHoldState {
     for (const [id, ts] of this.syncHolders.entries()) {
       if (now - ts > 8000) this.syncHolders.delete(id);
@@ -641,6 +666,9 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         ? storedFortune
         : { dateKey: todayKey, drawnByIds: [] };
 
+    const promptHistory = this.getPromptHistory();
+    const seenPromptIds = this.getSeenPromptIds(promptHistory);
+
     return {
       roomId: meta.roomId,
       vibe: meta.vibe,
@@ -655,7 +683,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       soundscape: this.getSoundscape(),
       focus,
       promptRound,
-      promptHistory: this.getPromptHistory(),
+      promptHistory,
+      seenPromptIds,
       doodleStrokes: this.getDoodleStrokes(),
       pictionaryStrokes: this.getPictionaryStrokes(),
       doodleTemplate: this.getDoodleTemplate(),
@@ -674,6 +703,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       recentCatPet: this.getRecentCatPet(),
       recentSillPoke: this.getRecentSillPoke(),
       quizRound,
+      quizHistory: this.getQuizHistory(),
+      seenQuizQuestionIds: this.getSeenQuizQuestionIds(),
       pictionary,
       gomoku,
       catCompanion,
@@ -1925,6 +1956,11 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           this.sql.exec(
             'DELETE FROM prompt_history WHERE round_id NOT IN (SELECT round_id FROM prompt_history ORDER BY revealed_at DESC LIMIT 24)'
           );
+          if (round.packId !== 'custom' && round.promptId) {
+            const seenSet = new Set(this.getSeenPromptIds());
+            seenSet.add(round.promptId);
+            this.setKV('seen_prompt_ids', Array.from(seenSet));
+          }
         }
 
         this.setKV('prompt_round', round);
@@ -2382,6 +2418,24 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       }
 
       case 'start_quiz': {
+        if (msg.quizId === RANDOM_QUIZ_PACK_ID) {
+          const seenIds = this.getSeenQuizQuestionIds();
+          const drawnIds = pickRandomUnseenQuizQuestionIds(seenIds, 5);
+          const nextQuiz: QuizRoundState = {
+            roundId: crypto.randomUUID().slice(0, 10),
+            quizId: RANDOM_QUIZ_PACK_ID,
+            questionIds: drawnIds,
+            startedBy: memberId,
+            createdAt: now,
+            submittedIds: [],
+            answers: {},
+            revealed: false,
+            revealedAt: null,
+          };
+          this.setKV('quiz_round', nextQuiz);
+          this.broadcastSnapshots();
+          break;
+        }
         const pack = getQuizPackById(msg.quizId);
         if (!pack) break;
         const nextQuiz: QuizRoundState = {
@@ -2402,7 +2456,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       case 'submit_quiz': {
         const quiz = this.getKV<QuizRoundState>('quiz_round');
         if (!quiz || quiz.roundId !== msg.roundId) break;
-        const pack = getQuizPackById(quiz.quizId);
+        const pack = resolveQuizPack(quiz.quizId, quiz.questionIds);
         if (!pack) break;
         const cleanPicks = Array.isArray(msg.picks)
           ? msg.picks.slice(0, pack.questions.length).map((p) => clampText(p, 8))
@@ -2420,6 +2474,34 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           quiz.revealed = true;
           quiz.revealedAt = now;
           this.addWarmth(WARMTH_REWARDS.prompt);
+
+          // Archive completed 5-round quiz report & permanently record answered question IDs!
+          const memberSnapshots: Record<string, { nickname: string; avatar: AvatarId }> = {};
+          for (const m of members) {
+            memberSnapshots[m.id] = { nickname: m.nickname, avatar: m.avatar };
+          }
+          const picksA = quiz.answers[members[0].id] ?? [];
+          const picksB = quiz.answers[members[1].id] ?? [];
+          let matchCount = 0;
+          pack.questions.forEach((_, idx) => {
+            if (picksA[idx] && picksA[idx] === picksB[idx]) matchCount++;
+          });
+          const historyItem: QuizHistoryItem = {
+            roundId: quiz.roundId,
+            quizId: quiz.quizId,
+            questionIds: quiz.questionIds,
+            revealedAt: now,
+            matchCount,
+            totalCount: pack.questions.length,
+            answers: { ...quiz.answers },
+            memberSnapshots,
+          };
+          const prevHist = this.getQuizHistory().filter((h) => h.roundId !== quiz.roundId);
+          this.setKV('quiz_history', [historyItem, ...prevHist].slice(0, 24));
+
+          const seenSet = new Set(this.getSeenQuizQuestionIds());
+          for (const q of pack.questions) seenSet.add(q.id);
+          this.setKV('seen_quiz_question_ids', Array.from(seenSet));
         }
         this.setKV('quiz_round', quiz);
         this.broadcastSnapshots();

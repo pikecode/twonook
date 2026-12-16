@@ -1552,8 +1552,11 @@ export function RoomView({
             subMode={promptSubMode}
             onChangeSubMode={setPromptSubMode}
             quizRound={snapshot.quizRound ?? null}
+            quizHistory={snapshot.quizHistory ?? []}
+            seenQuizQuestionIds={snapshot.seenQuizQuestionIds ?? []}
             promptRound={snapshot.promptRound}
             promptHistory={snapshot.promptHistory}
+            seenPromptIds={snapshot.seenPromptIds ?? []}
             members={snapshot.members}
             selfId={selfId}
             copiedInvite={copiedInvite}

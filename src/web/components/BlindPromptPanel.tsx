@@ -7,6 +7,7 @@ import type {
   PromptHistoryItem,
   PromptPackId,
   PromptRoundState,
+  QuizHistoryItem,
   QuizRoundState,
   ReactionId,
   RelationshipVibe,
@@ -26,8 +27,11 @@ interface BlindPromptPanelProps {
   subMode?: PromptSubMode;
   onChangeSubMode?: (mode: PromptSubMode) => void;
   quizRound: QuizRoundState | null;
+  quizHistory: QuizHistoryItem[];
+  seenQuizQuestionIds: string[];
   promptRound: PromptRoundState | null;
   promptHistory: PromptHistoryItem[];
+  seenPromptIds: string[];
   members: RoomMember[];
   selfId: string;
   copiedInvite: boolean;
@@ -55,8 +59,11 @@ export function BlindPromptPanel({
   subMode,
   onChangeSubMode,
   quizRound,
+  quizHistory,
+  seenQuizQuestionIds,
   promptRound,
   promptHistory,
+  seenPromptIds,
   members,
   selfId,
   copiedInvite,
@@ -176,9 +183,23 @@ export function BlindPromptPanel({
       (promptRound!.submittedIds.length > 0 || draft.trim().length > 0)
   );
 
+  const permanentSeenPromptSet = useMemo(() => {
+    const set = new Set<string>(seenPromptIds);
+    for (const h of promptHistory) {
+      if (h.packId !== 'custom' && h.promptId) set.add(h.promptId);
+    }
+    return set;
+  }, [seenPromptIds, promptHistory]);
+
+  const selectedPackStats = useMemo(() => {
+    const cards = getPromptsByPack(selectedPack);
+    const done = cards.filter((c) => permanentSeenPromptSet.has(c.id)).length;
+    return { done, total: cards.length, allDone: cards.length > 0 && done >= cards.length };
+  }, [selectedPack, permanentSeenPromptSet]);
+
   const dealCardFromPack = (packId: Exclude<PromptPackId, 'custom'>) => {
     const packCards = getPromptsByPack(packId);
-    const seen = new Set(promptHistory.map((h) => h.promptId));
+    const seen = new Set(permanentSeenPromptSet);
     if (promptRound?.promptId) seen.add(promptRound.promptId);
 
     const unseen = packCards.filter((c) => !seen.has(c.id));
@@ -387,6 +408,8 @@ export function BlindPromptPanel({
           lang={lang}
           roomId={roomId}
           quizRound={quizRound}
+          quizHistory={quizHistory}
+          seenQuizQuestionIds={seenQuizQuestionIds}
           members={members}
           selfId={selfId}
           onStartQuiz={onStartQuiz}
@@ -412,12 +435,15 @@ export function BlindPromptPanel({
           </p>
         </div>
 
-        {/* 7 Curated Packs (116 Bilingual Prompts incl. Holiday Special & Zero-Typing Quick Pick) */}
+        {/* 7 Curated Packs (116 Bilingual Prompts with Permanent Deduplication & Progress!) */}
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           {PROMPT_PACKS.map((pack) => {
             const active = selectedPack === pack.id && !showCustomInput;
             const isQuick = pack.id === 'quickpick';
             const isHoliday = pack.id === 'christmas';
+            const packCards = getPromptsByPack(pack.id);
+            const doneInPack = packCards.filter((c) => permanentSeenPromptSet.has(c.id)).length;
+            const packAllDone = packCards.length > 0 && doneInPack >= packCards.length;
             return (
               <button
                 key={pack.id}
@@ -445,25 +471,53 @@ export function BlindPromptPanel({
                   >
                     {t(lang, pack.label.zh, pack.label.en)}
                   </span>
-                  {(isQuick || isHoliday) && (
-                    <span
-                      className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0"
-                      style={{
-                        backgroundColor: isHoliday ? 'var(--bg-card)' : 'var(--terracotta-soft)',
-                        color: 'var(--terracotta)',
-                      }}
-                    >
-                      {isHoliday ? t(lang, '节日限定', 'Holiday') : t(lang, '免打字', 'Tap')}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {doneInPack > 0 && (
+                      <span
+                        className="text-[10px] font-semibold tabular-nums px-1.5 py-0.5 rounded-full"
+                        style={{
+                          backgroundColor: packAllDone ? 'var(--sage-fill)' : 'var(--bg-card)',
+                          color: packAllDone ? 'var(--on-sage)' : 'var(--sage)',
+                        }}
+                      >
+                        {packAllDone ? '✓' : `${doneInPack}/${packCards.length}`}
+                      </span>
+                    )}
+                    {!packAllDone && (isQuick || isHoliday) && (
+                      <span
+                        className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
+                        style={{
+                          backgroundColor: isHoliday ? 'var(--bg-card)' : 'var(--terracotta-soft)',
+                          color: 'var(--terracotta)',
+                        }}
+                      >
+                        {isHoliday ? t(lang, '节日限定', 'Holiday') : t(lang, '免打字', 'Tap')}
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <div className="text-[11px] mt-0.5 line-clamp-1" style={{ color: 'var(--ink-soft)' }}>
-                  {t(lang, pack.tagline.zh, pack.tagline.en)}
+                  {packAllDone
+                    ? t(lang, `本包 ${packCards.length} 题已全部聊完 ✨`, `All ${packCards.length} cards completed ✨`)
+                    : t(lang, pack.tagline.zh, pack.tagline.en)}
                 </div>
               </button>
             );
           })}
         </div>
+
+        {selectedPackStats.allDone && !showCustomInput && (
+          <div
+            className="rounded-xl px-3 py-2 text-xs leading-relaxed"
+            style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}
+          >
+            {t(
+              lang,
+              `✨ 这一套 ${selectedPackStats.total} 题你们都聊完啦！可以切换其它题包，或点「自己出题」写专属问题。`,
+              `✨ You’ve completed all ${selectedPackStats.total} cards in this pack! Try another pack or write your own prompt.`
+            )}
+          </div>
+        )}
 
         {packSwitchHint && (
           <p role="status" className="text-xs px-1" style={{ color: 'var(--sage)' }}>
