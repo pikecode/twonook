@@ -3,10 +3,11 @@ import { APP_VERSION } from '@shared/changelog';
 import { AVATARS, buildInviteMessage, t } from '@shared/i18n';
 import type { AvatarId, Lang, RoomSnapshot } from '@shared/protocol';
 import { WINDOWSILL_MILESTONES } from '@shared/windowsill';
-import { hasUnreadChangelog } from '@web/lib/storage';
+import { hasUnreadChangelog, loadVaultAlias, loadVaultCode } from '@web/lib/storage';
 import {
   ArrowLeftRight,
   Check,
+  Cloud,
   Copy,
   Flag,
   Globe,
@@ -110,6 +111,7 @@ interface SettingsModalProps {
   onSwitchSeat?: () => void;
   onForgetRoom: () => void;
   onOpenInviteModal?: () => void;
+  onOpenVaultModal?: () => void;
   onClose: () => void;
 }
 
@@ -130,8 +132,11 @@ export function SettingsModal({
   onSwitchSeat,
   onForgetRoom,
   onOpenInviteModal,
+  onOpenVaultModal,
   onClose,
 }: SettingsModalProps) {
+  const vaultCode = loadVaultCode();
+  const vaultAlias = loadVaultAlias();
   const self = snapshot.members.find((m) => m.id === selfId);
   const partner = snapshot.members.find((m) => m.id !== selfId);
   const hasDuplicatePartnerName = Boolean(
@@ -275,6 +280,46 @@ export function SettingsModal({
 
       {tab === 'me' ? (
         <div className="space-y-4">
+          {/* Cloud Nook Book Peace-of-Mind Sync Status */}
+          {onOpenVaultModal && (
+            <button
+              type="button"
+              onClick={onOpenVaultModal}
+              className="w-full rounded-2xl px-3.5 py-3 flex items-center justify-between gap-2.5 text-left cursor-pointer transition-transform active:scale-[0.99]"
+              style={{
+                backgroundColor: vaultCode ? 'var(--sage-soft)' : 'var(--bg-muted)',
+                border: `1px solid ${vaultCode ? 'var(--sage)' : 'var(--border-warm)'}`,
+              }}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Cloud className="w-4 h-4 shrink-0" style={{ color: vaultCode ? 'var(--sage)' : 'var(--ink-soft)' }} />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold truncate" style={{ color: 'var(--ink)' }}>
+                    {vaultCode
+                      ? vaultAlias
+                        ? t(lang, `云端角落簿已自动同步（别名：${vaultAlias}）`, `Cloud Nook Book synced (${vaultAlias})`)
+                        : t(lang, '云端角落簿已自动同步 ✓', 'Cloud Nook Book auto-synced ✓')
+                      : t(lang, '尚未开启云端专属密码同步', 'Cloud Nook Book not set yet')}
+                  </div>
+                  <div className="text-[11px] truncate" style={{ color: 'var(--ink-soft)' }}>
+                    {vaultCode
+                      ? t(lang, '换手机或清缓存后，用别名 + 专属密码即可一键找回全部历史', 'Restore all nooks on any device with your alias & PIN')
+                      : t(lang, '设一个别名与 4~6 位专属密码，换手机随时带走全部角落', 'Set an alias & PIN to carry all nooks across devices')}
+                  </div>
+                </div>
+              </div>
+              <span
+                className="text-[11px] font-semibold px-2.5 py-1 rounded-full shrink-0"
+                style={{
+                  backgroundColor: 'var(--bg-card)',
+                  color: vaultCode ? 'var(--sage)' : 'var(--terracotta)',
+                }}
+              >
+                {vaultCode ? t(lang, '管理', 'Manage') : t(lang, '去设置', 'Set up')}
+              </span>
+            </button>
+          )}
+
           {/* Display Preferences */}
           <div className="grid grid-cols-2 gap-2">
             <button

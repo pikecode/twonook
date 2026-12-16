@@ -28,6 +28,7 @@ import {
   Play,
   Plus,
   Salad,
+  Share2,
   Square,
   Trash2,
   Utensils,
@@ -190,6 +191,7 @@ export function WellnessCompanionCard({
   const [mealType, setMealType] = useState<MealTypeId>(() => defaultMealTypeByHour());
   const [mealTag, setMealTag] = useState<MealTagId>('healthy');
   const [mealDraft, setMealDraft] = useState<string>('');
+  const [copiedWorkoutCall, setCopiedWorkoutCall] = useState<boolean>(false);
   const mealInputId = useId();
   const clockOffsetRef = useRef(0);
   const autoCompletedRef = useRef(false);
@@ -405,6 +407,37 @@ export function WellnessCompanionCard({
                       {t(lang, '结束', 'Stop')}
                     </button>
                   </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const url = window.location.href.split('?')[0];
+                      const msg =
+                        lang === 'zh'
+                          ? `我刚在 TwoNook 开启了「${activeMeta.zh}」（配着${activeMeta.trackLabelZh}），快点进来一起动一动 → ${url}`
+                          : `I just started a "${activeMeta.en}" session on TwoNook with ${activeMeta.trackLabelEn} — join me! → ${url}`;
+                      try {
+                        await navigator.clipboard.writeText(msg);
+                        triggerHaptic(12);
+                        setCopiedWorkoutCall(true);
+                        window.setTimeout(() => setCopiedWorkoutCall(false), 2400);
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className="w-full min-h-[38px] px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-transform active:scale-[0.98]"
+                    style={{
+                      backgroundColor: copiedWorkoutCall ? 'var(--sage-fill)' : 'var(--bg-card)',
+                      color: copiedWorkoutCall ? 'var(--on-sage)' : 'var(--terracotta)',
+                      border: '1px solid var(--border-warm)',
+                    }}
+                  >
+                    {copiedWorkoutCall ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
+                    <span>
+                      {copiedWorkoutCall
+                        ? t(lang, '喊人话术已复制 ✓ 去微信发给 TA', 'Invite copied ✓ Paste in chat')
+                        : t(lang, '复制一句，去微信喊 TA 一起动起来', 'Copy 1-tap nudge to move together')}
+                    </span>
+                  </button>
                 </div>
               ) : (
                 <div className="space-y-3">

@@ -14,6 +14,7 @@ import {
   loadGlobalProfile,
   loadRecentRooms,
   loadRoomMemberIdMap,
+  loadVaultAlias,
   loadVaultCode,
   recordRecentRoom,
   removeRecentRoom,
@@ -77,6 +78,7 @@ export function LandingView({
   const [showChangelog, setShowChangelog] = useState(false);
   const [unreadChangelog, setUnreadChangelog] = useState<boolean>(() => hasUnreadChangelog());
   const [vaultCode, setVaultCode] = useState<string | null>(() => loadVaultCode());
+  const [vaultAlias, setVaultAlias] = useState<string | null>(() => loadVaultAlias());
 
   const nicknameId = useId();
   const joinId = useId();
@@ -118,6 +120,7 @@ export function LandingView({
       const latest = loadRecentRooms();
       setRecentRooms(latest);
       setVaultCode(loadVaultCode());
+      setVaultAlias(loadVaultAlias());
       if (latest.length > 0) {
         void refreshRoomStatuses(latest);
       }
@@ -367,7 +370,13 @@ export function LandingView({
                   }}
                 >
                   <Cloud className="w-3 h-3" />
-                  <span>{vaultCode ? t(lang, '云端已连', 'Synced') : t(lang, '找回角落', 'Restore')}</span>
+                  <span className="max-w-[110px] truncate">
+                    {vaultCode
+                      ? vaultAlias
+                        ? t(lang, `已同步 · ${vaultAlias}`, `Synced · ${vaultAlias}`)
+                        : t(lang, '云端已同步 ✓', 'Synced ✓')
+                      : t(lang, '找回角落', 'Restore')}
+                  </span>
                 </button>
               </div>
 
@@ -680,7 +689,11 @@ export function LandingView({
                 <span className="inline-flex items-center gap-2 min-w-0">
                   <Cloud className="w-4 h-4 shrink-0" style={{ color: 'var(--sage)' }} />
                   <span className="text-xs truncate" style={{ color: 'var(--ink-soft)' }}>
-                    {t(lang, '之前建过角落或换了设备？用云端恢复码找回全部列表', 'Had nooks on another device? Restore with your cloud code')}
+                    {t(
+                      lang,
+                      '之前建过角落或换了设备？用别名与专属密码找回全部列表',
+                      'Had nooks on another device? Restore with your alias & PIN'
+                    )}
                   </span>
                 </span>
                 <span className="text-xs font-semibold shrink-0" style={{ color: 'var(--terracotta)' }}>
@@ -701,26 +714,38 @@ export function LandingView({
         >
           <div>
             <dt className="font-serif-editorial text-sm font-semibold">
-              {t(lang, '同听细雨与轻碰', 'Rain & soft ripples')}
+              {t(lang, '同听声音与轻碰', 'Ambience & soft ripples')}
             </dt>
             <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-              {t(lang, '七条高辨识度环境音（含圣诞铃儿响叮当、泉水叮咚与治愈颂钵），支持手机锁屏持续播放。', 'Seven distinct soundscapes (Jingle Bells, spring brook, singing bowl & more) with lock-screen play.')}
+              {t(
+                lang,
+                '10 条立体声白噪音与运动节拍（雨声/海浪/颂钵/圣诞八音盒/慢跑韵律），支持手机锁屏播放。',
+                '10 stereo soundscapes & workout beats (rain, ocean, singing bowl, jog rhythm) with lock-screen play.'
+              )}
             </dd>
           </div>
           <div>
             <dt className="font-serif-editorial text-sm font-semibold">
-              {t(lang, '双人盲答翻牌', 'Blind prompt flips')}
+              {t(lang, '双人一起玩 & 出图', 'Play & export Polaroids')}
             </dt>
             <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-              {t(lang, '115+ 道双语题（含圣诞限定与免打字二选一）与自由出题，翻牌即可存拍立得。', '115+ curated, holiday & zero-typing quick-pick prompts, saved as Polaroids.')}
+              {t(
+                lang,
+                '30 秒默契 5 连测、你画我猜、五子棋荣誉奖牌与自由画板，一键存 3:4 拍立得长图。',
+                '30s 5-round quiz, Pictionary, Gomoku medals & shared canvas — all saved as 3:4 Polaroids.'
+              )}
             </dd>
           </div>
           <div>
             <dt className="font-serif-editorial text-sm font-semibold">
-              {t(lang, '永不断签的窗台', 'Zero-streak windowsill')}
+              {t(lang, '零焦虑自律与记忆', 'Calm routine & keepsakes')}
             </dt>
             <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-              {t(lang, '没有火花熄灭或打卡压力，相处久了自然长出风景。', 'No dying streaks or chores — keepsakes bloom naturally.')}
+              {t(
+                lang,
+                '一起运动、晒健康餐、写慢递信，没有断签惩罚，相处久了窗台自然长出风景。',
+                'Move together, share meals & seal slow letters — zero streak guilt, keepsakes only grow.'
+              )}
             </dd>
           </div>
         </dl>
@@ -807,10 +832,12 @@ export function LandingView({
               const latest = loadRecentRooms();
               setRecentRooms(latest);
               setVaultCode(loadVaultCode());
+      setVaultAlias(loadVaultAlias());
               if (latest.length > 0) void refreshRoomStatuses(latest);
             }}
             onClose={() => {
               setVaultCode(loadVaultCode());
+      setVaultAlias(loadVaultAlias());
               setShowVault(false);
             }}
           />
