@@ -264,10 +264,324 @@ export const QUIZ_PACKS: QuizPack[] = [
       },
     ],
   },
+  {
+    id: 'foodie_quiz',
+    emoji: '🍲',
+    titleZh: '吃货灵魂 5 连测',
+    titleEn: 'Foodie Soul 5-Round',
+    subtitleZh: '火锅锅底、奶茶甜度与甜咸之争，干饭默契一眼看穿',
+    subtitleEn: 'Hotpot broths, boba sweetness & snack debates',
+    badgeZh: '新上架',
+    badgeEn: 'New',
+    questions: [
+      {
+        id: 'fq1',
+        zh: '两个人去吃火锅，你第一秒会点的锅底是？',
+        en: 'Going for hotpot together — first broth you pick?',
+        options: [
+          { id: 'a', zh: '红油牛油辣锅，越辣越过瘾', en: 'Fiery spicy Mala broth' },
+          { id: 'b', zh: '浓郁番茄锅或菌汤锅，先喝两碗汤', en: 'Rich tomato or mushroom broth' },
+          { id: 'c', zh: '果断鸳鸯锅，两边都能兼顾', en: 'Split Yin-Yang pot for both' },
+        ],
+      },
+      {
+        id: 'fq2',
+        zh: '点奶茶时，你的固定灵魂甜度是？',
+        en: 'Your ride-or-die bubble tea sweetness level?',
+        options: [
+          { id: 'a', zh: '三分糖 / 微糖刚刚好', en: '30% light sweet — just right' },
+          { id: 'b', zh: '五分 / 七分糖，喝奶茶就要快乐', en: '50%–70% sweet for pure joy' },
+          { id: 'c', zh: '无糖纯茶派，拒绝甜腻', en: '0% unsweetened tea purist' },
+        ],
+      },
+      {
+        id: 'fq3',
+        zh: '盘子里剩最后一口最爱的食物，你会怎么处理？',
+        en: 'One last bite of the best dish left on the plate — you:',
+        options: [
+          { id: 'a', zh: '自然地夹给对方吃', en: 'Happily put it on their plate' },
+          { id: 'b', zh: '一人一半，用筷子精准平分', en: 'Split it right down the middle' },
+          { id: 'c', zh: '石头剪刀布，赢的人炫掉！', en: 'Rock-paper-scissors for it!' },
+        ],
+      },
+      {
+        id: 'fq4',
+        zh: '下雨天不想出门点外卖，你最想炫哪一口？',
+        en: 'Rainy day delivery craving — instant pick?',
+        options: [
+          { id: 'a', zh: '热腾腾的米线 / 螺蛳粉 / 砂锅粥', en: 'Steaming noodles or claypot soup' },
+          { id: 'b', zh: '香脆炸鸡汉堡配冰饮', en: 'Crispy fried chicken & cold soda' },
+          { id: 'c', zh: '重口麻辣烫 / 冒菜自选一满碗', en: 'Spicy loaded Malatang bowl' },
+        ],
+      },
+      {
+        id: 'fq5',
+        zh: '早餐如果只能留一样陪你过完这周，你选？',
+        en: 'Keep only one breakfast for the whole week:',
+        options: [
+          { id: 'a', zh: '豆浆油条 / 现包热肉包', en: 'Warm soy milk & savory buns' },
+          { id: 'b', zh: '现磨拿铁配烤可颂 / 三明治', en: 'Fresh latte & warm croissant' },
+          { id: 'c', zh: '睡到中午，直接吃顿丰盛早午餐', en: 'Sleep in straight to brunch' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'travel_quiz',
+    emoji: '🧳',
+    titleZh: '旅行搭子 5 连测',
+    titleEn: 'Travel Buddy 5-Round',
+    subtitleZh: '特种兵还是睡到自然醒？测测一起出门会不会吵架',
+    subtitleEn: 'Strict itinerary or slow wandering? Test your trip vibe',
+    badgeZh: '新上架',
+    badgeEn: 'New',
+    questions: [
+      {
+        id: 'tq1',
+        zh: '两个人出门旅行，你的真实节奏更像哪一种？',
+        en: 'Your honest travel pace on a trip together?',
+        options: [
+          { id: 'a', zh: '做好细致攻略，想把精华都逛到', en: 'Well-planned list of highlights' },
+          { id: 'b', zh: '只定 1–2 个大点，其余随缘乱逛', en: '1–2 anchors, wander the rest' },
+          { id: 'c', zh: '酒店躺平吃美食，绝不早起赶路', en: 'Sleep in, eat well, zero rushing' },
+        ],
+      },
+      {
+        id: 'tq2',
+        zh: '坐高铁或飞机时，你私心最喜欢哪个座位？',
+        en: 'Train or flight seat you secretly hope for?',
+        options: [
+          { id: 'a', zh: '靠窗！看云看风景还能靠着睡', en: 'Window seat for views & naps' },
+          { id: 'b', zh: '靠过道，随时起身拉伸去洗手间', en: 'Aisle seat for easy legroom' },
+          { id: 'c', zh: '坐哪都行，只要挨着你就好了', en: 'Anywhere next to you works' },
+        ],
+      },
+      {
+        id: 'tq3',
+        zh: '去一座陌生城市，你最先想打卡什么地方？',
+        en: 'First stop in a brand-new city?',
+        options: [
+          { id: 'a', zh: '当地人排队的小吃街 / 菜市场', en: 'Local street food & morning market' },
+          { id: 'b', zh: '看日落的海边 / 山顶或江边步道', en: 'Scenic riverwalk, hill, or sunset beach' },
+          { id: 'c', zh: '宝藏独立书店、美术馆或特色咖啡馆', en: 'Indie bookshops, galleries & cafes' },
+        ],
+      },
+      {
+        id: 'tq4',
+        zh: '旅途中突然下起一场没预料的大雨，你会？',
+        en: 'Surprise downpour ruins the outdoor plan — you:',
+        options: [
+          { id: 'a', zh: '找家暖和咖啡馆坐着听雨聊天', en: 'Duck into a cozy cafe and chat' },
+          { id: 'b', zh: '买把透明伞照样撑伞漫步拍大片', en: 'Grab clear umbrellas & roam anyway' },
+          { id: 'c', zh: '回酒店点一堆当地小吃窝着看电影', en: 'Head back with snacks & a movie' },
+        ],
+      },
+      {
+        id: 'tq5',
+        zh: '旅行结束回家前，你最爱买什么留作纪念？',
+        en: 'Favorite souvenir to bring home from a trip?',
+        options: [
+          { id: 'a', zh: '冰箱贴 / 明信片 / 小印章', en: 'Fridge magnets, postcards & stamps' },
+          { id: 'b', zh: '当地特色零食特产带回来继续吃', en: 'Local snacks to keep tasting at home' },
+          { id: 'c', zh: '手机里拍满两人的搞笑抓拍就够了', en: 'A camera roll full of candid photos' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'vibe_quiz',
+    emoji: '🎧',
+    titleZh: '审美同频 5 连测',
+    titleEn: 'Taste & Vibe 5-Round',
+    subtitleZh: '电影、季节、房间灯光与听歌习惯，看看审美有多像',
+    subtitleEn: 'Movies, seasons, lighting & playlists — check your aesthetic',
+    questions: [
+      {
+        id: 'vq1',
+        zh: '挑一部电影晚上窝着看，你最容易点开哪种？',
+        en: 'Cozy movie night — which genre wins?',
+        options: [
+          { id: 'a', zh: '治愈慢节奏生活片 / 动漫', en: 'Warm slice-of-life or Ghibli anime' },
+          { id: 'b', zh: '高能反转悬疑 / 烧脑科幻', en: 'Plot-twist thriller or sci-fi' },
+          { id: 'c', zh: '轻松下饭喜剧，笑完就忘掉烦恼', en: 'Feel-good comedy to laugh it off' },
+        ],
+      },
+      {
+        id: 'vq2',
+        zh: '一年四季里，你私心最偏爱哪个季节？',
+        en: 'Which season secretly holds your heart?',
+        options: [
+          { id: 'a', zh: '微风温柔、不冷不热的春秋天', en: 'Crisp, breezy spring or autumn' },
+          { id: 'b', zh: '能穿厚毛衣吃热锅的冬天', en: 'Cozy sweater & hotpot winter' },
+          { id: 'c', zh: '有冰西瓜、晚风和海边的夏天', en: 'Long summer evenings & iced treats' },
+        ],
+      },
+      {
+        id: 'vq3',
+        zh: '晚上待在自己房间，你更喜欢开哪种灯？',
+        en: 'Evening room lighting you feel best in?',
+        options: [
+          { id: 'a', zh: '只开一盏暖黄小台灯或氛围灯', en: 'Just one warm amber bedside lamp' },
+          { id: 'b', zh: '主灯全开亮堂堂的才踏实', en: 'Bright overhead light — crisp & clear' },
+          { id: 'c', zh: '看电影就全关灯，沉浸感拉满', en: 'Lights off, full cinema glow' },
+        ],
+      },
+      {
+        id: 'vq4',
+        zh: '单曲循环一首超喜欢的歌时，你通常属于？',
+        en: 'When you fall in love with a new song, you:',
+        options: [
+          { id: 'a', zh: '连听三天直到把前奏刻进 DNA', en: 'Loop it for 3 days straight' },
+          { id: 'b', zh: '舍不得听腻，留着好心情慢慢听', en: 'Save it carefully so it stays fresh' },
+          { id: 'c', zh: '第一时间分享给想一起听的人', en: 'Send it straight to my favorite person' },
+        ],
+      },
+      {
+        id: 'vq5',
+        zh: '如果拥有一间只属于自己的小店，你想开什么？',
+        en: 'If you ran a tiny dream shop, what would it be?',
+        options: [
+          { id: 'a', zh: '白天咖啡、晚上微醺的安静小馆', en: 'Quiet coffee-by-day, wine-by-night nook' },
+          { id: 'b', zh: '摆满猫、黑胶和旧书的街角书店', en: 'Corner bookshop with vinyl & cats' },
+          { id: 'c', zh: '每天只卖 20 份现烤面包的小甜品屋', en: 'Tiny bakery selling 20 fresh loaves a day' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'weird_quiz',
+    emoji: '🛸',
+    titleZh: '奇奇怪怪脑洞 5 连测',
+    titleEn: 'Wild What-If 5-Round',
+    subtitleZh: '超能力、时间机器与猫咪语言，5 道脑洞看谁更离谱',
+    subtitleEn: 'Superpowers, time travel & talking to cats',
+    questions: [
+      {
+        id: 'wq1',
+        zh: '只能挑一项“生活小超能力”，你毫不犹豫选？',
+        en: 'Pick one tiny everyday superpower:',
+        options: [
+          { id: 'a', zh: '每天只需睡 2 小时就精神百倍', en: 'Feel 100% rested on 2 hours of sleep' },
+          { id: 'b', zh: '能听懂所有猫猫狗狗在说什么', en: 'Understand every cat and dog' },
+          { id: 'c', zh: '打个响指就能瞬移到任何想去的地方', en: 'Snap fingers to teleport anywhere' },
+        ],
+      },
+      {
+        id: 'wq2',
+        zh: '如果时间机器只能坐一次，你会调到什么时候？',
+        en: 'One-time time machine ticket — where to?',
+        options: [
+          { id: 'a', zh: '回到无忧无虑的童年暑假午后', en: 'A carefree childhood summer afternoon' },
+          { id: 'b', zh: '去 10 年后偷看一眼那时候的我们', en: 'Peek 10 years into our future' },
+          { id: 'c', zh: '哪都不去，把现在过好就挺妙', en: 'Stay right here — today is good' },
+        ],
+      },
+      {
+        id: 'wq3',
+        zh: '突然接到通知：全人类明天放假 7 天且全员免单，你先干嘛？',
+        en: 'Surprise: 7-day global paid holiday starting tomorrow!',
+        options: [
+          { id: 'a', zh: '拉上你先去把愿望清单里最贵的吃了', en: 'Drag you to our dream feast first' },
+          { id: 'b', zh: '关掉所有闹钟先昏睡 18 个小时', en: 'Kill all alarms & sleep 18 hours' },
+          { id: 'c', zh: '立刻打包出发去一个没去过的海岛', en: 'Pack right now for a sunny island' },
+        ],
+      },
+      {
+        id: 'wq4',
+        zh: '如果明天醒来我们俩互换了身体 24 小时，你最怕对方？',
+        en: 'We swap bodies for 24 hours — your biggest worry?',
+        options: [
+          { id: 'a', zh: '顶着我的脸在朋友圈发离谱自拍', en: 'Posting chaotic selfies as me' },
+          { id: 'b', zh: '把我的工作/学习群消息乱回复一通', en: 'Replying wildly in my work chats' },
+          { id: 'c', zh: '不怕！顺便帮我把最烦的活干完吧', en: 'No fear — go handle my chores please!' },
+        ],
+      },
+      {
+        id: 'wq5',
+        zh: '外星人邀请你带 1 样地球小东西做代表，你塞进包里的是？',
+        en: 'Aliens ask for 1 Earth item as a souvenir — you bring:',
+        options: [
+          { id: 'a', zh: '一包螺蛳粉或辣条，震撼宇宙味蕾', en: 'Spicy noodles to shock alien taste buds' },
+          { id: 'b', zh: '一卷装着人类最美落日的胶片/歌单', en: 'A playlist & sunset photos of Earth' },
+          { id: 'c', zh: '一只爱呼噜的小橘猫，直接萌化外星人', en: 'A purring orange cat to win them over' },
+        ],
+      },
+    ],
+  },
 ];
+
+export const RANDOM_QUIZ_PACK_ID = 'random_mix';
+
+export function getAllQuizQuestions(): QuizQuestion[] {
+  return QUIZ_PACKS.flatMap((p) => p.questions);
+}
+
+export function getQuizQuestionById(qId: string): QuizQuestion | undefined {
+  for (const pack of QUIZ_PACKS) {
+    const found = pack.questions.find((q) => q.id === qId);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/**
+ * Picks `count` random questions prioritizing unseen question IDs so users never hit duplicates
+ * until they have explored the entire 40-question pool!
+ */
+export function pickRandomUnseenQuizQuestionIds(seenIds: string[], count = 5): string[] {
+  const all = getAllQuizQuestions();
+  const seenSet = new Set(seenIds);
+  const unseen = all.filter((q) => !seenSet.has(q.id));
+  const shuffle = <T,>(arr: T[]): T[] => {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  };
+  const chosen: QuizQuestion[] = [];
+  for (const q of shuffle(unseen)) {
+    if (chosen.length >= count) break;
+    chosen.push(q);
+  }
+  if (chosen.length < count) {
+    const chosenIds = new Set(chosen.map((q) => q.id));
+    for (const q of shuffle(all.filter((x) => !chosenIds.has(x.id)))) {
+      if (chosen.length >= count) break;
+      chosen.push(q);
+    }
+  }
+  return chosen.map((q) => q.id);
+}
 
 export function getQuizPackById(id: string): QuizPack | undefined {
   return QUIZ_PACKS.find((q) => q.id === id);
+}
+
+/**
+ * Resolves either a fixed themed pack OR a dynamically drawn `random_mix` 5-round quiz!
+ */
+export function resolveQuizPack(
+  quizId: string,
+  customQuestionIds?: string[]
+): QuizPack | undefined {
+  if (quizId === RANDOM_QUIZ_PACK_ID) {
+    const questions = (customQuestionIds ?? [])
+      .map((id) => getQuizQuestionById(id))
+      .filter((q): q is QuizQuestion => Boolean(q));
+    if (questions.length === 0) return undefined;
+    return {
+      id: RANDOM_QUIZ_PACK_ID,
+      emoji: '🎲',
+      titleZh: '随机盲抽 5 连测',
+      titleEn: 'Fresh Random 5-Round',
+      subtitleZh: '从未答过的题池里现抽 5 道全新默契题',
+      subtitleEn: '5 fresh unseen questions drawn just for you',
+      questions,
+    };
+  }
+  return getQuizPackById(quizId);
 }
 
 export function getQuizVerdict(

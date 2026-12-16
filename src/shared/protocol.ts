@@ -243,6 +243,8 @@ export interface WhisperNote {
 export interface QuizRoundState {
   roundId: string;
   quizId: string;
+  /** Explicit question IDs when playing dynamic `random_mix` rounds */
+  questionIds?: string[];
   startedBy: string;
   createdAt: number;
   /** Member IDs who finished all 5 picks (never leaks picks before both finish). */
@@ -250,6 +252,17 @@ export interface QuizRoundState {
   answers: Record<string, string[]>;
   revealed: boolean;
   revealedAt: number | null;
+}
+
+export interface QuizHistoryItem {
+  roundId: string;
+  quizId: string;
+  questionIds?: string[];
+  revealedAt: number;
+  matchCount: number;
+  totalCount: number;
+  answers: Record<string, string[]>;
+  memberSnapshots: Record<string, { nickname: string; avatar: AvatarId }>;
 }
 
 export interface PictionaryGuess {
@@ -354,6 +367,8 @@ export interface RoomSnapshot {
   focus: FocusState;
   promptRound: PromptRoundState | null;
   promptHistory: PromptHistoryItem[];
+  /** Permanent deduplicated list of all non-custom prompt IDs ever answered in this room */
+  seenPromptIds?: string[];
   doodleStrokes: DoodleStroke[];
   pictionaryStrokes?: DoodleStroke[];
   doodleTemplate?: DoodleTemplateId;
@@ -367,6 +382,9 @@ export interface RoomSnapshot {
   recentCatPet?: CatPetEvent | null;
   recentSillPoke?: SillPokeEvent | null;
   quizRound?: QuizRoundState | null;
+  quizHistory?: QuizHistoryItem[];
+  /** Permanent deduplicated list of all 5-round quiz question IDs ever answered in this room */
+  seenQuizQuestionIds?: string[];
   pictionary?: PictionaryState | null;
   gomoku?: GomokuState | null;
   catCompanion?: CatCompanionState;
