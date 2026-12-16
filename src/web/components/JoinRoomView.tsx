@@ -565,7 +565,11 @@ export function JoinRoomView({
                   )}
                 </div>
                 <h1 className="font-serif-editorial text-2xl font-semibold">
-                  {hostName
+                  {meta.vibe === 'icebreaker'
+                    ? hostName
+                      ? t(lang, `${hostName} 邀你 30 秒破冰不尬聊`, `${hostName} invited you to a 30s icebreaker`)
+                      : t(lang, '30 秒破冰小角落', '30s Icebreaker Nook')
+                    : hostName
                     ? t(lang, `${hostName} 在角落里等你`, `${hostName} invited you in`)
                     : t(lang, '欢迎来到两人角落', 'Step into the nook')}
                 </h1>
@@ -600,8 +604,18 @@ export function JoinRoomView({
                     )}
                   </div>
                 ) : (
-                  <p className="text-xs" style={{ color: 'var(--ink-soft)' }}>
-                    {t(lang, '填一个属于【你自己】的昵称，3 秒就能同屏听雨聊天', 'Pick YOUR OWN nickname & avatar — 3 seconds to join live')}
+                  <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                    {meta.vibe === 'icebreaker'
+                      ? t(
+                          lang,
+                          '不用下载、不查户口，填个昵称就能一起测合拍度、抽救场话题或玩小游戏',
+                          'No app, no awkward small talk — pick a nickname to play a 5-Q sync test or draw rescue topics'
+                        )
+                      : t(
+                          lang,
+                          '填一个属于【你自己】的昵称，3 秒就能同屏听雨聊天',
+                          'Pick YOUR OWN nickname & avatar — 3 seconds to join live'
+                        )}
                   </p>
                 )}
               </div>
@@ -805,7 +819,11 @@ export function JoinRoomView({
                 className="w-full min-h-[48px] rounded-2xl text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-[0.99]"
                 style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
               >
-                <span>{t(lang, '推门进入角落', 'Enter the Nook')}</span>
+                <span>
+                  {meta.vibe === 'icebreaker'
+                    ? t(lang, '推门开始破冰', 'Start Icebreaker')
+                    : t(lang, '推门进入角落', 'Enter the Nook')}
+                </span>
                 <ArrowRight className="w-4 h-4" />
               </button>
 

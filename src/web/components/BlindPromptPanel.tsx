@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { REACTIONS, t } from '@shared/i18n';
-import { getPromptById, getPromptsByPack, PROMPT_PACKS } from '@shared/prompts';
+import { getPromptById, getPromptsByPack, pickIcebreakerPromptByDepth, PROMPT_PACKS } from '@shared/prompts';
 import type {
   AvatarId,
   Lang,
@@ -422,6 +422,12 @@ export function BlindPromptPanel({
           onSubmitQuiz={onSubmitQuiz}
           onOpenPolaroid={onOpenPolaroid}
           onInvitePartner={onInvitePartner}
+          onDrawFollowupPrompt={() => {
+            const seenSet = [...seenPromptIds, ...promptHistory.map((h) => h.promptId)];
+            const card = pickIcebreakerPromptByDepth('deeper', seenSet);
+            onDrawPrompt('icebreaker', card.id);
+            setMode('single');
+          }}
         />
       ) : (
         <>

@@ -116,11 +116,13 @@
     - **全新「👋 初见破冰」氛围 × 3 步破冰引导流（v2.9）**：
       - 新增 `icebreaker` 第 5 种相处氛围与 `wave`（打个招呼）手绘微碰动画（零越界礼貌动作组），新增第 9 套 5 连测题包「👋 初见破冰 5 连测」（全站题库达 161 题），亮灯走廊偶遇房默认进入破冰氛围；
       - 懒加载 `IcebreakerFlowCard.tsx` 仅对破冰双人房展示 3 步引导流，完成后支持一键升级为熟人氛围（设置页同步开放氛围切换器），与现有熟人房间零冲突、零首屏包体负担。
+    - **破冰防冷场续聊闭环（v2.9.1）**：
+      - `prompts.ts` 破冰题库扩至 24 题（全站 169 题）并按 `light / deeper / spark` 3 阶去重抽取；`IcebreakerFlowCard` 内置 3 阶救场话题盲抽（按需动态加载题库不增首屏体积），`SyncQuizPanel` 战报自动生成顺势追问句；首页建房按钮、微信动态 OG 与 `JoinRoomView` 全面区分破冰与熟人文案。
   - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 全套 E2E 与 Playwright `390×844` 实机视觉验证通过，代码已推送至 `git@github.com:pikecode/twonook.git` 并部署至 `https://twonook.com`。
 
 ## 3. 当前状态与下一步计划
 
-目前处于 **v2.9 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
+目前处于 **v2.9.1 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
 
 - 系统设计与全栈架构：[docs/03-system-architecture.md](03-system-architecture.md)
 - 本地开发、发布与运维：[docs/04-deployment-and-ops.md](04-deployment-and-ops.md)

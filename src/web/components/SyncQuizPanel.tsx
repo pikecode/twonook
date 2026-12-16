@@ -23,8 +23,10 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Copy,
   Download,
   History,
+  MessageCircleHeart,
   RefreshCw,
   Share2,
   Shuffle,
@@ -46,6 +48,7 @@ interface SyncQuizPanelProps {
   onSubmitQuiz: (roundId: string, picks: string[]) => void;
   onOpenPolaroid: (polaroid: ExportedPolaroid) => void;
   onInvitePartner: () => void;
+  onDrawFollowupPrompt?: () => void;
 }
 
 function getRecommendedQuizPackId(vibe?: RelationshipVibe): string {
@@ -69,10 +72,12 @@ export function SyncQuizPanel({
   onSubmitQuiz,
   onOpenPolaroid,
   onInvitePartner,
+  onDrawFollowupPrompt,
 }: SyncQuizPanelProps) {
   const [stepIdx, setStepIdx] = useState(0);
   const [localPicks, setLocalPicks] = useState<string[]>([]);
   const [copiedCall, setCopiedCall] = useState(false);
+  const [copiedBridge, setCopiedBridge] = useState(false);
   const [viewingHistoryId, setViewingHistoryId] = useState<string | null>(null);
   const [showArchiveList, setShowArchiveList] = useState(false);
   const [pendingOverwriteId, setPendingOverwriteId] = useState<string | null>(null);
@@ -393,6 +398,112 @@ export function SyncQuizPanel({
             );
           })}
         </div>
+
+        {/* Anti-Awkward Conversation Bridge: Auto-generates a natural follow-up hook from the quiz answers! */}
+        {(() => {
+          if (!memberAInfo || !memberBInfo) return null;
+          const otherInfo = memberAInfo.id === selfId ? memberBInfo : memberAInfo;
+          const otherPicks = memberAInfo.id === selfId ? picksB : picksA;
+          const myPicks = memberAInfo.id === selfId ? picksA : picksB;
+
+          const diffIdx = pack.questions.findIndex(
+            (_, i) => myPicks[i] && otherPicks[i] && myPicks[i] !== otherPicks[i]
+          );
+          const matchIdx = pack.questions.findIndex(
+            (_, i) => myPicks[i] && otherPicks[i] && myPicks[i] === otherPicks[i]
+          );
+          const focusIdx = diffIdx >= 0 ? diffIdx : matchIdx;
+          if (focusIdx < 0) return null;
+          const focusQ = pack.questions[focusIdx];
+          const theirOpt = focusQ.options.find((o) => o.id === otherPicks[focusIdx]);
+          if (!theirOpt) return null;
+
+          const theirChoiceText = t(lang, theirOpt.zh, theirOpt.en);
+          const bridgePrompt =
+            diffIdx >= 0
+              ? t(
+                  lang,
+                  `顺势聊聊第 ${focusIdx + 1} 题吧：你好奇「${otherInfo.nickname}」为什么选了「${theirChoiceText}」吗？`,
+                  `Fun follow-up on Q${focusIdx + 1}: ask ${otherInfo.nickname} why they picked “${theirChoiceText}”!`
+                )
+              : t(
+                  lang,
+                  `你们第 ${focusIdx + 1} 题居然神同步选了「${theirChoiceText}」，正好聊聊背后的小故事！`,
+                  `You both picked “${theirChoiceText}” on Q${focusIdx + 1} — swap your story behind it!`
+                );
+          const clipboardLine =
+            diffIdx >= 0
+              ? lang === 'zh'
+                ? `刚测完发现咱俩第 ${focusIdx + 1} 题选得不一样哈哈，很好奇你为什么选了「${theirChoiceText}」呀？`
+                : `Just saw we picked differently on Q${focusIdx + 1} — curious what made you choose "${theirChoiceText}"?`
+              : lang === 'zh'
+              ? `太巧了咱俩居然都选了「${theirChoiceText}」！你平时也是这样吗？`
+              : `No way we both picked "${theirChoiceText}"! Tell me your story behind that one!`;
+
+          return (
+            <div
+              className="rounded-2xl p-3.5 space-y-2.5"
+              style={{
+                backgroundColor: 'var(--amber-soft)',
+                border: '1px solid var(--border-warm)',
+              }}
+            >
+              <div className="flex items-start gap-2">
+                <MessageCircleHeart className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--terracotta)' }} />
+                <div className="space-y-0.5 min-w-0">
+                  <div className="text-xs font-semibold" style={{ color: 'var(--ink)' }}>
+                    {t(lang, '测完别冷场，顺着结果接着聊', 'Keep the spark going')}
+                  </div>
+                  <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                    {bridgePrompt}
+                  </p>
+                </div>
+              </div>
+              <div className={onDrawFollowupPrompt ? 'grid grid-cols-2 gap-2' : 'flex'}>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(clipboardLine);
+                      triggerHaptic(10);
+                      setCopiedBridge(true);
+                      window.setTimeout(() => setCopiedBridge(false), 2200);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  className="w-full min-h-[38px] px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
+                  style={{
+                    backgroundColor: copiedBridge ? 'var(--sage-fill)' : 'var(--bg-card)',
+                    color: copiedBridge ? 'var(--on-sage)' : 'var(--ink)',
+                    border: '1px solid var(--border-warm)',
+                  }}
+                >
+                  {copiedBridge ? <Check className="w-3.5 h-3.5 shrink-0" /> : <Copy className="w-3.5 h-3.5 shrink-0" />}
+                  <span>
+                    {copiedBridge
+                      ? t(lang, '已复制 · 去微信聊', 'Copied · Paste')
+                      : t(lang, '复制追问发微信', 'Copy follow-up')}
+                  </span>
+                </button>
+                {onDrawFollowupPrompt && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic(10);
+                      onDrawFollowupPrompt();
+                    }}
+                    className="w-full min-h-[38px] px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
+                    style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}
+                  >
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t(lang, '抽 1 张深度盲盒 →', 'Draw deeper Q →')}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
           {memberAInfo && memberBInfo && (

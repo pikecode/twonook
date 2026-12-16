@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.9';
+export const APP_VERSION = 'v2.9.1';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,22 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.9.1',
+    date: '2026-12-16',
+    titleZh: '破冰防冷场续聊闭环：3 阶救场盲盒 · 测完自动给追问句',
+    titleEn: 'Anti-Stall Icebreaker Loop: 3-Tier Rescue Topics & Quiz Follow-Ups',
+    itemsZh: [
+      '解决「交友/刚加微信聊几句就没话了」：破冰卡内置「🌿 轻松开场 / ✨ 了解彼此 / 🔥 微微升温」3 阶救场话题盲抽（破冰题库扩充至 24 题，全站达 169 题）',
+      '5 连测出战报后，自动根据你们选同或选异的答案生成一句自然追问句，支持一键复制发微信或直接抽 1 张深度盲盒题接着聊',
+      '建房按钮、微信链接预览 OG 卡片与新朋友推门页全面区分「初见破冰」与「熟人角落」，发给刚认识的人零防备、不尴尬',
+    ],
+    itemsEn: [
+      'Built an anti-stall 3-tier rescue topic drawer (Light / Deeper / Spark) expanding icebreaker prompts to 24 cards (169 total)',
+      '5-Round Sync reports now auto-generate a personalized follow-up conversation line based on your answers, with 1-tap copy or deeper prompt draw',
+      'Tailored Landing CTA, WeChat OG preview cards & Join page copy for Icebreaker rooms so new friends step in comfortably',
+    ],
+  },
   {
     version: 'v2.9',
     date: '2026-12-16',

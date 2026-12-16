@@ -4,6 +4,13 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.9.1] - 2026-12-16
+### Added
+- **「破冰防冷场续聊闭环」—— 专治刚认识聊几句就没话题**：
+  - **3 阶渐进式破冰救场盲盒**：`prompts.ts` 破冰题包扩充至 **24 题**（全站达 **169 题**），并内置 `pickIcebreakerPromptByDepth('light' | 'deeper' | 'spark')` 按深浅去重抽题；`IcebreakerFlowCard.tsx` 内置「💬 聊着没词了？按深浅抽 1 张救场盲盒题」（`🌿 轻松开场` / `✨ 了解彼此` / `🔥 微微升温`），一键抽题并直达盲盒翻牌。
+  - **5 连测战报自动生成「顺着结果接着聊」追问桥**：`SyncQuizPanel.tsx` 揭晓战报后自动挑出你们选异或神同步的题目，生成可直接发微信的自然追问句（支持 1 键复制）与「抽 1 张深度盲盒题 →」衔接按钮。
+  - **建房 / 微信分享 / 推门加入页全链路破冰区分**：首页选「初见破冰」时主按钮切换为「生成 30 秒破冰链接 →」；`src/worker/index.ts` 动态 OG 卡片与 `JoinRoomView.tsx` 推门页针对破冰房自动展示「👋 邀你 30 秒破冰不尬聊」，降低新朋友防备心。
+
 ## [v2.9] - 2026-12-16
 ### Added
 - **全新「👋 初见破冰（Icebreaker）」氛围与完整破冰流（与熟人模式 0 冲突）**：
