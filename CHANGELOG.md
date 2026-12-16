@@ -4,6 +4,18 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.8] - 2026-12-16
+### Performance
+- **首帧零白屏 & 房间接口提前并行预热（`index.html`、`useNookSocket.ts`、`JoinRoomView.tsx`）**：
+  - `index.html` 内联主题同步与呼吸窗台启动壳，彻底消除 JS 下载前的白屏等待；
+  - 访问 `/r/:roomId` 时，HTML 内联微脚本在下载 JS 的同时立即并行预发 `/api/rooms/:id`（新访客）或 `/api/rooms/:id/join`（老成员），`JoinRoomView` 与 `useNookSocket` 直接复用已预热的响应 Promise，彻底消除第 4 级串行等待。
+- **深度按需分包与字体精简（`RoomView` 主包体积直降 54%）**：
+  - 将 `LandingView`、非首屏 3 个 Tab（`BlindPromptPanel` / `DoodleWallPanel` / `WellnessCompanionCard` / `FocusTimerCard` / `DailyFortuneCard` / `BucketListCard` / `TimeCapsuleCard` / `SyncHoldOrb`）与 `JoinRoomView` 全部改为按需懒加载 + 访问后保活；`vite.config.ts` 独立拆分 `vendor-react` 长效缓存包；`RoomView` 主包从 `333 KB (99 KB gzip)` 降至 **`156 KB (45 KB gzip)`**。
+  - `index.css` 仅保留 `latin` 字体子集并启用 `font-display: swap`，剔除 4 个冗余多语种 `.woff2` 字体文件。
+- **静态资源 1 年不可变缓存 + 轻量安全 Service Worker**：
+  - 新增 `public/_headers` 为 `/assets/*` 配置 `Cache-Control: public, max-age=31536000, immutable`（彻底修复此前 `max-age=0, must-revalidate` 导致的每次跨洋 304 校验）；
+  - 新增 `public/sw.js` 仅对带哈希的静态资源与图标走 Cache-First（绝不拦截 `/api/*` 与 `/ws/*`），二次打开角落近乎瞬开。
+
 ## [v2.7.1] - 2026-12-16
 ### Polished (Real-User Dual-Phone Walkthrough)
 - **消除重逢首屏打断感**：将「云端备份与个人钥匙」提示条移出 Tab 1 顶部，轻柔安置在「记忆」页底部；两人刚连线时首屏纯粹聚焦于陪伴与互动。
