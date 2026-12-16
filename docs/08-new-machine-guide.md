@@ -1,6 +1,6 @@
 # TwoNook 换机冷启动指南 & 与 AI 纯文档协作模板
 
-> 适用版本：`v1.10`｜最后更新：2026-12-15
+> 适用版本：`v2.9.3`｜最后更新：2026-12-16
 > 换一台全新电脑后，无需翻找任何历史聊天记录，按本指南 **5 分钟即可拉起完整开发与发布环境**，并直接用文档与新窗口 AI 无缝继续迭代。
 
 ---
@@ -102,4 +102,5 @@ npm run dev           # 打开 http://localhost:5173 即可双窗口联调
 git status
 git push origin main
 ```
-确认终端显示 `Everything up-to-date`（把 `v1.9`、`v1.10` 和完整文档全部推上 GitHub），之后在任何新电脑上 `git clone` 都是 100% 完整的最新状态。
+确认终端显示 `Everything up-to-date`（把最新代码与完整文档全部推上 GitHub），之后在任何新电脑上 `git clone` 都是 100% 完整的最新状态。
+> **部署小贴士**：在新 macOS 电脑上如果开启系统代理导致 `npx wrangler deploy` 报 `ECONNRESET`，加上 `NODE_OPTIONS="--dns-result-order=ipv4first" npx wrangler deploy` 即可稳定发布。

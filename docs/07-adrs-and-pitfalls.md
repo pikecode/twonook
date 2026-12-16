@@ -1,7 +1,7 @@
 # TwoNook 核心架构决策与避坑清单（ADRs & Pitfalls）
 
-> 适用版本：`v1.10`｜最后更新：2026-12-15
-> 本文档记录 TwoNook 从 `v1.0` 迭代至 `v1.10` 期间真实踩过并彻底修复的 **10 个高危深坑** 与关键架构决策。**换电脑或新窗口重构代码前必读**，避免好心优化反而把历史 Bug 改回来。
+> 适用版本：`v2.9.3`｜最后更新：2026-12-16
+> 本文档记录 TwoNook 从 `v1.0` 迭代至 `v2.9.3` 期间真实踩过并彻底修复的 **14 条核心架构决策与高危避坑清单**。**换电脑或新窗口重构代码前必读**，避免好心优化反而把历史 Bug 改回来。
 
 ---
 
@@ -20,7 +20,7 @@
 
 - **背景与踩坑**：iOS Safari 与微信 WebView 下，纯 `AudioContext` 只要锁屏、切后台或接电话就会进入 `interrupted` / `suspended` 状态导致突然失声，且锁屏界面没有媒体控制条；另外 `HTMLAudioElement.volume` 在 iOS Safari 上为只读属性。
 - **当前方案**（[audioEngine.ts](../src/web/lib/audioEngine.ts)）：
-  - 长循环背景音（7 条音轨及任意双层叠音）由纯 JS 离线合成 16 秒 32kHz 立体声 PCM 并封装为内存 WAV `Blob`，交给持久化 `<audio loop playsinline>` 播放，同时注册 `navigator.mediaSession` 元数据与播控回调，实现**锁屏后稳定续播**；
+  - 长循环背景音（10 条单轨纯净音轨）由纯 JS 离线合成 16 秒 32kHz 立体声 PCM 并封装为内存 WAV `Blob`，交给持久化 `<audio loop playsinline>` 播放，同时注册 `navigator.mediaSession` 元数据与播控回调，实现**锁屏后稳定续播**；
   - 短提示音（进房、微碰、翻牌、撸猫、风铃、黑胶、圣诞树）走独立短音效 `AudioContext` + `DynamicsCompressorNode`，互不干扰。
 - **禁止改动**：**不要把长背景音改回 `AudioContext.createBufferSource().loop`**；新增音轨时务必遵守 RMS `~0.18–0.21`、Peak `<= 0.85` 与首尾 0.35s 交叉淡化。
 
@@ -111,3 +111,28 @@
   - 1 人房检测到与房主同名时拦截 `DUPLICATE_NICKNAME`，引导房主回到原座位而非占掉第 2 座；
   - 每人分配私有 4 位 `seat_code`（仅本人可见），`/internal/reclaim` **永久禁止无凭证点选离线座位**，仅允许凭 4 位个人座位码（连错 5 次锁定 15 分钟防爆破）、专属回归链接 `?reclaim=` 或云端角落簿（专属名 + 密码 / 8 位码）验证回座；满 2 人或锁定后对外完全隐藏成员昵称与预览；
   - 角落设置移除直接切入对方座位入口，仅保留 `release_partner_seat`（对方离线时两步确认）用于原地救活误占双座位的老房间。
+
+---
+
+## ADR-12：为什么首屏提速采用「HTML 并行预热 + 哈希资产专属 SW」，绝不缓存 HTML 或 `/api/*`？
+
+- **背景与踩坑（`v2.8`）**：此前访问 `/r/:id` 需要「下载 HTML → 下载 JS → 解析 React → 再发 `/api/rooms/:id`」四级串行，且 Cloudflare Assets 默认下发 `max-age=0`，二次打开仍需重新协商。
+- **当前方案**（`index.html`、`public/_headers`、`public/sw.js`、`vite.config.ts`）：
+  - `index.html` 内联暗/浅启动壳消除白屏，并在 `/r/:id` 立即发起并行 `fetch` 挂到 `window.__TWONOOK_PRELOAD__`，由 `JoinRoomView` / `useNookSocket` 零等待复用；
+  - `public/_headers` 仅为带哈希的 `/assets/*` 开启 `Cache-Control: public, max-age=31536000, immutable`；`public/sw.js` 仅缓存 `/assets/*` 与静态图标，**严禁缓存 HTML、`/api/*` 与 `/ws/*`**，彻底杜绝发版后用户卡旧页面或实时同步异常。
+
+---
+
+## ADR-13：为什么「初见破冰」必须通过 `vibe === 'icebreaker'` 维度隔离，而不是重做第二套页面？
+
+- **背景与权衡（`v2.9–v2.9.2`）**：熟人角落与陌生人破冰共享 90% 的底层能力（实时窗台、5 连测、你画我猜、五子棋），若拆成两套系统会增加维护负担，且熟了之后关系无法无缝延续。
+- **当前方案**：统一通过 `vibe === 'icebreaker'` 动态裁剪体验——自动切换礼貌微碰组、引导房主先答 5 题再发悬念邀请、展示 3 阶防冷场救场条（`RoomView` 动态 `import('@shared/prompts')` 不增大首屏包）、并在熟悉后一键平滑升级为熟人氛围，零冲突且不打扰老用户。
+
+---
+
+## ADR-14：为什么非微信平台必须支持「首页输房号 + 无链接纯文字口令」？
+
+- **背景与现实（`v2.9.3`）**：Soul、探探、青藤、小红书私信、抖音私信等多数交友与内容平台既屏蔽外部 URL，又会拦截含二维码的图片；如果只提供链接和二维码，在非微信渠道几乎无法传播。
+- **当前方案**（`LandingView.tsx`、`i18n.ts`、`SoloConnectCard.tsx`、`InviteShareModal.tsx`、`polaroidExport.ts`）：
+  - 首页卡片顶部常驻「点亮新角落 / 输房号进入」切换，内置智能房号提取器可从纯 8 位码或整段粘贴文案中识别房号；
+  - 分享入口同时提供「带链接版」「无链接防屏蔽纯文字版（不含 `http/https`）」与「醒目标注房号的二维码图」，盲盒题卡支持「仅复制纯文字问题」，覆盖全社交平台。
