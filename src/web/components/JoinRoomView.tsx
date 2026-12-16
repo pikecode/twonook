@@ -84,7 +84,24 @@ export function JoinRoomView({
   useEffect(() => {
     let active = true;
     setLoading(true);
-    fetch(`/api/rooms/${encodeURIComponent(roomId)}`)
+    const win = window as unknown as {
+      __TWONOOK_PRELOAD__?: {
+        kind: 'meta' | 'join';
+        roomId: string;
+        promise: Promise<Response>;
+      };
+    };
+    let reqPromise: Promise<Response>;
+    if (
+      win.__TWONOOK_PRELOAD__?.kind === 'meta' &&
+      win.__TWONOOK_PRELOAD__.roomId === roomId.toLowerCase()
+    ) {
+      reqPromise = win.__TWONOOK_PRELOAD__.promise;
+      delete win.__TWONOOK_PRELOAD__;
+    } else {
+      reqPromise = fetch(`/api/rooms/${encodeURIComponent(roomId)}`);
+    }
+    reqPromise
       .then((r) => r.json() as Promise<RoomMetaResponse>)
       .then((data) => {
         if (!active) return;

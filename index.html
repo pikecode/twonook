@@ -34,9 +34,72 @@
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="apple-touch-icon" href="/icon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <style>
+      html,body{margin:0;background:#F6F1E8;color:#1F2220;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB",sans-serif}
+      html[data-theme="dark"],html[data-theme="dark"] body{background:#1C1F1D;color:#F3EEE5}
+      .tn-boot{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
+      .tn-boot-badge{width:48px;height:48px;border-radius:16px;background:#E6EEE9;display:flex;align-items:center;justify-content:center;animation:tn-pulse 1.5s ease-in-out infinite}
+      html[data-theme="dark"] .tn-boot-badge{background:#28312B}
+      .tn-boot-txt{font-size:13px;opacity:.65;letter-spacing:.02em}
+      @keyframes tn-pulse{0%,100%{transform:scale(1);opacity:.92}50%{transform:scale(1.05);opacity:.72}}
+    </style>
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem('twonook:theme:v1') || 'auto';
+          var h = new Date().getHours();
+          var dark = pref === 'dark' || (pref === 'auto' && (h >= 19 || h < 6));
+          document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+
+          // Parallel Early Room API Preload — starts fetching room data BEFORE JS bundle even finishes downloading!
+          var m = location.pathname.match(/^\/r\/([a-z0-9]{6,12})\/?$/i);
+          if (!m) return;
+          var rid = m[1].toLowerCase();
+          if (new URLSearchParams(location.search).get('reclaim')) return;
+          var raw = localStorage.getItem('twonook:room-profile:v1:' + rid);
+          if (raw) {
+            var p = JSON.parse(raw);
+            if (p && p.memberId && p.nickname) {
+              window.__TWONOOK_PRELOAD__ = {
+                kind: 'join',
+                roomId: rid,
+                memberId: p.memberId,
+                promise: fetch('/api/rooms/' + encodeURIComponent(rid) + '/join', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    type: 'join',
+                    memberId: p.memberId,
+                    nickname: p.nickname,
+                    avatar: p.avatar || 'cat',
+                  }),
+                }),
+              };
+              return;
+            }
+          }
+          window.__TWONOOK_PRELOAD__ = {
+            kind: 'meta',
+            roomId: rid,
+            promise: fetch('/api/rooms/' + encodeURIComponent(rid)),
+          };
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="tn-boot" aria-busy="true">
+        <div class="tn-boot-badge" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 32 32" fill="none">
+            <path d="M7 25V14C7 9.03 11.03 5 16 5C20.97 5 25 9.03 25 14V25" stroke="#3D5B4D" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M5 25H27" stroke="#9D5536" stroke-width="2.4" stroke-linecap="round"/>
+            <path d="M16 5V25M7 15H25" stroke="#3D5B4D" stroke-width="1.6" opacity="0.5"/>
+          </svg>
+        </div>
+        <div class="tn-boot-txt">TwoNook · 正在点亮窗台…</div>
+      </div>
+    </div>
     <script type="module" src="/src/web/main.tsx"></script>
   </body>
 </html>

@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.7.1';
+export const APP_VERSION = 'v2.8';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,24 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.8',
+    date: '2026-12-16',
+    titleZh: '全站极速加载优化：秒出窗台 · 二次打开近乎瞬开',
+    titleEn: 'Speed Upgrade: Instant First Paint & Near-Instant Repeat Loads',
+    itemsZh: [
+      '首屏零白屏：HTML 内联暖米白/暗夜底色与呼吸窗台图标，打开瞬间告别白屏等待',
+      '进房接口提前并行预热：点开房间链接不等 JS 下完即后台并行拉取房间数据，砍掉整整一轮串行等待',
+      '深度按需分包：房间主包体积直降 54%（156 道题库、画板、五子棋、运动与出图引擎全部按需加载）',
+      '补齐静态资源 1 年不可变缓存头与轻量安全 Service Worker，二次回到角落近乎 0.2 秒秒开',
+    ],
+    itemsEn: [
+      'Instant first paint with inline warm/dark theme shell — zero white-screen flash',
+      'Early parallel room API preload starts fetching room state before JS even finishes downloading',
+      'Cut RoomView initial bundle by 54% via lazy-loaded tabs, prompts, canvas & Polaroid exporter',
+      'Added 1-year immutable asset headers and a lightweight static Service Worker for near-instant repeat opens',
+    ],
+  },
   {
     version: 'v2.7.1',
     date: '2026-12-16',

@@ -298,19 +298,41 @@ export function useNookSocket({
       const id = identityRef.current;
       if (!id || cancelled || fatalErrorRef.current) return;
       try {
-        const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/join`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            type: 'join',
-            memberId: id.memberId,
-            nickname: id.nickname,
-            avatar: id.avatar,
-            passcode: id.passcode,
-            reclaim: id.reclaim,
-            allowDuplicateName: id.allowDuplicateName,
-          } satisfies ClientMessage),
-        });
+        const win = window as unknown as {
+          __TWONOOK_PRELOAD__?: {
+            kind: 'meta' | 'join';
+            roomId: string;
+            memberId?: string;
+            promise: Promise<Response>;
+          };
+        };
+        let res: Response;
+        if (
+          win.__TWONOOK_PRELOAD__?.kind === 'join' &&
+          win.__TWONOOK_PRELOAD__.roomId === roomId.toLowerCase() &&
+          win.__TWONOOK_PRELOAD__.memberId === id.memberId &&
+          !id.passcode &&
+          !id.reclaim &&
+          !id.allowDuplicateName
+        ) {
+          const preloaded = win.__TWONOOK_PRELOAD__.promise;
+          delete win.__TWONOOK_PRELOAD__;
+          res = await preloaded;
+        } else {
+          res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/join`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              type: 'join',
+              memberId: id.memberId,
+              nickname: id.nickname,
+              avatar: id.avatar,
+              passcode: id.passcode,
+              reclaim: id.reclaim,
+              allowDuplicateName: id.allowDuplicateName,
+            } satisfies ClientMessage),
+          });
+        }
         if (cancelled) return;
         const data = (await res.json().catch(() => ({}))) as {
           ok?: boolean;

@@ -56,22 +56,42 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { BlindPromptPanel } from './BlindPromptPanel';
-import { BucketListCard } from './BucketListCard';
-import { DailyFortuneCard } from './DailyFortuneCard';
-import { DoodleWallPanel, type RemoteCursorState } from './DoodleWallPanel';
-import { FocusTimerCard } from './FocusTimerCard';
-import { JoinRoomView } from './JoinRoomView';
+import type { RemoteCursorState } from './DoodleWallPanel';
 import { NextActionBanner } from './NextActionBanner';
 import { NookSwitcher } from './NookSwitcher';
 import { NudgeStageOverlay } from './NudgeAnimations';
 import { QuietPresencePanel } from './QuietPresencePanel';
 import { SoloConnectCard } from './SoloConnectCard';
 import { SyncBurstOverlay } from './SyncBurstOverlay';
-import { SyncHoldOrb } from './SyncHoldOrb';
-import { TimeCapsuleCard } from './TimeCapsuleCard';
-import { WellnessCompanionCard } from './WellnessCompanionCard';
 import { WindowsillStage } from './WindowsillStage';
+
+const JoinRoomView = lazy(() =>
+  import('./JoinRoomView').then((m) => ({ default: m.JoinRoomView }))
+);
+const BlindPromptPanel = lazy(() =>
+  import('./BlindPromptPanel').then((m) => ({ default: m.BlindPromptPanel }))
+);
+const DoodleWallPanel = lazy(() =>
+  import('./DoodleWallPanel').then((m) => ({ default: m.DoodleWallPanel }))
+);
+const SyncHoldOrb = lazy(() =>
+  import('./SyncHoldOrb').then((m) => ({ default: m.SyncHoldOrb }))
+);
+const WellnessCompanionCard = lazy(() =>
+  import('./WellnessCompanionCard').then((m) => ({ default: m.WellnessCompanionCard }))
+);
+const FocusTimerCard = lazy(() =>
+  import('./FocusTimerCard').then((m) => ({ default: m.FocusTimerCard }))
+);
+const DailyFortuneCard = lazy(() =>
+  import('./DailyFortuneCard').then((m) => ({ default: m.DailyFortuneCard }))
+);
+const BucketListCard = lazy(() =>
+  import('./BucketListCard').then((m) => ({ default: m.BucketListCard }))
+);
+const TimeCapsuleCard = lazy(() =>
+  import('./TimeCapsuleCard').then((m) => ({ default: m.TimeCapsuleCard }))
+);
 
 const CatCompanionModal = lazy(() =>
   import('./CatCompanionModal').then((m) => ({ default: m.CatCompanionModal }))
@@ -157,8 +177,17 @@ export function RoomView({
   const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
     initialGoMode === 'quiz' || initialGoMode === 'pictionary' ? 'play' : 'home'
   );
+  const [visitedTabs, setVisitedTabs] = useState<Set<ActiveTab>>(
+    () => new Set([initialGoMode === 'quiz' || initialGoMode === 'pictionary' ? 'play' : 'home'])
+  );
   const [playActivity, setPlayActivity] = useState<PlayActivity>(() =>
     initialGoMode === 'pictionary' ? 'pictionary' : 'quiz'
+  );
+  const [visitedPromptGroup, setVisitedPromptGroup] = useState<boolean>(
+    () => initialGoMode === 'quiz'
+  );
+  const [visitedDoodleGroup, setVisitedDoodleGroup] = useState<boolean>(
+    () => initialGoMode === 'pictionary'
   );
   const [showCatModal, setShowCatModal] = useState(false);
   const [syncBurstCount, setSyncBurstCount] = useState<number | null>(null);
@@ -798,14 +827,14 @@ export function RoomView({
     autoRoutedChallengeRef.current = true;
     const qr = snapshot.quizRound;
     if (qr && !qr.revealed && qr.submittedIds.some((id) => id !== selfId) && !qr.submittedIds.includes(selfId)) {
-      setPlayActivity('quiz');
-      setActiveTab('play');
+      handleSelectPlayActivity('quiz');
+      handleSwitchTab('play');
       return;
     }
     const pic = snapshot.pictionary;
     if (pic && pic.active && !pic.solved && pic.drawerId !== selfId) {
-      setPlayActivity('pictionary');
-      setActiveTab('play');
+      handleSelectPlayActivity('pictionary');
+      handleSwitchTab('play');
     }
   }, [justJoinedFromInvite, snapshot, selfId]);
 
@@ -845,8 +874,30 @@ export function RoomView({
   const handleSwitchTab = useCallback((next: ActiveTab) => {
     setRipples([]);
     setActiveTab(next);
+    setVisitedTabs((prev) => (prev.has(next) ? prev : new Set([...prev, next])));
+    if (next === 'play') {
+      setVisitedPromptGroup(true);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
+
+  const handleSelectPlayActivity = useCallback((next: PlayActivity) => {
+    setPlayActivity(next);
+    if (next === 'quiz' || next === 'single') {
+      setVisitedPromptGroup(true);
+    } else {
+      setVisitedDoodleGroup(true);
+    }
+  }, []);
+
+  // Gentle background prefetch of Play tab after Home settles so switching feels instant
+  useEffect(() => {
+    if (!snapshot || !selfId) return;
+    const id = window.setTimeout(() => {
+      void import('./BlindPromptPanel');
+    }, 2200);
+    return () => window.clearTimeout(id);
+  }, [Boolean(snapshot && selfId)]);
 
   const handleToggleSound = (
     track: SoundTrackId,
@@ -964,41 +1015,52 @@ export function RoomView({
         : error?.message ?? null;
 
     return (
-      <JoinRoomView
-        roomId={roomId}
-        lang={lang}
-        isDark={isDark}
-        initialError={errorMsg}
-        initialShowReclaim={autoOpenReclaim}
-        onToggleLang={onToggleLang}
-        onToggleTheme={onToggleTheme}
-        onBackHome={onBackHome}
-        onConfirmJoin={(nextId) => {
-          setAutoOpenReclaim(false);
-          lastSavedProfileKeyRef.current = `${nextId.memberId}:${nextId.nickname}:${nextId.avatar}`;
-          saveRoomProfile(
-            roomId,
-            {
-              memberId: nextId.memberId,
-              nickname: nextId.nickname,
-              avatar: nextId.avatar,
-            },
-            { syncGlobal: !nextId.reclaim }
-          );
-          if (nextId.reclaim) {
-            setArrivalToast(
-              lang === 'zh'
-                ? `已以「${nextId.nickname}」的身份回到角落（若不是你，点右上角设置切回）`
-                : `Returned as ${nextId.nickname} (tap Settings to switch if needed)`
+      <Suspense
+        fallback={
+          <div className="min-h-screen flex items-center justify-center px-5">
+            <div
+              className="w-12 h-12 rounded-2xl flex items-center justify-center animate-pulse"
+              style={{ backgroundColor: 'var(--sage-soft)' }}
+            />
+          </div>
+        }
+      >
+        <JoinRoomView
+          roomId={roomId}
+          lang={lang}
+          isDark={isDark}
+          initialError={errorMsg}
+          initialShowReclaim={autoOpenReclaim}
+          onToggleLang={onToggleLang}
+          onToggleTheme={onToggleTheme}
+          onBackHome={onBackHome}
+          onConfirmJoin={(nextId) => {
+            setAutoOpenReclaim(false);
+            lastSavedProfileKeyRef.current = `${nextId.memberId}:${nextId.nickname}:${nextId.avatar}`;
+            saveRoomProfile(
+              roomId,
+              {
+                memberId: nextId.memberId,
+                nickname: nextId.nickname,
+                avatar: nextId.avatar,
+              },
+              { syncGlobal: !nextId.reclaim }
             );
-            window.setTimeout(() => setArrivalToast(null), 5000);
-          }
-          if (!nextId.reclaim) {
-            setJustJoinedFromInvite(true);
-          }
-          setIdentity(nextId);
-        }}
-      />
+            if (nextId.reclaim) {
+              setArrivalToast(
+                lang === 'zh'
+                  ? `已以「${nextId.nickname}」的身份回到角落（若不是你，点右上角设置切回）`
+                  : `Returned as ${nextId.nickname} (tap Settings to switch if needed)`
+              );
+              window.setTimeout(() => setArrivalToast(null), 5000);
+            }
+            if (!nextId.reclaim) {
+              setJustJoinedFromInvite(true);
+            }
+            setIdentity(nextId);
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -1442,11 +1504,11 @@ export function RoomView({
               roomId={snapshot.roomId}
               onOpenInviteModal={handleOpenInvite}
               onStartQuizFirst={() => {
-                setPlayActivity('quiz');
+                handleSelectPlayActivity('quiz');
                 handleSwitchTab('play');
               }}
               onStartDrawFirst={() => {
-                setPlayActivity('pictionary');
+                handleSelectPlayActivity('pictionary');
                 handleSwitchTab('play');
               }}
             />
@@ -1461,7 +1523,7 @@ export function RoomView({
               gomoku={snapshot.gomoku ?? null}
               workoutSession={snapshot.workoutSession ?? null}
               onNavigate={(target) => {
-                if (target.playMode) setPlayActivity(target.playMode);
+                if (target.playMode) handleSelectPlayActivity(target.playMode);
                 handleSwitchTab(target.tab);
               }}
             />
@@ -1493,7 +1555,8 @@ export function RoomView({
           />
         </div>
 
-        {/* TAB 2: PLAY (一起玩) — Unified 5-Activity Hub + 3-Second Sync-Hold Fireworks */}
+        {/* TAB 2: PLAY (一起玩) — Lazy-mounted on first visit, then kept mounted via CSS hidden! */}
+        {visitedTabs.has('play') && (
         <div className={activeTab === 'play' ? 'space-y-4' : 'hidden'}>
           <div
             role="tablist"
@@ -1515,7 +1578,7 @@ export function RoomView({
                   aria-selected={active}
                   onClick={() => {
                     triggerHaptic(8);
-                    setPlayActivity(item.id);
+                    handleSelectPlayActivity(item.id);
                   }}
                   className={`${item.span} relative min-h-[40px] px-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all`}
                   style={{
@@ -1537,170 +1600,202 @@ export function RoomView({
             })}
           </div>
 
-          <div className={playActivity === 'quiz' || playActivity === 'single' ? '' : 'hidden'}>
-            <BlindPromptPanel
-              lang={lang}
-              roomId={snapshot.roomId}
-              roomVibe={snapshot.vibe}
-              subMode={playActivity === 'single' ? 'single' : 'quiz'}
-              onChangeSubMode={(mode) => setPlayActivity(mode === 'single' ? 'single' : 'quiz')}
-              hideSubTabs
-              quizRound={snapshot.quizRound ?? null}
-              quizHistory={snapshot.quizHistory ?? []}
-              seenQuizQuestionIds={snapshot.seenQuizQuestionIds ?? []}
-              promptRound={snapshot.promptRound}
-              promptHistory={snapshot.promptHistory}
-              seenPromptIds={snapshot.seenPromptIds ?? []}
-              members={snapshot.members}
-              selfId={selfId}
-              copiedInvite={copiedInvite}
-              onInvitePartner={handleOpenInvite}
-              onStartQuiz={(quizId) => send({ type: 'start_quiz', quizId })}
-              onSubmitQuiz={(roundId, picks) => send({ type: 'submit_quiz', roundId, picks })}
-              onDrawPrompt={(packId, promptId, customQuestion) =>
-                send({ type: 'draw_prompt', packId, promptId, customQuestion })
-              }
-              onTypingChange={(isTyping) => send({ type: 'prompt_typing', isTyping })}
-              onSubmitAnswer={(roundId, answer) => send({ type: 'submit_prompt', roundId, answer })}
-              onReact={(roundId, targetMemberId, reaction) =>
-                send({ type: 'react_prompt', roundId, targetMemberId, reaction })
-              }
-              onOpenPolaroid={(p) => setPolaroidPreview(p)}
-            />
-          </div>
-
-          <div
-            className={
-              playActivity === 'pictionary' || playActivity === 'gomoku' || playActivity === 'free'
-                ? ''
-                : 'hidden'
+          <Suspense
+            fallback={
+              <div className="nook-card rounded-[20px] p-8 text-center text-xs" style={{ color: 'var(--ink-faint)' }}>
+                {t(lang, '正在铺开桌面…', 'Setting up...')}
+              </div>
             }
           >
-            <DoodleWallPanel
-              lang={lang}
-              isDark={isDark}
-              isVisible={
-                activeTab === 'play' &&
-                (playActivity === 'pictionary' || playActivity === 'gomoku' || playActivity === 'free')
-              }
-              subMode={
-                playActivity === 'pictionary' || playActivity === 'gomoku' ? playActivity : 'free'
-              }
-              onChangeSubMode={(mode) => setPlayActivity(mode)}
-              hideSubTabs
-              strokes={snapshot.doodleStrokes}
-              pictionaryStrokes={snapshot.pictionaryStrokes ?? []}
-              template={snapshot.doodleTemplate ?? 'blank'}
-              wallNotes={snapshot.wallNotes}
-              pictionary={snapshot.pictionary ?? null}
-              gomoku={snapshot.gomoku ?? null}
-              members={snapshot.members}
-              selfId={selfId}
-              remoteCursor={remoteCursor}
-              onChangeTemplate={(template) => send({ type: 'set_doodle_template', template })}
-              onStrokeStart={(stroke, board) => send({ type: 'stroke_start', board, stroke })}
-              onStrokeAppend={(strokeId, points, board) =>
-                send({ type: 'stroke_append', board, strokeId, points })
-              }
-              onStrokeEnd={(strokeId, board) => send({ type: 'stroke_end', board, strokeId })}
-              onUndo={(board) => send({ type: 'doodle_undo', board })}
-              onClear={(board) => send({ type: 'doodle_clear', board })}
-              onPinNote={(caption) => send({ type: 'pin_note', caption })}
-              onDeleteNote={(noteId) => send({ type: 'delete_note', noteId })}
-              onOpenPolaroid={(p) => setPolaroidPreview(p)}
-              onPictionaryStart={(clearCanvas) => send({ type: 'pictionary_start', clearCanvas })}
-              onPictionaryGuess={(roundId, text) => send({ type: 'pictionary_guess', roundId, text })}
-              onPictionaryHint={(roundId) => send({ type: 'pictionary_hint', roundId })}
-              onPictionaryStop={() => send({ type: 'pictionary_stop' })}
-              onGomokuMove={(index) => send({ type: 'gomoku_move', index })}
-              onGomokuReset={(swapFirst) => send({ type: 'gomoku_reset', swapFirst })}
-            />
-          </div>
+            {visitedPromptGroup && (
+              <div className={playActivity === 'quiz' || playActivity === 'single' ? '' : 'hidden'}>
+                <BlindPromptPanel
+                  lang={lang}
+                  roomId={snapshot.roomId}
+                  roomVibe={snapshot.vibe}
+                  subMode={playActivity === 'single' ? 'single' : 'quiz'}
+                  onChangeSubMode={(mode) => handleSelectPlayActivity(mode === 'single' ? 'single' : 'quiz')}
+                  hideSubTabs
+                  quizRound={snapshot.quizRound ?? null}
+                  quizHistory={snapshot.quizHistory ?? []}
+                  seenQuizQuestionIds={snapshot.seenQuizQuestionIds ?? []}
+                  promptRound={snapshot.promptRound}
+                  promptHistory={snapshot.promptHistory}
+                  seenPromptIds={snapshot.seenPromptIds ?? []}
+                  members={snapshot.members}
+                  selfId={selfId}
+                  copiedInvite={copiedInvite}
+                  onInvitePartner={handleOpenInvite}
+                  onStartQuiz={(quizId) => send({ type: 'start_quiz', quizId })}
+                  onSubmitQuiz={(roundId, picks) => send({ type: 'submit_quiz', roundId, picks })}
+                  onDrawPrompt={(packId, promptId, customQuestion) =>
+                    send({ type: 'draw_prompt', packId, promptId, customQuestion })
+                  }
+                  onTypingChange={(isTyping) => send({ type: 'prompt_typing', isTyping })}
+                  onSubmitAnswer={(roundId, answer) => send({ type: 'submit_prompt', roundId, answer })}
+                  onReact={(roundId, targetMemberId, reaction) =>
+                    send({ type: 'react_prompt', roundId, targetMemberId, reaction })
+                  }
+                  onOpenPolaroid={(p) => setPolaroidPreview(p)}
+                />
+              </div>
+            )}
 
-          {/* 3-Second Dual Sync-Hold Fireworks Easter Egg (Lives naturally in Play instead of crowding Home!) */}
-          <div className="nook-card rounded-[20px] p-3.5 sm:p-4">
-            <SyncHoldOrb
-              lang={lang}
-              selfId={selfId}
-              members={snapshot.members}
-              syncHold={snapshot.syncHold ?? null}
-              onSyncHold={(holding, burst) => send({ type: 'sync_hold', holding, burst })}
-            />
-          </div>
+            {visitedDoodleGroup && (
+              <div
+                className={
+                  playActivity === 'pictionary' || playActivity === 'gomoku' || playActivity === 'free'
+                    ? ''
+                    : 'hidden'
+                }
+              >
+                <DoodleWallPanel
+                  lang={lang}
+                  isDark={isDark}
+                  isVisible={
+                    activeTab === 'play' &&
+                    (playActivity === 'pictionary' || playActivity === 'gomoku' || playActivity === 'free')
+                  }
+                  subMode={
+                    playActivity === 'pictionary' || playActivity === 'gomoku' ? playActivity : 'free'
+                  }
+                  onChangeSubMode={(mode) => handleSelectPlayActivity(mode)}
+                  hideSubTabs
+                  strokes={snapshot.doodleStrokes}
+                  pictionaryStrokes={snapshot.pictionaryStrokes ?? []}
+                  template={snapshot.doodleTemplate ?? 'blank'}
+                  wallNotes={snapshot.wallNotes}
+                  pictionary={snapshot.pictionary ?? null}
+                  gomoku={snapshot.gomoku ?? null}
+                  members={snapshot.members}
+                  selfId={selfId}
+                  remoteCursor={remoteCursor}
+                  onChangeTemplate={(template) => send({ type: 'set_doodle_template', template })}
+                  onStrokeStart={(stroke, board) => send({ type: 'stroke_start', board, stroke })}
+                  onStrokeAppend={(strokeId, points, board) =>
+                    send({ type: 'stroke_append', board, strokeId, points })
+                  }
+                  onStrokeEnd={(strokeId, board) => send({ type: 'stroke_end', board, strokeId })}
+                  onUndo={(board) => send({ type: 'doodle_undo', board })}
+                  onClear={(board) => send({ type: 'doodle_clear', board })}
+                  onPinNote={(caption) => send({ type: 'pin_note', caption })}
+                  onDeleteNote={(noteId) => send({ type: 'delete_note', noteId })}
+                  onOpenPolaroid={(p) => setPolaroidPreview(p)}
+                  onPictionaryStart={(clearCanvas) => send({ type: 'pictionary_start', clearCanvas })}
+                  onPictionaryGuess={(roundId, text) => send({ type: 'pictionary_guess', roundId, text })}
+                  onPictionaryHint={(roundId) => send({ type: 'pictionary_hint', roundId })}
+                  onPictionaryStop={() => send({ type: 'pictionary_stop' })}
+                  onGomokuMove={(index) => send({ type: 'gomoku_move', index })}
+                  onGomokuReset={(swapFirst) => send({ type: 'gomoku_reset', swapFirst })}
+                />
+              </div>
+            )}
+
+            {/* 3-Second Dual Sync-Hold Fireworks Easter Egg */}
+            <div className="nook-card rounded-[20px] p-3.5 sm:p-4">
+              <SyncHoldOrb
+                lang={lang}
+                selfId={selfId}
+                members={snapshot.members}
+                syncHold={snapshot.syncHold ?? null}
+                onSyncHold={(holding, burst) => send({ type: 'sync_hold', holding, burst })}
+              />
+            </div>
+          </Suspense>
         </div>
+        )}
 
-        {/* TAB 3: WELLNESS (自律) — Synced Workouts + Healthy Meals + Co-Focus Timer */}
+        {/* TAB 3: WELLNESS (自律) — Lazy-mounted on first visit */}
+        {visitedTabs.has('wellness') && (
         <div className={activeTab === 'wellness' ? 'space-y-4' : 'hidden'}>
-          <WellnessCompanionCard
-            lang={lang}
-            selfId={selfId}
-            members={snapshot.members}
-            serverNow={snapshot.serverNow}
-            workoutSession={snapshot.workoutSession ?? null}
-            workoutLogs={snapshot.workoutLogs ?? []}
-            mealLogs={snapshot.mealLogs ?? []}
-            onWorkoutAction={(action, payload) =>
-              send({
-                type: 'workout_action',
-                action,
-                activity: payload?.activity,
-                durationSec: payload?.durationSec,
-                note: payload?.note,
-              })
+          <Suspense
+            fallback={
+              <div className="nook-card rounded-[20px] p-8 text-center text-xs" style={{ color: 'var(--ink-faint)' }}>
+                {t(lang, '正在准备运动与专注空间…', 'Loading routine...')}
+              </div>
             }
-            onWorkoutCheer={(logId) => send({ type: 'workout_cheer', logId })}
-            onMealAdd={(mealType, tag, text) => send({ type: 'meal_add', mealType, tag, text })}
-            onMealCheer={(mealId, cheer) => send({ type: 'meal_cheer', mealId, cheer })}
-            onMealDelete={(mealId) => send({ type: 'meal_delete', mealId })}
-            onPlayRecommendedTrack={(track) => handleToggleSound(track, true)}
-          />
+          >
+            <WellnessCompanionCard
+              lang={lang}
+              selfId={selfId}
+              members={snapshot.members}
+              serverNow={snapshot.serverNow}
+              workoutSession={snapshot.workoutSession ?? null}
+              workoutLogs={snapshot.workoutLogs ?? []}
+              mealLogs={snapshot.mealLogs ?? []}
+              onWorkoutAction={(action, payload) =>
+                send({
+                  type: 'workout_action',
+                  action,
+                  activity: payload?.activity,
+                  durationSec: payload?.durationSec,
+                  note: payload?.note,
+                })
+              }
+              onWorkoutCheer={(logId) => send({ type: 'workout_cheer', logId })}
+              onMealAdd={(mealType, tag, text) => send({ type: 'meal_add', mealType, tag, text })}
+              onMealCheer={(mealId, cheer) => send({ type: 'meal_cheer', mealId, cheer })}
+              onMealDelete={(mealId) => send({ type: 'meal_delete', mealId })}
+              onPlayRecommendedTrack={(track) => handleToggleSound(track, true)}
+            />
 
-          <FocusTimerCard
-            lang={lang}
-            focus={snapshot.focus}
-            members={snapshot.members}
-            selfId={selfId}
-            onStartFocus={(durationSec, label) =>
-              send({ type: 'set_focus', action: 'start', durationSec, label })
-            }
-            onStopFocus={() => send({ type: 'set_focus', action: 'stop' })}
-            onCompleteFocus={handleCompleteFocus}
-          />
+            <FocusTimerCard
+              lang={lang}
+              focus={snapshot.focus}
+              members={snapshot.members}
+              selfId={selfId}
+              onStartFocus={(durationSec, label) =>
+                send({ type: 'set_focus', action: 'start', durationSec, label })
+              }
+              onStopFocus={() => send({ type: 'set_focus', action: 'stop' })}
+              onCompleteFocus={handleCompleteFocus}
+            />
+          </Suspense>
         </div>
+        )}
 
-        {/* TAB 4: MEMORIES (记忆) — Daily Fortune + Bucket List + Slow Letters + Keepsake Shortcuts */}
+        {/* TAB 4: MEMORIES (记忆) — Lazy-mounted on first visit */}
+        {visitedTabs.has('memories') && (
         <div className={activeTab === 'memories' ? 'space-y-4' : 'hidden'}>
-          <DailyFortuneCard
-            lang={lang}
-            roomId={snapshot.roomId}
-            selfId={selfId}
-            members={snapshot.members}
-            dailyFortune={snapshot.dailyFortune ?? null}
-            onDrawDailyFortune={() => send({ type: 'draw_daily_fortune' })}
-          />
-
-          <BucketListCard
-            lang={lang}
-            items={snapshot.bucketList ?? []}
-            onAdd={(text) => send({ type: 'bucket_add', text })}
-            onToggle={(itemId, memoryNote) => send({ type: 'bucket_toggle', itemId, memoryNote })}
-            onDelete={(itemId) => send({ type: 'bucket_delete', itemId })}
-          />
-
-          <TimeCapsuleCard
-            lang={lang}
-            capsules={snapshot.timeCapsules ?? []}
-            members={snapshot.members}
-            selfId={selfId}
-            serverNow={snapshot.serverNow}
-            onCreateCapsule={(title, unlockAt, letter) =>
-              send({ type: 'create_capsule', title, unlockAt, letter })
+          <Suspense
+            fallback={
+              <div className="nook-card rounded-[20px] p-8 text-center text-xs" style={{ color: 'var(--ink-faint)' }}>
+                {t(lang, '正在翻开角落记忆…', 'Loading memories...')}
+              </div>
             }
-            onSealCapsule={(capsuleId, letter) =>
-              send({ type: 'seal_capsule', capsuleId, letter })
-            }
-            onDeleteCapsule={(capsuleId) => send({ type: 'delete_capsule', capsuleId })}
-          />
+          >
+            <DailyFortuneCard
+              lang={lang}
+              roomId={snapshot.roomId}
+              selfId={selfId}
+              members={snapshot.members}
+              dailyFortune={snapshot.dailyFortune ?? null}
+              onDrawDailyFortune={() => send({ type: 'draw_daily_fortune' })}
+            />
+
+            <BucketListCard
+              lang={lang}
+              items={snapshot.bucketList ?? []}
+              onAdd={(text) => send({ type: 'bucket_add', text })}
+              onToggle={(itemId, memoryNote) => send({ type: 'bucket_toggle', itemId, memoryNote })}
+              onDelete={(itemId) => send({ type: 'bucket_delete', itemId })}
+            />
+
+            <TimeCapsuleCard
+              lang={lang}
+              capsules={snapshot.timeCapsules ?? []}
+              members={snapshot.members}
+              selfId={selfId}
+              serverNow={snapshot.serverNow}
+              onCreateCapsule={(title, unlockAt, letter) =>
+                send({ type: 'create_capsule', title, unlockAt, letter })
+              }
+              onSealCapsule={(capsuleId, letter) =>
+                send({ type: 'seal_capsule', capsuleId, letter })
+              }
+              onDeleteCapsule={(capsuleId) => send({ type: 'delete_capsule', capsuleId })}
+            />
+          </Suspense>
 
           {/* Keepsakes & Trophy Wall Quick Summary Card */}
           <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3">
@@ -1729,7 +1824,7 @@ export function RoomView({
               <button
                 type="button"
                 onClick={() => {
-                  setPlayActivity('free');
+                  handleSelectPlayActivity('free');
                   handleSwitchTab('play');
                 }}
                 className="min-h-[42px] px-3 rounded-xl text-xs font-semibold cursor-pointer"
@@ -1802,6 +1897,7 @@ export function RoomView({
             );
           })()}
         </div>
+        )}
 
         {/* Gentle Room Footer Feedback Strip (Visible at bottom of all tabs without crowding top fold) */}
         <div className="pt-1 pb-1">

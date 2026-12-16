@@ -8,8 +8,9 @@ import {
   syncCloudVault,
   type ThemePreference,
 } from '@web/lib/storage';
-import { LandingView } from './components/LandingView';
-
+const LandingView = lazy(() =>
+  import('./components/LandingView').then((m) => ({ default: m.LandingView }))
+);
 const RoomView = lazy(() =>
   import('./components/RoomView').then((m) => ({ default: m.RoomView }))
 );
@@ -137,7 +138,16 @@ export function App() {
 
   const loadingFallback = (
     <div className="min-h-screen flex flex-col items-center justify-center gap-3 px-4">
-      <img src="/icon.svg" alt="TwoNook" className="w-11 h-11 rounded-2xl animate-pulse" />
+      <div
+        className="w-12 h-12 rounded-2xl flex items-center justify-center animate-pulse"
+        style={{ backgroundColor: 'var(--sage-soft)' }}
+      >
+        <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <path d="M7 25V14C7 9.03 11.03 5 16 5C20.97 5 25 9.03 25 14V25" stroke="var(--sage)" strokeWidth="2.2" strokeLinecap="round" />
+          <path d="M5 25H27" stroke="var(--terracotta)" strokeWidth="2.4" strokeLinecap="round" />
+          <path d="M16 5V25M7 15H25" stroke="var(--sage)" strokeWidth="1.6" opacity="0.5" />
+        </svg>
+      </div>
     </div>
   );
 
@@ -179,13 +189,15 @@ export function App() {
           {vaultToast}
         </div>
       )}
-      <LandingView
-        lang={lang}
-        isDark={isDark}
-        onToggleLang={handleToggleLang}
-        onToggleTheme={handleToggleTheme}
-        onEnterRoom={navigateToRoom}
-      />
+      <Suspense fallback={loadingFallback}>
+        <LandingView
+          lang={lang}
+          isDark={isDark}
+          onToggleLang={handleToggleLang}
+          onToggleTheme={handleToggleTheme}
+          onEnterRoom={navigateToRoom}
+        />
+      </Suspense>
     </>
   );
 }
