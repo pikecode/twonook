@@ -1,0 +1,103 @@
+export const APP_VERSION = 'v2.4';
+
+export interface ChangelogRelease {
+  version: string;
+  date: string;
+  titleZh: string;
+  titleEn: string;
+  itemsZh: string[];
+  itemsEn: string[];
+}
+
+export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.4',
+    date: '2026-12-16',
+    titleZh: '站内更新日志上线',
+    titleEn: 'In-App What’s New Log',
+    itemsZh: [
+      '首页底部与房间设置新增「最近更新」入口，随时一眼查看新上线的好玩功能',
+      '新版本仅亮起轻柔小圆点，看过即消隐，不强弹打扰',
+    ],
+    itemsEn: [
+      'Added a quiet “What’s New” log in the home footer and room settings',
+      'Subtle unread dot clears after one peek — zero intrusive popups',
+    ],
+  },
+  {
+    version: 'v2.3',
+    date: '2026-12-16',
+    titleZh: '默契题库扩至 156 题 · 永久去重与战报档案',
+    titleEn: '156 Sync Prompts · Zero-Repeat & Report Archive',
+    itemsZh: [
+      '「30 秒默契 5 连测」扩充至 8 套主题（新增吃货灵魂、旅行搭子、审美同频、奇奇怪怪脑洞）+「随机盲抽 5 道全新题」',
+      '已测过的 5 连测题包自动标分并归档，点击直接回看战报与导出拍立得，不再重复覆盖',
+      '「单题盲盒翻牌」升级全量永久去重，每包卡片直接显示已完成进度',
+    ],
+    itemsEn: [
+      'Expanded 5-Round Sync Quizzes to 8 themed packs (40 Qs) + a zero-repeat Random 5 Mix',
+      'Completed packs save your match reports & Polaroids so tapping them reviews instead of overwriting',
+      'Single Blind Flip now tracks permanent deduplication with per-pack progress badges',
+    ],
+  },
+  {
+    version: 'v2.2',
+    date: '2026-12-16',
+    titleZh: '场景化指尖微碰 & 海浪拍岸音轨',
+    titleEn: 'Vibe-Tailored Nudges & Ocean Waves',
+    itemsZh: [
+      '「指尖微碰」扩充至 12 种手绘动画并按房间氛围自动切换：情侣有「亲一下 / 揉揉肩 / 摸摸头」，闺蜜有「递杯奶茶 / 有瓜速来 / 击个掌」，搭子有「递杯咖啡 / 加油打气」',
+      '新增第 8 条立体声环境音「海浪拍岸」，支持手机锁屏后台持续播放',
+    ],
+    itemsEn: [
+      '12 hand-drawn gentle nudges tailored by room vibe (Little Kiss, Shoulder Rub, Boba Treat, Spill the Tea, Warm Coffee & more)',
+      'Added stereo Ocean Waves soundscape with lock-screen background playback',
+    ],
+  },
+  {
+    version: 'v2.1',
+    date: '2026-12-16',
+    titleZh: '先玩再甩链接 · 灵魂画手鉴定书 · 3 秒同频烟花',
+    titleEn: 'Play-First Invites · Art Verdict · 3s Shared Fireworks',
+    itemsZh: [
+      '首页新增「先测 5 题默契 / 先画一笔给 TA 猜」直通车，对方点开邀请页直接看到悬念提示',
+      '你画我猜猜中后可一键生成爆笑《灵魂画手鉴定书》3:4 拍立得（含离谱猜词实录与印章评级）',
+      '新增「双人同时按住 3 秒」同频共振彩蛋，两人一起按住屏幕绽放满屏流星烟花',
+      '新增「一起想做的小事清单」长期愿望档案，窗台小猫也会说每日俏皮话啦',
+    ],
+    itemsEn: [
+      'Play-first landing shortcuts let you finish a quiz or sketch before sharing a suspenseful invite link',
+      'Masterpiece Verdict 3:4 Polaroid for Pictionary featuring the drawing, funniest wrong guesses & critic stamp',
+      'Hold together for 3 seconds to launch shared fireworks & meteors across both screens',
+      'Added Our Little Bucket List & witty daily sill cat bubbles',
+    ],
+  },
+  {
+    version: 'v2.0',
+    date: '2026-12-16',
+    titleZh: '双人游乐大升级 · 双画布隔离 & 滑动防误触',
+    titleEn: 'Co-op Games · Isolated Canvases & Scroll Guard',
+    itemsZh: [
+      '上线 30 秒默契 5 连测、双人你画我猜、11×11 不限时温柔五子棋、首日窗台小猫换装喂鱼与今日窗台一签',
+      '「自由画板」与「你画我猜」彻底双画布隔离互不清空，手机端新增滑动防误触保护层',
+    ],
+    itemsEn: [
+      'Launched 30s 5-Round Quiz, Co-op Pictionary, async 11×11 Gomoku, Day-1 sill cat wardrobe & daily fortune',
+      'Completely isolated Free Doodle & Pictionary canvases with mobile touch scroll-safe protection',
+    ],
+  },
+  {
+    version: 'v1.10 – v1.13',
+    date: '2026-12-15',
+    titleZh: '云端角落簿 · 零免密防顶号 · 圣诞特别版',
+    titleEn: 'Cloud Nook Book · Seat Security · Holiday Edition',
+    itemsZh: [
+      '新增免注册「云端角落簿」（专属名 + 密码 / 相册二维码备份卡），换手机或清缓存也能一键找回全部角落',
+      '上线 4 位个人钥匙防顶号与满员房对外脱敏保护，推出圣诞窗台装扮与《铃儿响叮当》八音盒',
+    ],
+    itemsEn: [
+      'Added zero-signup Cloud Nook Book (memorable Name + PIN & QR backup card) to sync across devices',
+      'Hardened seat security with 4-digit personal keys, sealed full-room privacy & launched Christmas edition',
+    ],
+  },
+];

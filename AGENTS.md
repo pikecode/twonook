@@ -45,4 +45,4 @@
 
 - 每次改动提交前，必须执行 `npm run build`（Vite 前端构建 + Web / Worker 双端 TypeScript 类型检查），确认零报错。
 - 国内网络 `npm install` 若缓慢，使用 `npm install --registry=https://registry.npmmirror.com --no-audit --no-fund`。
-- 每完成一次重要里程碑，必须同步更新 `docs/00-handoff-context.md`（若涉及架构、发布或设计规范变更，同步更新 `docs/03`–`08` 对应文档）。
+- 每完成一次重要里程碑，必须同步更新 `CHANGELOG.md`、`src/shared/changelog.ts` 与 `docs/00-handoff-context.md`（若涉及架构、发布或设计规范变更，同步更新 `docs/03`–`08` 对应文档）。

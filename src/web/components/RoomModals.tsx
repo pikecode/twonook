@@ -1,7 +1,9 @@
 import { useId, useState } from 'react';
+import { APP_VERSION } from '@shared/changelog';
 import { AVATARS, buildInviteMessage, t } from '@shared/i18n';
 import type { AvatarId, Lang, RoomSnapshot } from '@shared/protocol';
 import { WINDOWSILL_MILESTONES } from '@shared/windowsill';
+import { hasUnreadChangelog } from '@web/lib/storage';
 import {
   ArrowLeftRight,
   Check,
@@ -20,6 +22,7 @@ import {
   Unlock,
 } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
+import { ChangelogModal } from './ChangelogModal';
 import { FeedbackModal } from './FeedbackModal';
 import { ModalDialog } from './ModalDialog';
 
@@ -154,6 +157,8 @@ export function SettingsModal({
   const [confirmReport, setConfirmReport] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
+  const [showChangelog, setShowChangelog] = useState(false);
+  const [unreadChangelog, setUnreadChangelog] = useState<boolean>(() => hasUnreadChangelog());
 
   const labelId = useId();
   const nickId = useId();
@@ -472,6 +477,30 @@ export function SettingsModal({
             >
               <MessageSquareHeart className="w-3.5 h-3.5" style={{ color: 'var(--terracotta)' }} />
               {t(lang, '给 TwoNook 提点建议 / 反馈问题', 'Send feedback or report an issue')}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setUnreadChangelog(false);
+                setShowChangelog(true);
+              }}
+              className="w-full min-h-[42px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg-muted)',
+                color: 'var(--ink)',
+                border: '1px solid var(--border-warm)',
+              }}
+            >
+              <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--sage)' }} />
+              <span>{t(lang, `查看最近更新日志（${APP_VERSION}）`, `What’s new in TwoNook (${APP_VERSION})`)}</span>
+              {unreadChangelog && (
+                <span
+                  className="w-2 h-2 rounded-full"
+                  style={{ backgroundColor: 'var(--terracotta-fill)' }}
+                  aria-hidden="true"
+                />
+              )}
             </button>
 
             {onSwitchSeat && (
@@ -850,6 +879,10 @@ export function SettingsModal({
 
       {showFeedback && (
         <FeedbackModal lang={lang} page="room" onClose={() => setShowFeedback(false)} />
+      )}
+
+      {showChangelog && (
+        <ChangelogModal lang={lang} onClose={() => setShowChangelog(false)} />
       )}
     </ModalDialog>
   );

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useState } from 'react';
+import { APP_VERSION } from '@shared/changelog';
 import { AVATARS, t, VIBES } from '@shared/i18n';
 import type {
   AvatarId,
@@ -9,6 +10,7 @@ import type {
 } from '@shared/protocol';
 import { audioEngine } from '@web/lib/audioEngine';
 import {
+  hasUnreadChangelog,
   loadGlobalProfile,
   loadRecentRooms,
   loadRoomMemberIdMap,
@@ -19,7 +21,7 @@ import {
   syncCloudVault,
   type RecentRoom,
 } from '@web/lib/storage';
-import { ArrowRight, Brush, Cloud, Globe, KeyRound, MessageSquareHeart, Moon, Pencil, Share2, Sun, Zap } from 'lucide-react';
+import { ArrowRight, Brush, Cloud, Globe, KeyRound, MessageSquareHeart, Moon, Pencil, Share2, Sparkles, Sun, Zap } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
 import { HallwaySection } from './HallwaySection';
 import { LandingWindowsillHero } from './LandingWindowsillHero';
@@ -33,6 +35,9 @@ const ShareSiteModal = lazy(() =>
 );
 const NookVaultModal = lazy(() =>
   import('./NookVaultModal').then((m) => ({ default: m.NookVaultModal }))
+);
+const ChangelogModal = lazy(() =>
+  import('./ChangelogModal').then((m) => ({ default: m.ChangelogModal }))
 );
 
 interface LandingViewProps {
@@ -69,6 +74,8 @@ export function LandingView({
   const [showFeedback, setShowFeedback] = useState(false);
   const [showShareSite, setShowShareSite] = useState(false);
   const [showVault, setShowVault] = useState(false);
+  const [showChangelog, setShowChangelog] = useState(false);
+  const [unreadChangelog, setUnreadChangelog] = useState<boolean>(() => hasUnreadChangelog());
   const [vaultCode, setVaultCode] = useState<string | null>(() => loadVaultCode());
 
   const nicknameId = useId();
@@ -710,8 +717,37 @@ export function LandingView({
             <MessageSquareHeart className="w-3.5 h-3.5" style={{ color: 'var(--terracotta)' }} />
             {t(lang, '给 TwoNook 提点建议', 'Send feedback')}
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setUnreadChangelog(false);
+              setShowChangelog(true);
+            }}
+            className="relative inline-flex items-center gap-1.5 min-h-[36px] px-3.5 rounded-full text-xs font-semibold cursor-pointer transition-transform active:scale-95"
+            style={{
+              backgroundColor: 'var(--bg-card)',
+              color: 'var(--ink-soft)',
+              border: '1px solid var(--border-warm)',
+            }}
+          >
+            <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--sage)' }} />
+            <span>{t(lang, `最近更新 ${APP_VERSION}`, `What’s new ${APP_VERSION}`)}</span>
+            {unreadChangelog && (
+              <span
+                className="w-2 h-2 rounded-full"
+                style={{ backgroundColor: 'var(--terracotta-fill)' }}
+                aria-hidden="true"
+              />
+            )}
+          </button>
         </div>
       </footer>
+
+      {showChangelog && (
+        <Suspense fallback={null}>
+          <ChangelogModal lang={lang} onClose={() => setShowChangelog(false)} />
+        </Suspense>
+      )}
 
       {showFeedback && (
         <Suspense fallback={null}>

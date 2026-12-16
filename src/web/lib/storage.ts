@@ -1,3 +1,4 @@
+import { APP_VERSION } from '@shared/changelog';
 import type { AvatarId, Lang, VaultRoomEntry, VaultSyncResponse } from '@shared/protocol';
 
 export interface LocalProfile {
@@ -478,4 +479,22 @@ export function scheduleBackgroundVaultSync(removedRoomIds?: string[]): void {
     pendingRemovedIds = new Set();
     void syncCloudVault(code, { removedRoomIds: removed, createIfMissing: true }).catch(() => {});
   }, 1200);
+}
+
+const SEEN_VERSION_KEY = 'twonook:seen-version:v1';
+
+export function hasUnreadChangelog(): boolean {
+  try {
+    return localStorage.getItem(SEEN_VERSION_KEY) !== APP_VERSION;
+  } catch {
+    return false;
+  }
+}
+
+export function markChangelogSeen(): void {
+  try {
+    localStorage.setItem(SEEN_VERSION_KEY, APP_VERSION);
+  } catch {
+    // ignore storage errors
+  }
 }
