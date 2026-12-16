@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { APP_VERSION } from '@shared/changelog';
-import { AVATARS, buildInviteMessage, t } from '@shared/i18n';
-import type { AvatarId, Lang, RoomSnapshot } from '@shared/protocol';
+import { AVATARS, buildInviteMessage, t, VIBES } from '@shared/i18n';
+import type { AvatarId, Lang, RelationshipVibe, RoomSnapshot } from '@shared/protocol';
 import { WINDOWSILL_MILESTONES } from '@shared/windowsill';
 import { hasUnreadChangelog, loadVaultAlias, loadVaultCode } from '@web/lib/storage';
 import {
@@ -106,7 +106,7 @@ interface SettingsModalProps {
   onToggleTheme: () => void;
   onUpdateCustomLabel: (label: string) => void;
   onUpdateProfile: (nickname: string, avatar: AvatarId) => void;
-  onUpdateSettings: (settings: { locked?: boolean; passcode?: string }) => void;
+  onUpdateSettings: (settings: { locked?: boolean; passcode?: string; vibe?: RelationshipVibe }) => void;
   onReleasePartnerSeat?: () => void;
   onSwitchSeat?: () => void;
   onForgetRoom: () => void;
@@ -170,7 +170,9 @@ export function SettingsModal({
   const passId = useId();
 
   const roomUrl = `${window.location.origin}/r/${snapshot.roomId}`;
-  const inviteText = buildInviteMessage(lang, self?.nickname ?? 'Someone', roomUrl, snapshot.hasPasscode);
+  const inviteText = buildInviteMessage(lang, self?.nickname ?? 'Someone', roomUrl, snapshot.hasPasscode, {
+    vibe: snapshot.vibe,
+  });
   const reclaimUrl = `${window.location.origin}/r/${snapshot.roomId}?reclaim=${encodeURIComponent(selfId)}`;
 
   const handleCopyInvite = async () => {
@@ -614,6 +616,45 @@ export function SettingsModal({
         </div>
       ) : (
         <div className="space-y-4">
+          {/* Room Relationship Vibe Switcher (e.g. Graduate from Icebreaker -> Study / Besties / Couple!) */}
+          <div className="rounded-2xl p-3.5 space-y-2.5" style={{ backgroundColor: 'var(--bg-muted)' }}>
+            <div>
+              <div className="text-xs font-semibold">
+                {t(lang, '角落相处氛围（随时可升级切换）', 'Nook Relationship Vibe')}
+              </div>
+              <p className="text-[11px] mt-0.5" style={{ color: 'var(--ink-soft)' }}>
+                {t(
+                  lang,
+                  '不同氛围会切换专属的指尖微碰和默契推荐题包，初见破冰熟了后可随时升级',
+                  'Tailors gentle nudges & recommended quizzes — upgrade anytime as you get closer'
+                )}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+              {VIBES.map((v) => {
+                const active = snapshot.vibe === v.id;
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      if (!active) onUpdateSettings({ vibe: v.id });
+                    }}
+                    className="min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-all"
+                    style={{
+                      backgroundColor: active ? 'var(--sage-fill)' : 'var(--bg-card)',
+                      color: active ? 'var(--on-sage)' : 'var(--ink)',
+                      border: `1px solid ${active ? 'var(--sage-fill)' : 'var(--border-warm)'}`,
+                    }}
+                  >
+                    {t(lang, v.zh, v.en)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Invite Link Card */}
           <div className="rounded-2xl p-3.5 space-y-2.5" style={{ backgroundColor: 'var(--bg-muted)' }}>
             <div className="text-xs font-semibold">{t(lang, '邀请另一位（免下载 3 秒进入）', 'Invite your +1 (3s browser join)')}</div>

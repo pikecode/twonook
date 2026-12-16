@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { t } from '@shared/i18n';
-import type { Lang } from '@shared/protocol';
+import type { Lang, RelationshipVibe } from '@shared/protocol';
 import { triggerHaptic } from '@web/lib/storage';
 import { Brush, Check, Copy, QrCode, Share2, Zap } from 'lucide-react';
 
 interface SoloConnectCardProps {
   lang: Lang;
   roomId: string;
+  roomVibe?: RelationshipVibe;
   onOpenInviteModal: () => void;
   onStartQuizFirst: () => void;
   onStartDrawFirst: () => void;
@@ -15,17 +16,23 @@ interface SoloConnectCardProps {
 export function SoloConnectCard({
   lang,
   roomId,
+  roomVibe,
   onOpenInviteModal,
   onStartQuizFirst,
   onStartDrawFirst,
 }: SoloConnectCardProps) {
   const [copied, setCopied] = useState(false);
+  const isIcebreaker = roomVibe === 'icebreaker';
 
   const handleQuickCopy = async () => {
     const url = `${window.location.origin}/r/${roomId}`;
     const text =
       lang === 'zh'
-        ? `我开了一间「两个人的安静角落」，免下载 3 秒进来，陪我听雨或测 5 题默契吧 → ${url}`
+        ? isIcebreaker
+          ? `别干聊查户口啦！点开这个 3 秒免下载的小角落，花 30 秒玩个破冰 5 连测看看咱俩合不合拍 → ${url}`
+          : `我开了一间「两个人的安静角落」，免下载 3 秒进来，陪我听雨或测 5 题默契吧 → ${url}`
+        : isIcebreaker
+        ? `Skip the awkward small talk — tap in (no app!) for a fun 30s 5-question icebreaker → ${url}`
         : `I opened a quiet TwoNook for us — no app needed, step inside in 3s → ${url}`;
     try {
       await navigator.clipboard.writeText(text);
@@ -56,7 +63,9 @@ export function SoloConnectCard({
             {t(lang, '当前 1/2 人 · 等待 TA 推门进来', '1/2 seated · Waiting for your +1')}
           </div>
           <h2 className="font-serif-editorial text-lg font-semibold pt-0.5">
-            {t(lang, '把链接发给 TA，3 秒同屏连线', 'Send the link to connect in 3s')}
+            {isIcebreaker
+              ? t(lang, '发破冰链接给新朋友，30 秒不尬聊', 'Send the icebreaker link — zero small talk')
+              : t(lang, '把链接发给 TA，3 秒同屏连线', 'Send the link to connect in 3s')}
           </h2>
         </div>
       </div>
@@ -72,7 +81,9 @@ export function SoloConnectCard({
           {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
           <span>
             {copied
-              ? t(lang, '链接已复制 ✓ 去微信粘给 TA', 'Copied ✓ Paste to them')
+              ? t(lang, '破冰/邀请链接已复制 ✓ 去微信粘给 TA', 'Copied ✓ Paste to them')
+              : isIcebreaker
+              ? t(lang, '复制破冰邀请发给 TA', 'Copy Icebreaker Invite')
               : t(lang, '复制链接发给 TA', 'Copy Invite Link')}
           </span>
         </button>

@@ -14,6 +14,7 @@ export const VIBES: { id: RelationshipVibe; zh: string; en: string; descZh: stri
   { id: 'couple', zh: '情侣日常', en: 'Couple', descZh: '温柔日常与心动默契', descEn: 'Warm rituals & quiet fondness' },
   { id: 'besties', zh: '闺蜜死党', en: 'Besties', descZh: '隔空摸鱼与爆笑翻牌', descEn: 'Cozy chaos & inside jokes' },
   { id: 'study', zh: '陪伴搭子', en: 'Study Buddies', descZh: '同听细雨、一起安静专注', descEn: 'Rain sounds & calm co-focus' },
+  { id: 'icebreaker', zh: '初见破冰', en: 'Icebreaker', descZh: '刚认识不尬聊，30 秒轻松破冰', descEn: 'Zero-awkward 30s icebreakers' },
 ];
 
 export const MOODS: { id: MoodId; emoji: string; zh: string; en: string }[] = [
@@ -127,6 +128,14 @@ export const NUDGES: {
     toastEn: (n) => `${n} cheered you on: you’ve got this!`,
     color: '#4D735F',
   },
+  {
+    id: 'wave',
+    zh: '打个招呼',
+    en: 'Say hi',
+    toastZh: (n) => `${n} 微笑着向你挥了挥手：很高兴认识你 👋`,
+    toastEn: (n) => `${n} waved hello: really nice to meet you 👋`,
+    color: '#5B7B6B',
+  },
 ];
 
 const VIBE_NUDGE_ORDER: Record<RelationshipVibe, NudgeId[]> = {
@@ -134,6 +143,7 @@ const VIBE_NUDGE_ORDER: Record<RelationshipVibe, NudgeId[]> = {
   besties: ['milktea', 'gossip', 'massage', 'hug', 'highfive', 'breath'],
   study: ['coffee', 'massage', 'water', 'cheer', 'highfive', 'breath'],
   justus: ['missing', 'hug', 'massage', 'milktea', 'pat', 'breath'],
+  icebreaker: ['wave', 'coffee', 'milktea', 'highfive', 'cheer', 'breath'],
 };
 
 export function getNudgesForVibe(vibe: RelationshipVibe) {
@@ -184,6 +194,7 @@ export function t(lang: Lang, zh: string, en: string): string {
 export type InviteToneId = 'context' | 'casual' | 'warm' | 'bestie' | 'focus';
 
 export interface InviteContext {
+  vibe?: RelationshipVibe;
   hasPendingPrompt?: boolean;
   hasStrokes?: boolean;
   soundscapeActive?: boolean;
@@ -270,6 +281,15 @@ export function getContextInviteHook(
         lang === 'zh'
           ? '在窗台给你留了张小纸条，推门进来就能看到'
           : 'I left a tiny note on our windowsill for you',
+    };
+  }
+  if (ctx.vibe === 'icebreaker') {
+    return {
+      label: lang === 'zh' ? '👋 30 秒初见破冰' : '👋 30s Icebreaker',
+      body:
+        lang === 'zh'
+          ? '别干聊查户口啦！花 30 秒点开玩个破冰 5 连测，看看咱俩合不合拍'
+          : 'Skip the awkward small talk — tap in for a 30s 5-question icebreaker!',
     };
   }
   return null;

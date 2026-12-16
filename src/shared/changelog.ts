@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.8.1';
+export const APP_VERSION = 'v2.9';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,24 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.9',
+    date: '2026-12-16',
+    titleZh: '全新「初见破冰」氛围：新朋友 30 秒不尬聊，熟了随时升级',
+    titleEn: 'New “Icebreaker” Vibe: Zero-Awkward 30s First-Meet Flow',
+    itemsZh: [
+      '新增第 5 种相处氛围「👋 初见破冰」（亮灯偶遇走廊默认自动套用），与熟人模式零冲突',
+      '破冰专属零社死微碰：自动切换为「打个招呼 / 递杯咖啡 / 递杯奶茶 / 击个掌 / 加油打气 / 辛苦啦」，新增手绘挥手动画',
+      '新增第 9 套 5 连测题包「👋 初见破冰 5 连测」（全站题库达 161 题）与专属破冰微信邀请话术',
+      '破冰房内置轻巧「3 步破冰引导卡」，完成后可一键升级为陪伴搭子 / 闺蜜 / 情侣 / 自由角落（设置页也可随时切换氛围）',
+    ],
+    itemsEn: [
+      'Added “👋 Icebreaker” relationship vibe (default for Hallway encounters) — zero conflict with familiar modes',
+      'Polite, boundary-friendly nudges (Say hi / Coffee / Boba / High five / Cheer / Rest) with custom waving-hand animation',
+      'Added “👋 First-Meet 5-Round Icebreaker” quiz pack (now 9 packs / 161 total prompts) & tailored invite copy',
+      'Added a gentle 3-step Icebreaker Flow Card that lets you graduate to Buddies / Besties / Couple in 1 tap',
+    ],
+  },
   {
     version: 'v2.8.1',
     date: '2026-12-16',

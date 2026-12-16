@@ -1,6 +1,6 @@
 export type Lang = 'zh' | 'en';
 
-export type RelationshipVibe = 'couple' | 'besties' | 'study' | 'justus';
+export type RelationshipVibe = 'couple' | 'besties' | 'study' | 'justus' | 'icebreaker';
 
 export type AvatarId = 'cat' | 'rabbit' | 'bear' | 'cloud' | 'star' | 'teacup';
 
@@ -18,7 +18,8 @@ export type NudgeId =
   | 'gossip'
   | 'highfive'
   | 'coffee'
-  | 'cheer';
+  | 'cheer'
+  | 'wave';
 
 export type SoundTrackId =
   | 'rain'

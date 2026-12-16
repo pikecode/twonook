@@ -47,6 +47,7 @@ interface BlindPromptPanelProps {
 }
 
 function defaultPackForVibe(vibe: RelationshipVibe): Exclude<PromptPackId, 'custom'> {
+  if (vibe === 'icebreaker') return 'icebreaker';
   if (vibe === 'besties') return 'besties';
   if (vibe === 'study') return 'daily';
   if (vibe === 'justus') return 'quickpick';

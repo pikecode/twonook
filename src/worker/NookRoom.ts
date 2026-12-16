@@ -122,7 +122,7 @@ function detectGomokuWin(board: number[], lastIdx: number, stone: 1 | 2): number
   }
   return [];
 }
-const VALID_VIBES = new Set<RelationshipVibe>(['couple', 'besties', 'study', 'justus']);
+const VALID_VIBES = new Set<RelationshipVibe>(['couple', 'besties', 'study', 'justus', 'icebreaker']);
 const VALID_MOODS = new Set<MoodId>(['busy', 'slacking', 'rain', 'sleepy', 'none']);
 const VALID_NUDGES = new Set<NudgeId>([
   'missing',
@@ -137,6 +137,7 @@ const VALID_NUDGES = new Set<NudgeId>([
   'highfive',
   'coffee',
   'cheer',
+  'wave',
 ]);
 const VALID_TRACKS = new Set<SoundTrackId>([
   'rain',
@@ -1365,8 +1366,12 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
 
       if (body.initialMode === 'quiz') {
         const defaultQuizId =
-          meta.vibe === 'besties'
+          meta.vibe === 'icebreaker'
+            ? 'icebreaker_quiz'
+            : meta.vibe === 'besties'
             ? 'bestie_quiz'
+            : meta.vibe === 'couple'
+            ? 'heart_quiz'
             : new Date(now).getUTCMonth() === 11
             ? 'christmas_quiz'
             : 'lifestyle_quiz';

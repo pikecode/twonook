@@ -43,6 +43,7 @@ export function InviteShareModal({
   const contextHook = useMemo(
     () =>
       getContextInviteHook(lang, {
+        vibe: snapshot.vibe,
         hasPendingPrompt: Boolean(
           snapshot.promptRound &&
             !snapshot.promptRound.revealed &&
