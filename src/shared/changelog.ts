@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.4';
+export const APP_VERSION = 'v2.5';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,22 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.5',
+    date: '2026-12-16',
+    titleZh: '一起运动 + 韵律节拍 · 健康饮食互监督',
+    titleEn: 'Move Together + Rhythm Beats · Healthy Meal Check-Ins',
+    itemsZh: [
+      '新增「一起运动 · 健康饮食」模块：支持一起慢跑、散步、健身跳操、骑行与拉伸同步开练及共同运动足迹夸夸',
+      '新增 2 条锁屏可播立体声韵律音乐：「轻跑韵律 128 BPM」与「跳操节拍 136 BPM」，开练自动伴奏',
+      '新增「今日饮食监督」：零热量焦虑记录三餐与饮水，对方可一键夸「🥗 很健康」或温柔提醒「💧 记得喝水」',
+    ],
+    itemsEn: [
+      'New “Move & Eat Well” companion: synced jog, walk, aerobics, cycling & stretch timers + shared workout log',
+      'Added 2 lock-screen-resilient stereo workout grooves: 128 BPM Jog Groove & 136 BPM Cardio Beat',
+      'Added guilt-free Healthy Meal check-ins with 1-tap “Healthy!” praise and “Hydrate” reminders',
+    ],
+  },
   {
     version: 'v2.4',
     date: '2026-12-16',

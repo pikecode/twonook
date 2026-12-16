@@ -158,6 +158,8 @@ export const SOUND_TRACKS: {
   { id: 'bowl', zh: '治愈颂钵', en: 'Singing Bowl', descZh: '空灵泛音与长尾共振', descEn: 'Resonant Tibetan bowl overtones' },
   { id: 'wind', zh: '夜晚林风', en: 'Night Breeze', descZh: '起伏松林呼啸晚风', descEn: 'Sweeping gusts through night pines' },
   { id: 'pink', zh: '柔和粉噪', en: 'Warm Pink Noise', descZh: '均匀丝滑的助眠底噪', descEn: 'Velvety pink noise cocoon' },
+  { id: 'jog_beat', zh: '轻跑韵律', en: 'Jog Groove', descZh: '128 BPM 轻松慢跑/散步/骑行律动', descEn: '128 BPM uplifting jog & cycling groove' },
+  { id: 'cardio_rhythm', zh: '跳操节拍', en: 'Cardio Beat', descZh: '136 BPM 活力健身/跳操踩点节奏', descEn: '136 BPM upbeat aerobics & workout beat' },
 ];
 
 export const REACTIONS: { id: ReactionId; emoji: string; zh: string; en: string }[] = [

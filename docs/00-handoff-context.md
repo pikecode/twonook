@@ -95,12 +95,15 @@
       - **「30 秒默契 5 连测」扩容至 8 套主题（40 题）+ 随机盲抽全新 5 题**：`quizzes.ts` 新增「吃货灵魂 / 旅行搭子 / 审美同频 / 奇奇怪怪脑洞」4 套双语主题包与 `random_mix` 盲抽算法（全站默契题库总计 **156 题** = 5 连测 40 题 + 单题盲盒 116 题）；`NookRoom.ts` 永久记录 `quiz_history`（最多 24 份战报档案）与 `seen_quiz_question_ids`，随机盲抽绝不抽重。
       - **已测题包默认回顾不重做 + 单题永久去重进度**：`SyncQuizPanel.tsx` 已测主题包标明 `✓ 已测 X/5`，点击直接回看上次战报并导出 3:4 拍立得（仅手动点「重新再测一次」才重开，且切换进行中测验带两步确认防覆盖）；`BlindPromptPanel.tsx` 接入服务端永久 `seen_prompt_ids` 去重并展示各题包完成进度（如 `1/12`、`✓`）。
     - **标准更新日志体系 & 站内「最近更新」弹窗（v2.4）**：
-      - 新增根目录 [CHANGELOG.md](../CHANGELOG.md)（完整记录 `v1.0` → `v2.4`）与共享双语数据源 `src/shared/changelog.ts` + 懒加载弹窗 `ChangelogModal.tsx`；在首页底部与房间设置弹窗内提供轻巧入口，新版本亮起柔和小红点，阅读一次即自动消隐不打扰；同步将「发版同步更新 `CHANGELOG.md` 与 `src/shared/changelog.ts`」写入 `AGENTS.md` 工程门禁。
+      - 新增根目录 [CHANGELOG.md](../CHANGELOG.md)（完整记录 `v1.0` → `v2.5`）与共享双语数据源 `src/shared/changelog.ts` + 懒加载弹窗 `ChangelogModal.tsx`；在首页底部与房间设置弹窗内提供轻巧入口，新版本亮起柔和小红点，阅读一次即自动消隐不打扰；同步将「发版同步更新 `CHANGELOG.md` 与 `src/shared/changelog.ts`」写入 `AGENTS.md` 工程门禁。
+    - **一起运动 + 韵律音乐 + 健康饮食互监督（v2.5）**：
+      - 新增 `WellnessCompanionCard.tsx` 与 `NookRoom.ts` 运动/饮食引擎（KV 存储零迁移）：支持「一起慢跑 / 散步 / 健身跳操 / 骑行 / 拉伸」同步开练、补录足迹与 `👏 夸夸`，以及零热量焦虑的三餐/饮水晒餐记录与「🥗 很健康 / 💧 记得喝水」温柔互动。
+      - `audioEngine.ts` 新增 2 条纯前端 32kHz 立体声 PCM 运动韵律无缝循环音轨——**「轻跑韵律 · 128 BPM」**（`jog_beat`）与 **「跳操节拍 · 136 BPM」**（`cardio_rhythm`），支持手机锁屏揣兜播放与开练自动伴奏；全站音轨升级为 10 条（2×5 对称网格）。
   - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 全套 E2E 与 Playwright `390×844` 实机视觉验证通过，代码已推送至 `git@github.com:pikecode/twonook.git` 并部署至 `https://twonook.com`。
 
 ## 3. 当前状态与下一步计划
 
-目前处于 **v2.4 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
+目前处于 **v2.5 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
 
 - 系统设计与全栈架构：[docs/03-system-architecture.md](03-system-architecture.md)
 - 本地开发、发布与运维：[docs/04-deployment-and-ops.md](04-deployment-and-ops.md)

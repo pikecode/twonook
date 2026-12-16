@@ -17,6 +17,10 @@ import type {
   GomokuState,
   HallwayIntent,
   HallwayWindow,
+  MealCheerId,
+  MealLogItem,
+  MealTagId,
+  MealTypeId,
   MoodId,
   NudgeEvent,
   NudgeId,
@@ -41,6 +45,9 @@ import type {
   WallNote,
   WhisperNote,
   WindowSceneId,
+  WorkoutActivityId,
+  WorkoutLogItem,
+  WorkoutSessionState,
 } from '../shared/protocol';
 import { getTodayKey } from '../shared/dailyContent';
 import {
@@ -132,7 +139,19 @@ const VALID_TRACKS = new Set<SoundTrackId>([
   'wind',
   'pink',
   'christmas',
+  'jog_beat',
+  'cardio_rhythm',
 ]);
+const VALID_WORKOUT_ACTIVITIES = new Set<WorkoutActivityId>([
+  'walk',
+  'run',
+  'aerobics',
+  'cycling',
+  'stretch',
+]);
+const VALID_MEAL_TYPES = new Set<MealTypeId>(['breakfast', 'lunch', 'dinner', 'snack']);
+const VALID_MEAL_TAGS = new Set<MealTagId>(['healthy', 'balanced', 'treat']);
+const VALID_MEAL_CHEERS = new Set<MealCheerId>(['healthy_praise', 'drink_water']);
 const VALID_PACKS = new Set<PromptPackId>([
   'christmas',
   'quickpick',
@@ -541,6 +560,25 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     return Array.isArray(raw) ? raw : [];
   }
 
+  private getWorkoutSession(now = Date.now()): WorkoutSessionState | null {
+    const raw = this.getKV<WorkoutSessionState>('workout_session');
+    if (!raw) return null;
+    if (raw.active && raw.endsAt && now >= raw.endsAt + 120_000) {
+      return { ...raw, active: false };
+    }
+    return raw;
+  }
+
+  private getWorkoutLogs(): WorkoutLogItem[] {
+    const raw = this.getKV<WorkoutLogItem[]>('workout_logs');
+    return Array.isArray(raw) ? raw : [];
+  }
+
+  private getMealLogs(): MealLogItem[] {
+    const raw = this.getKV<MealLogItem[]>('meal_logs');
+    return Array.isArray(raw) ? raw : [];
+  }
+
   private getQuizHistory(): QuizHistoryItem[] {
     const raw = this.getKV<QuizHistoryItem[]>('quiz_history');
     return Array.isArray(raw) ? raw : [];
@@ -711,6 +749,9 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       dailyFortune,
       bucketList: this.getBucketList(),
       syncHold: this.getSyncHoldState(now),
+      workoutSession: this.getWorkoutSession(now),
+      workoutLogs: this.getWorkoutLogs(),
+      mealLogs: this.getMealLogs(),
     };
   }
 
@@ -2806,6 +2847,133 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         const next = list.filter((i) => i.id !== msg.itemId);
         if (next.length !== list.length) {
           this.setKV('bucket_list', next);
+          this.broadcastSnapshots();
+        }
+        break;
+      }
+
+      case 'workout_action': {
+        const sender = this.getMembers().find((m) => m.id === memberId);
+        if (!sender) break;
+        const activity: WorkoutActivityId =
+          msg.activity && VALID_WORKOUT_ACTIVITIES.has(msg.activity) ? msg.activity : 'walk';
+
+        if (msg.action === 'start') {
+          const durationSec = Math.min(Math.max(Number(msg.durationSec) || 1200, 300), 5400);
+          const session: WorkoutSessionState = {
+            active: true,
+            activity,
+            durationSec,
+            startedAt: now,
+            endsAt: now + durationSec * 1000,
+            startedBy: memberId,
+            startedByName: sender.nickname,
+          };
+          this.setKV('workout_session', session);
+          this.broadcastSnapshots();
+        } else if (msg.action === 'stop') {
+          const prev = this.getWorkoutSession(now);
+          if (prev) {
+            this.setKV('workout_session', { ...prev, active: false });
+            this.broadcastSnapshots();
+          }
+        } else if (msg.action === 'complete' || msg.action === 'log') {
+          const prev = this.getWorkoutSession(now);
+          let durMin = Math.round((Number(msg.durationSec) || 1200) / 60);
+          let finalAct: WorkoutActivityId = activity;
+          if (msg.action === 'complete' && prev) {
+            finalAct = prev.activity;
+            if (prev.startedAt) {
+              const elapsedMin = Math.max(1, Math.round((now - prev.startedAt) / 60_000));
+              durMin = Math.min(Math.max(elapsedMin, 1), Math.round(prev.durationSec / 60));
+            } else {
+              durMin = Math.max(1, Math.round(prev.durationSec / 60));
+            }
+            this.setKV('workout_session', { ...prev, active: false });
+          } else {
+            durMin = Math.min(Math.max(durMin, 5), 180);
+          }
+          const logItem: WorkoutLogItem = {
+            id: crypto.randomUUID().slice(0, 10),
+            activity: finalAct,
+            durationMin: durMin,
+            note: clampText(msg.note, 60) || undefined,
+            authorId: sender.id,
+            authorName: sender.nickname,
+            authorAvatar: sender.avatar,
+            cheeredBy: [],
+            createdAt: now,
+          };
+          const logs = this.getWorkoutLogs();
+          this.setKV('workout_logs', [logItem, ...logs].slice(0, 18));
+          this.addWarmth(WARMTH_REWARDS.focus);
+          this.broadcastSnapshots();
+        }
+        break;
+      }
+
+      case 'workout_cheer': {
+        const logs = this.getWorkoutLogs();
+        const target = logs.find((l) => l.id === msg.logId);
+        if (!target) break;
+        const set = new Set(target.cheeredBy ?? []);
+        if (set.has(memberId)) {
+          set.delete(memberId);
+        } else {
+          set.add(memberId);
+        }
+        target.cheeredBy = Array.from(set);
+        this.setKV('workout_logs', logs);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'meal_add': {
+        const sender = this.getMembers().find((m) => m.id === memberId);
+        if (!sender) break;
+        const text = clampText(msg.text, 80);
+        if (!text) break;
+        const mealType: MealTypeId = VALID_MEAL_TYPES.has(msg.mealType) ? msg.mealType : 'lunch';
+        const tag: MealTagId = VALID_MEAL_TAGS.has(msg.tag) ? msg.tag : 'balanced';
+        const item: MealLogItem = {
+          id: crypto.randomUUID().slice(0, 10),
+          mealType,
+          tag,
+          text,
+          authorId: sender.id,
+          authorName: sender.nickname,
+          authorAvatar: sender.avatar,
+          cheers: {},
+          createdAt: now,
+        };
+        const logs = this.getMealLogs();
+        this.setKV('meal_logs', [item, ...logs].slice(0, 24));
+        this.addWarmth(WARMTH_REWARDS.note);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'meal_cheer': {
+        if (!VALID_MEAL_CHEERS.has(msg.cheer)) break;
+        const logs = this.getMealLogs();
+        const target = logs.find((m) => m.id === msg.mealId);
+        if (!target) break;
+        target.cheers = { ...(target.cheers ?? {}) };
+        if (target.cheers[memberId] === msg.cheer) {
+          delete target.cheers[memberId];
+        } else {
+          target.cheers[memberId] = msg.cheer;
+        }
+        this.setKV('meal_logs', logs);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'meal_delete': {
+        const logs = this.getMealLogs();
+        const next = logs.filter((m) => !(m.id === msg.mealId && m.authorId === memberId));
+        if (next.length !== logs.length) {
+          this.setKV('meal_logs', next);
           this.broadcastSnapshots();
         }
         break;
