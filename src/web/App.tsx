@@ -37,6 +37,7 @@ export function App() {
   const [roomId, setRoomId] = useState<string | null>(() =>
     parseRoomIdFromPath(window.location.pathname)
   );
+  const [initialGoMode, setInitialGoMode] = useState<'quiz' | 'pictionary' | null>(null);
   const [isAdminFeedback, setIsAdminFeedback] = useState<boolean>(() =>
     isAdminFeedbackPath(window.location.pathname)
   );
@@ -107,16 +108,18 @@ export function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  const navigateToRoom = (id: string) => {
+  const navigateToRoom = (id: string, startMode?: 'quiz' | 'pictionary') => {
     const clean = id.toLowerCase();
     window.history.pushState({}, '', `/r/${clean}`);
     setIsAdminFeedback(false);
+    setInitialGoMode(startMode ?? null);
     setRoomId(clean);
   };
 
   const navigateHome = () => {
     window.history.pushState({}, '', '/');
     setIsAdminFeedback(false);
+    setInitialGoMode(null);
     setRoomId(null);
   };
 
@@ -152,6 +155,7 @@ export function App() {
         <RoomView
           key={roomId}
           roomId={roomId}
+          initialGoMode={initialGoMode}
           lang={lang}
           isDark={isDark}
           onToggleLang={handleToggleLang}

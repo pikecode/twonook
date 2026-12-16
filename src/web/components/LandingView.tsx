@@ -19,7 +19,7 @@ import {
   syncCloudVault,
   type RecentRoom,
 } from '@web/lib/storage';
-import { ArrowRight, Cloud, Globe, KeyRound, MessageSquareHeart, Moon, Pencil, Share2, Sun } from 'lucide-react';
+import { ArrowRight, Brush, Cloud, Globe, KeyRound, MessageSquareHeart, Moon, Pencil, Share2, Sun, Zap } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
 import { HallwaySection } from './HallwaySection';
 import { LandingWindowsillHero } from './LandingWindowsillHero';
@@ -40,7 +40,7 @@ interface LandingViewProps {
   isDark: boolean;
   onToggleLang: () => void;
   onToggleTheme: () => void;
-  onEnterRoom: (roomId: string) => void;
+  onEnterRoom: (roomId: string, startMode?: 'quiz' | 'pictionary') => void;
 }
 
 export function LandingView({
@@ -138,8 +138,7 @@ export function LandingView({
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [recentRooms.length, refreshRoomStatuses]);
 
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const createNookWithMode = async (initialMode?: 'quiz' | 'pictionary') => {
     const cleanName = nickname.trim();
     if (!cleanName) {
       setCreateError(t(lang, '先给自己取个温柔的昵称吧', 'Please enter a nickname first'));
@@ -162,6 +161,7 @@ export function LandingView({
           avatar,
           vibe,
           passcode: passcode || undefined,
+          initialMode,
         }),
       });
       if (!res.ok) {
@@ -175,7 +175,7 @@ export function LandingView({
         avatar,
       });
       recordRecentRoom(data.roomId, { vibe });
-      onEnterRoom(data.roomId);
+      onEnterRoom(data.roomId, initialMode);
     } catch (err) {
       setCreateError(
         err instanceof Error
@@ -185,6 +185,11 @@ export function LandingView({
     } finally {
       setCreating(false);
     }
+  };
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await createNookWithMode(undefined);
   };
 
   const handleJoinByCode = (e: React.FormEvent) => {
@@ -490,6 +495,43 @@ export function LandingView({
                 </span>
                 <ArrowRight className="w-4 h-4" />
               </button>
+
+              {/* Play-First Suspense Shortcuts — finish 1 quick round & send an irresistible link! */}
+              <div className="space-y-1.5 pt-0.5">
+                <div className="text-[11px] font-medium text-center" style={{ color: 'var(--ink-soft)' }}>
+                  {t(lang, '或者先玩一局，带着悬念甩链接给 TA ↓', 'Or play first & send a suspense challenge ↓')}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={creating}
+                    onClick={() => void createNookWithMode('quiz')}
+                    className="min-h-[40px] px-2.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-transform active:scale-95 disabled:opacity-55"
+                    style={{
+                      backgroundColor: 'var(--terracotta-soft)',
+                      color: 'var(--terracotta)',
+                      border: '1px solid var(--border-warm)',
+                    }}
+                  >
+                    <Zap className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{t(lang, '先测 5 题默契', '5-Round Quiz')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={creating}
+                    onClick={() => void createNookWithMode('pictionary')}
+                    className="min-h-[40px] px-2.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-transform active:scale-95 disabled:opacity-55"
+                    style={{
+                      backgroundColor: 'var(--sage-soft)',
+                      color: 'var(--sage)',
+                      border: '1px solid var(--border-warm)',
+                    }}
+                  >
+                    <Brush className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{t(lang, '先画一笔给 TA 猜', 'Draw & Tease')}</span>
+                  </button>
+                </div>
+              </div>
 
               {/* Optional 4-digit Passcode Toggle tucked neatly below CTA */}
               <div className="pt-0.5">

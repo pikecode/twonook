@@ -14,6 +14,7 @@ import type {
 import {
   type ExportedPolaroid,
   generateDoodlePostcard,
+  generatePictionaryReportPolaroid,
   renderStrokesToCanvas,
 } from '@web/lib/polaroidExport';
 import { triggerHaptic } from '@web/lib/storage';
@@ -592,7 +593,7 @@ export function DoodleWallPanel({
                       )}
                     </div>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={() => {
@@ -600,40 +601,42 @@ export function DoodleWallPanel({
                         setTouchDrawUnlocked(true);
                         onPictionaryStart(true);
                       }}
-                      className="flex-1 min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer"
+                      className="flex-1 min-h-[42px] px-3 rounded-xl text-xs font-semibold cursor-pointer"
                       style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
                     >
-                      {t(lang, '换我抽词画下一题 →', 'My turn to draw next →')}
+                      {t(lang, '换我抽词画下一题 →', 'Draw Next Word →')}
                     </button>
                     {pictionaryStrokes.length > 0 && (
                       <button
                         type="button"
                         onClick={() => {
-                          const wordText =
-                            lang === 'zh'
-                              ? `你画我猜：${pictionary.wordZh ?? ''}`
-                              : `Pictionary: ${pictionary.wordEn ?? ''}`;
-                          const out = generateDoodlePostcard({
+                          const drawer = members.find((m) => m.id === pictionary.drawerId);
+                          const out = generatePictionaryReportPolaroid({
                             lang,
+                            word: (lang === 'zh' ? pictionary.wordZh : pictionary.wordEn) ?? '',
+                            drawerName: drawer?.nickname ?? t(lang, '画手', 'Artist'),
+                            guesserName: pictionary.solvedByName ?? t(lang, '猜词搭档', 'Guesser'),
                             strokes: pictionaryStrokes,
-                            template: 'blank',
-                            caption: wordText,
-                            authors: members.map((m) => m.nickname),
-                            createdAt: Date.now(),
+                            guesses: pictionary.guesses.map((g) => ({
+                              authorName: g.authorName,
+                              text: g.text,
+                              correct: g.correct,
+                            })),
+                            streakCount: pictionary.streakCount,
                           });
                           if (out) onOpenPolaroid(out);
                         }}
-                        className="min-h-[42px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
-                        style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}
+                        className="min-h-[42px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                        style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
                       >
                         <Download className="w-3.5 h-3.5" />
-                        {t(lang, '存图', 'Save')}
+                        {t(lang, '生成画手鉴定书', 'Verdict Card')}
                       </button>
                     )}
                     <button
                       type="button"
                       onClick={onPictionaryStop}
-                      className="min-h-[42px] px-3.5 rounded-xl text-xs font-medium cursor-pointer"
+                      className="min-h-[42px] px-3 rounded-xl text-xs font-medium cursor-pointer"
                       style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
                     >
                       {t(lang, '结束', 'End')}

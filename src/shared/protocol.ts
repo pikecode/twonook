@@ -298,6 +298,27 @@ export interface DailyFortuneState {
   drawnByIds: string[];
 }
 
+export interface BucketItem {
+  id: string;
+  text: string;
+  createdBy: string;
+  createdByName: string;
+  createdAt: number;
+  done: boolean;
+  doneAt?: number;
+  doneByName?: string;
+  memoryNote?: string;
+}
+
+export interface SyncHoldState {
+  /** Member IDs currently pressing & holding the resonance orb */
+  holderIds: string[];
+  /** Timestamp of the most recent completed 3-second dual sync burst */
+  lastBurstAt: number | null;
+  /** Total shared firework / meteor bursts triggered together */
+  burstCount: number;
+}
+
 export interface RoomSnapshot {
   roomId: string;
   vibe: RelationshipVibe;
@@ -330,6 +351,8 @@ export interface RoomSnapshot {
   gomoku?: GomokuState | null;
   catCompanion?: CatCompanionState;
   dailyFortune?: DailyFortuneState;
+  bucketList?: BucketItem[];
+  syncHold?: SyncHoldState;
 }
 
 export interface CreateRoomRequest {
@@ -337,6 +360,7 @@ export interface CreateRoomRequest {
   avatar: AvatarId;
   vibe: RelationshipVibe;
   passcode?: string;
+  initialMode?: 'quiz' | 'pictionary';
 }
 
 export interface CreateRoomResponse {
@@ -372,6 +396,8 @@ export interface RoomMetaResponse {
   }[];
   warmthPoints?: number;
   hasPendingPrompt?: boolean;
+  /** Suspense challenge waiting for an invited partner on 1/2 rooms */
+  activeChallenge?: 'quiz' | 'pictionary' | null;
   /** True when partner has locked in an answer and is waiting specifically for viewer to flip */
   promptWaitingOnMe?: boolean;
   /** True when a time capsule has unlocked or partner sealed one waiting for viewer */
@@ -589,6 +615,24 @@ export type ClientMessage =
       type: 'draw_daily_fortune';
     }
   | {
+      type: 'sync_hold';
+      holding: boolean;
+      burst?: boolean;
+    }
+  | {
+      type: 'bucket_add';
+      text: string;
+    }
+  | {
+      type: 'bucket_toggle';
+      itemId: string;
+      memoryNote?: string;
+    }
+  | {
+      type: 'bucket_delete';
+      itemId: string;
+    }
+  | {
       type: 'ping';
     };
 
@@ -646,6 +690,10 @@ export type ServerMessage =
       type: 'stroke_commit';
       board?: DoodleBoardId;
       stroke: DoodleStroke;
+    }
+  | {
+      type: 'sync_hold';
+      state: SyncHoldState;
     }
   | {
       type: 'pong';

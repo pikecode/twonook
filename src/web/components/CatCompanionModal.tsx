@@ -25,6 +25,18 @@ const ACCESSORIES: { id: CatAccessoryId; zh: string; en: string; emoji: string }
   { id: 'glasses', zh: '酷墨镜', en: 'Shades', emoji: '🕶️' },
 ];
 
+const CAT_DAILY_LINES: { zh: string; en: string }[] = [
+  { zh: '“刚刚有阵风吹过，好像在替某人偷偷说想你。”', en: '“A soft breeze just whispered that someone misses you.”' },
+  { zh: '“如果今天有点累，我把晒暖的窗台分你一半。”', en: '“If today felt heavy, I saved half my sunny sill for you.”' },
+  { zh: '“本喵掐指一算，你们今天很适合一起吃顿热乎的。”', en: '“My whiskers say today calls for something warm to eat.”' },
+  { zh: '“偷偷告诉你，刚刚有人盯着这扇窗看了好一会儿。”', en: '“Psst—someone peeked at this window not long ago.”' },
+  { zh: '“不用每天都特别厉害，平平安安吹吹风就很棒啦。”', en: '“No need to be unstoppable today—just breathing is enough.”' },
+  { zh: '“今天要是谁先发消息，我就把最脆的小鱼干让给谁。”', en: '“Whoever texts first today gets my crunchiest fish treat.”' },
+];
+
+const FEED_REACTIONS_ZH = ['咔哧咔哧…真香！今天偏心你一点点 🐟', '呜喵！小鱼干能量已满，帮你留好暖灯啦 ✨', '吃饱啦，决定奖励你们今天都有好运气 🍀'];
+const PET_REACTIONS_ZH = ['呼噜呼噜…这个力道刚好，别停 🐾', '尾巴翘起来了！本喵宣布今天心情满分 💛', '咪呜~ 被挠下巴的时候世界都安静了 🌙'];
+
 export function CatCompanionModal({
   lang,
   cat,
@@ -35,9 +47,24 @@ export function CatCompanionModal({
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(cat.name);
   const [pulseAction, setPulseAction] = useState<'feed' | 'pet' | null>(null);
+  const [catSpeech, setCatSpeech] = useState<string>(() => {
+    const daySeed = new Date().getDate() + cat.name.length;
+    const picked = CAT_DAILY_LINES[daySeed % CAT_DAILY_LINES.length];
+    return t(lang, picked.zh, picked.en);
+  });
 
   const triggerBounce = (kind: 'feed' | 'pet') => {
     setPulseAction(kind);
+    if (lang === 'zh') {
+      const pool = kind === 'feed' ? FEED_REACTIONS_ZH : PET_REACTIONS_ZH;
+      setCatSpeech(`“${pool[Math.floor(Math.random() * pool.length)]}”`);
+    } else {
+      setCatSpeech(
+        kind === 'feed'
+          ? '“Crunch crunch… best fish treat ever! 🐟”'
+          : '“Purrrr… right under the chin, don’t stop 🐾”'
+      );
+    }
     audioEngine.playGentleChime(kind === 'feed' ? 'nudge' : 'purr');
     triggerHaptic(14);
     window.setTimeout(() => setPulseAction(null), 1100);
@@ -269,7 +296,19 @@ export function CatCompanionModal({
             )}
           </svg>
 
-          <div className="flex items-center gap-2 mt-1 text-xs font-medium" style={{ color: 'var(--ink-soft)' }}>
+          {/* Witty live cat speech bubble */}
+          <div
+            className="mt-2 px-3 py-1.5 rounded-2xl text-xs text-center font-serif-editorial leading-relaxed max-w-[260px]"
+            style={{
+              backgroundColor: 'var(--bg-card)',
+              color: 'var(--ink)',
+              border: '1px solid var(--border-warm)',
+            }}
+          >
+            {catSpeech}
+          </div>
+
+          <div className="flex items-center gap-2 mt-2 text-xs font-medium" style={{ color: 'var(--ink-soft)' }}>
             <span
               className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full"
               style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-warm)' }}

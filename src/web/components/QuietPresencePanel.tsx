@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { NUDGES, SOUND_TRACKS, t } from '@shared/i18n';
 import type {
+  BucketItem,
   FocusState,
   Lang,
   NudgeEvent,
@@ -34,6 +35,7 @@ import {
   X,
 } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
+import { BucketListCard } from './BucketListCard';
 import { NudgeButtonIcon } from './NudgeAnimations';
 import { TimeCapsuleCard } from './TimeCapsuleCard';
 
@@ -44,6 +46,7 @@ interface QuietPresencePanelProps {
   recentNudge: NudgeEvent | null;
   whispers: WhisperNote[];
   timeCapsules: TimeCapsule[];
+  bucketList: BucketItem[];
   seenWhisperBaseline: number;
   serverNow?: number;
   members: RoomMember[];
@@ -57,6 +60,9 @@ interface QuietPresencePanelProps {
   onCreateCapsule: (title: string, unlockAt: number, letter: string) => void;
   onSealCapsule: (capsuleId: string, letter: string) => void;
   onDeleteCapsule: (capsuleId: string) => void;
+  onBucketAdd: (text: string) => void;
+  onBucketToggle: (itemId: string, memoryNote?: string) => void;
+  onBucketDelete: (itemId: string) => void;
   onToggleSound: (track: SoundTrackId, active: boolean, secondaryTrack?: SoundTrackId | null) => void;
   onChangeVolume: (vol: number) => void;
   onToggleMute: () => void;
@@ -103,6 +109,7 @@ export function QuietPresencePanel({
   recentNudge,
   whispers,
   timeCapsules,
+  bucketList,
   seenWhisperBaseline,
   serverNow,
   members,
@@ -116,6 +123,9 @@ export function QuietPresencePanel({
   onCreateCapsule,
   onSealCapsule,
   onDeleteCapsule,
+  onBucketAdd,
+  onBucketToggle,
+  onBucketDelete,
   onToggleSound,
   onChangeVolume,
   onToggleMute,
@@ -749,6 +759,15 @@ export function QuietPresencePanel({
           </>
         )}
       </section>
+
+      {/* 4. Shared Bucket List ("一起想做的小事清单") — Long-term emotional archive, zero KPI */}
+      <BucketListCard
+        lang={lang}
+        items={bucketList}
+        onAdd={onBucketAdd}
+        onToggle={onBucketToggle}
+        onDelete={onBucketDelete}
+      />
     </div>
   );
 }
