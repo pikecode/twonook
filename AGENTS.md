@@ -12,22 +12,22 @@
 
 - **核心定位与品牌词**：`A quiet nook for two.` / `两个人的安静角落`。**全站中文心智统一使用「角落」，禁止使用「小窝」**（避免局限于恋爱/幼稚语境）。
 - **绝对反 KPI（差异化护城河）**：**严禁**引入「断签惩罚」「火花熄灭」「宠物饿死/生病」「数字积分角标 `+1/+2`」等焦虑打卡机制。所有窗台成长只增不减，不展示分数进度条，离线文案保持温柔（「刚刚还在 / X 分钟前来过」）。
-- **零下载 3 秒开房**：用户 A 创建房间 → 分享链接 → 用户 B 点开输入昵称即可 3 秒进入实时互动，**禁止强制手机号注册或跳转 App Store 下载墙**。
-- **不限情侣，全关系友好**：视觉采用温暖治愈手绘编辑风（暖米白 / 柔和陶土 / 鼠尾草绿 / 暮光暖灯），**严禁甜腻荧光粉红恋爱风或刺眼霓虹色**；题库与氛围默认覆盖「情侣 / 闺蜜 / 轻熟破冰 / 陪伴搭子」。
-- **移动端优先**：默认按手机竖屏（`390×844`）单手操作设计；所有 `<input>` / `<textarea>` 在移动端保持 `16px`（`text-base sm:text-sm`）防止 iOS Safari 聚焦自动放大。
+- **零下载 3 秒开房**：用户 A 创建房间 → 分享链接 / 防屏蔽纯文字房号 / 二维码图 → 用户 B 点开或输房号、填昵称（或一键随代号）即可 3 秒进入实时互动，**禁止强制手机号注册或跳转 App Store 下载墙**。
+- **不限情侣，全关系友好**：视觉采用温暖治愈手绘编辑风（暖米白 / 柔和陶土 / 鼠尾草绿 / 暮光暖灯），**严禁甜腻荧光粉红恋爱风或刺眼霓虹色**；氛围默认覆盖 5 种场景（「自由角落 / 情侣日常 / 闺蜜死党 / 陪伴搭子 / 👋 初见破冰」）。
+- **移动端优先**：默认按手机竖屏（`390×844`）单手操作设计；房内保持清爽 **4-Tab（窗台 / 一起玩 / 自律 / 记忆）** 架构；所有 `<input>` / `<textarea>` 在移动端保持 `16px`（`text-base sm:text-sm`）防止 iOS Safari 聚焦自动放大。
 
 ---
 
 ## 2. 技术栈与架构约束
 
-- **前端**：轻量 SPA + PWA（Vite + React 19 + TypeScript + Tailwind CSS v4，支持 `manifest.webmanifest` 添加到主屏幕），中英双语切换（EN / 中文），路由与重弹窗使用 `React.lazy` 按需分包。
+- **前端**：轻量 SPA + PWA（Vite + React 19 + TypeScript + Tailwind CSS v4，支持 `manifest.webmanifest` 添加到主屏幕 + `public/sw.js` 静态哈希资源缓存 + `public/_headers` `immutable` 长效缓存），中英双语切换（EN / 中文），首帧零白屏内联启动壳 + `/r/:id` 并行 API 预热（`window.__TWONOOK_PRELOAD__`），`LandingView` / 非首屏 Tab / 弹窗全部按需 `React.lazy` 分包。
 - **实时双人同步**：**Cloudflare Workers + Durable Objects（WebSocket Hibernation API + 内置 SQLite Storage）+ HTTP/2 双通道容灾**：
-  - 每个双人房（`roomId`）映射到唯一 Durable Object 实例（另有两个全局单例 DO：`__hallway_registry__` 亮灯走廊与 `__feedback_inbox__` 反馈收件箱）；
+  - 每个双人房（`roomId`）映射到唯一 Durable Object 实例（另含全局单例 DO：`__hallway_registry__` 亮灯走廊、`__feedback_inbox__` 反馈收件箱，以及 `__vault_*` / `__vault_alias_*` 免注册云端角落簿）；
   - 进房优先 HTTP/2 `/join` 秒开首屏快照，后台并行升级 `wss://`；若微信 WebView 或弱网阻塞 WebSocket，自动无缝降级为基于 `rev` 复合版本号的轻量轮询；
   - 闲置房间自动休眠，90 天完全静默通过 DO Alarm 自动清理，近乎零固定运维成本。
 - **音频引擎 v2（锁屏保活）与客户端出图**：
-  - 长背景环境音 / 节日音乐采用 **纯前端 32kHz 立体声 PCM 离线合成 WAV Blob + 持久化 HTML5 `<audio loop playsinline>` + `MediaSession` API**（解决 iOS Safari 锁屏断音与 `AudioContext` 中断失声，支持任意双层自由叠音），短促反馈音效走独立 `AudioContext` + `DynamicsCompressorNode` 限幅；**禁止把背景循环音改回纯 Web Audio 持续播放**；
-  - 双人默契翻牌卡 / 涂鸦明信片 / 二维码邀请函 / 品牌海报均由纯客户端 Canvas 2D 绘制 `1080×1440`（3:4）高清 PNG，零服务端渲染成本；微信内自动隐藏 `<a download>` 改用长按存图引导。
+  - 10 条长背景环境音 / 节日音乐 / 运动韵律音轨采用 **纯前端 32kHz 立体声 PCM 离线合成 WAV Blob + 持久化 HTML5 `<audio loop playsinline>` + `MediaSession` API**（解决 iOS Safari 锁屏断音与 `AudioContext` 中断失声，单轨纯净切换），短促反馈音效走独立 `AudioContext` + `DynamicsCompressorNode` 限幅；**禁止把背景循环音改回纯 Web Audio 持续播放**；
+  - 双人默契翻牌卡 / 5 连测合拍战报 / 灵魂画手鉴定书 / 五子棋奖牌证书 / 涂鸦明信片 / 二维码邀请函 / 品牌海报均由纯客户端 Canvas 2D 绘制 `1080×1440`（3:4）高清 PNG，零服务端渲染成本；微信内自动隐藏 `<a download>` 改用长按存图引导。
 
 ---
 

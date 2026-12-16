@@ -1,6 +1,6 @@
 # TwoNook 本地开发、发布上线与运维手册
 
-> 适用版本：`v1.10`（`https://twonook.com`）｜最后更新：2026-12-15
+> 适用版本：`v2.9.3`（`https://twonook.com`）｜最后更新：2026-12-16
 > 本文档覆盖新机器环境搭建、本地联调、Cloudflare 部署与域名绑定、线上管理后台使用以及常见排障步骤。
 
 ---
@@ -92,7 +92,8 @@ npm run build && npx wrangler deploy
    - 提交代码：`git add -A && git commit -m "..." && git push origin main`。
 4. **发布与线上探活**：
    ```bash
-   npx wrangler deploy
+   # 在 macOS 或开启系统代理环境下，建议强制 IPv4 优先避免 OAuth Token 刷新时报 ECONNRESET
+   NODE_OPTIONS="--dns-result-order=ipv4first" npx wrangler deploy
    ```
    部署完成后记录终端输出的 `Current Version ID`，并验证线上接口：
    ```bash
@@ -137,5 +138,6 @@ npm run build && npx wrangler deploy
 | 手机锁屏后白噪音突然中断 | 旧版纯 Web Audio API 切后台即被系统挂起 | `v1.9` 起已切换为 WAV Blob + 持久化 `<audio>` + `MediaSession`；请确认手机未开启物理静音开关，并在页面内主动点按播放触发首次手势唤醒 |
 | 同一房间 PC 与手机显示在线状态不一致 | 曾在不同标签页登录了不同成员，旧标签页覆盖本地座位 | 在房间右上角「设置 → 切换 / 重选座位」一键切回本人名字；`v1.8` 起已支持跨标签页 `storage` 实时对齐 |
 | 终端执行 `git push` 报错 `failed to get: -25308` | 非交互终端无法解锁 macOS 钥匙串里的 GitHub 凭据 | 在你自己的本机 Terminal 中直接运行 `git push origin main`，或在弹窗输入钥匙串密码即可 |
-| `wrangler deploy` 受代理影响失败 | 本地代理环境变量干扰 Cloudflare API | 临时取消代理或切换稳定节点后重试：`HTTPS_PROXY=... npx wrangler deploy` |
+| `wrangler deploy` 受代理或 IPv6 影响报 `ECONNRESET` | 本地代理或 IPv6 TLS 握手中断 `dash.cloudflare.com/oauth2/token` | 执行 `NODE_OPTIONS="--dns-result-order=ipv4first" npx wrangler deploy` 即可稳定发布 |
+| 发布新版后用户浏览器仍缓存旧资源 | 静态 `/assets/*` 带内容哈希与 `immutable`，而 `index.html` 不缓存 | `public/sw.js` 仅缓存带哈希的 `/assets/*` 与图标，绝不缓存 HTML 或 `/api/*`，刷新页面即可立即生效 |
 | 需要回滚到上一个线上版本 | 新版本出现意外问题 | 执行 `npx wrangler deployments list` 查看历史 Version ID，再运行 `npx wrangler rollback` 秒级回滚 |
