@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.9.1';
+export const APP_VERSION = 'v2.9.2';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,22 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.9.2',
+    date: '2026-12-16',
+    titleZh: '交友软件异步破冰闭环：先答 5 题发悬念 · 破冰二维码图 · 一键随代号',
+    titleEn: 'Async Icebreaker Funnel: Lock 5 Picks First, Quiz QR Card & Random Alias',
+    itemsZh: [
+      '「先答 5 题再发邀请」异步破冰：建完初见破冰房优先引导花 20 秒封存 5 题答案，对方哪怕晚点点开也能当场 20 秒揭晓合拍度，无需同时在线',
+      '交友软件专属「破冰二维码图」：支持一键生成测试风二维码图（标注「免下载免注册 · 不留手机号」），发图绕开外链限制且更有安全感',
+      '受邀推门页升级实时剧透与防戒备背书：展示「已封存 5 道破冰题」动态 OG 与横幅、新增「🎲 随个代号」免打字入座，并附透明隐私安心条',
+    ],
+    itemsEn: [
+      'Async icebreaker flow: solo hosts in Icebreaker rooms are guided to seal 5 quick picks first (20s) so their match can reveal scores anytime',
+      'Dedicated Icebreaker QR Card image with clear “no download / no signup / no phone” trust badges — ideal for dating apps that block raw links',
+      'Upgraded Guest Join page & OG previews with live “5 picks sealed” teaser, 1-tap Random Alias button, and transparent privacy reassurance',
+    ],
+  },
   {
     version: 'v2.9.1',
     date: '2026-12-16',

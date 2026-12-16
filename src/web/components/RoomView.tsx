@@ -197,6 +197,7 @@ export function RoomView({
   const [showKeepsakes, setShowKeepsakes] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showInviteModal, setShowInviteModal] = useState(false);
+  const [inviteInitialTab, setInviteInitialTab] = useState<'text' | 'card' | undefined>(undefined);
   const [showShareSite, setShowShareSite] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
   const [showVaultModal, setShowVaultModal] = useState(false);
@@ -959,7 +960,8 @@ export function RoomView({
     window.setTimeout(() => setFocusToast(null), 4800);
   }, [send, lang]);
 
-  const handleOpenInvite = () => {
+  const handleOpenInvite = (initialTab?: 'text' | 'card' | unknown) => {
+    setInviteInitialTab(initialTab === 'text' || initialTab === 'card' ? initialTab : undefined);
     setShowInviteModal(true);
   };
 
@@ -1504,8 +1506,19 @@ export function RoomView({
               lang={lang}
               roomId={snapshot.roomId}
               roomVibe={snapshot.vibe}
-              onOpenInviteModal={handleOpenInvite}
+              hasPendingQuiz={Boolean(
+                snapshot.quizRound &&
+                  !snapshot.quizRound.revealed &&
+                  snapshot.quizRound.submittedIds.includes(selfId)
+              )}
+              onOpenInviteModal={(tab) => handleOpenInvite(tab)}
               onStartQuizFirst={() => {
+                if (
+                  snapshot.vibe === 'icebreaker' &&
+                  (!snapshot.quizRound || snapshot.quizRound.revealed)
+                ) {
+                  send({ type: 'start_quiz', quizId: 'icebreaker_quiz' });
+                }
                 handleSelectPlayActivity('quiz');
                 handleSwitchTab('play');
               }}
@@ -2111,6 +2124,7 @@ export function RoomView({
             lang={lang}
             snapshot={snapshot}
             selfId={selfId}
+            initialTab={inviteInitialTab}
             onCopied={handleMarkCopied}
             onShareSite={() => {
               setShowInviteModal(false);

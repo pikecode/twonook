@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Cloud,
+  Dices,
   Globe,
   KeyRound,
   Lock,
@@ -41,6 +42,26 @@ interface JoinRoomViewProps {
     allowDuplicateName?: boolean;
   }) => void;
 }
+
+const RANDOM_ALIASES_ZH: { name: string; avatar: AvatarId }[] = [
+  { name: '晚风橘猫', avatar: 'cat' },
+  { name: '半糖小兔', avatar: 'rabbit' },
+  { name: '路过的拿铁', avatar: 'teacup' },
+  { name: '云朵吐司', avatar: 'cloud' },
+  { name: '窗边小熊', avatar: 'bear' },
+  { name: '星光碎碎冰', avatar: 'star' },
+  { name: '热茶微风', avatar: 'teacup' },
+  { name: '发呆小云', avatar: 'cloud' },
+];
+
+const RANDOM_ALIASES_EN: { name: string; avatar: AvatarId }[] = [
+  { name: 'Cozy Cat', avatar: 'cat' },
+  { name: 'Oolong Bunny', avatar: 'rabbit' },
+  { name: 'Latte Bear', avatar: 'bear' },
+  { name: 'Cloud Drift', avatar: 'cloud' },
+  { name: 'Starry Tea', avatar: 'star' },
+  { name: 'Warm Mug', avatar: 'teacup' },
+];
 
 export function JoinRoomView({
   roomId,
@@ -582,11 +603,17 @@ export function JoinRoomView({
                       border: '1px solid var(--terracotta)',
                     }}
                   >
-                    {t(
-                      lang,
-                      `⚡ ${hostName || '对方'} 刚答完「30 秒默契 5 连测」，填昵称马上解锁你们的默契分！`,
-                      `⚡ ${hostName || 'Your friend'} just finished a 5-round sync quiz — jump in to unlock your score!`
-                    )}
+                    {meta.vibe === 'icebreaker'
+                      ? t(
+                          lang,
+                          `✨ ${hostName || '对方'} 已封存好 5 道破冰题，填个代号 20 秒就能当场揭晓合拍度与 TA 的选择！`,
+                          `✨ ${hostName || 'They'} sealed 5 icebreaker picks — jump in with any alias to unlock your match score in 20s!`
+                        )
+                      : t(
+                          lang,
+                          `⚡ ${hostName || '对方'} 已答好 5 道默契题，填个昵称 20 秒马上解锁你们的合拍分！`,
+                          `⚡ ${hostName || 'Your friend'} already sealed a 5-Q sync quiz — jump in to unlock your score in 20s!`
+                        )}
                   </div>
                 ) : meta.activeChallenge === 'pictionary' ? (
                   <div
@@ -692,9 +719,33 @@ export function JoinRoomView({
               )}
 
               <div className="space-y-1.5">
-                <label htmlFor={nicknameId} className="text-xs font-semibold block" style={{ color: 'var(--ink-soft)' }}>
-                  {t(lang, '你的昵称与头像（请填自己的名字）', 'Your nickname & avatar (your own name)')}
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor={nicknameId} className="text-xs font-semibold" style={{ color: 'var(--ink-soft)' }}>
+                    {meta.vibe === 'icebreaker'
+                      ? t(lang, '你的代号或昵称（随便起一个）', 'Pick any alias or nickname')
+                      : t(lang, '你的昵称与头像（请填自己的名字）', 'Your nickname & avatar (your own name)')}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const pool = (lang === 'zh' ? RANDOM_ALIASES_ZH : RANDOM_ALIASES_EN).filter(
+                        (item) =>
+                          item.name.toLowerCase() !== nickname.trim().toLowerCase() &&
+                          item.name.toLowerCase() !== hostName.trim().toLowerCase()
+                      );
+                      const pick = pool[Math.floor(Math.random() * pool.length)] ?? RANDOM_ALIASES_ZH[0];
+                      setNickname(pick.name);
+                      setAvatar(pick.avatar);
+                      setFormError(null);
+                      setDuplicateHostGuard(false);
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold cursor-pointer transition-transform active:scale-95 shrink-0"
+                    style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}
+                  >
+                    <Dices className="w-3 h-3" />
+                    <span>{t(lang, '随个代号', 'Random alias')}</span>
+                  </button>
+                </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -820,12 +871,30 @@ export function JoinRoomView({
                 style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
               >
                 <span>
-                  {meta.vibe === 'icebreaker'
+                  {meta.vibe === 'icebreaker' && meta.activeChallenge === 'quiz'
+                    ? t(lang, '20 秒揭晓合拍度', 'Unlock Match Score (20s)')
+                    : meta.vibe === 'icebreaker'
                     ? t(lang, '推门开始破冰', 'Start Icebreaker')
                     : t(lang, '推门进入角落', 'Enter the Nook')}
                 </span>
                 <ArrowRight className="w-4 h-4" />
               </button>
+
+              {meta.vibe === 'icebreaker' && (
+                <div
+                  className="flex items-center justify-center gap-1.5 text-[11px] text-center leading-relaxed px-2"
+                  style={{ color: 'var(--ink-faint)' }}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--sage)' }} />
+                  <span>
+                    {t(
+                      lang,
+                      '纯网页小游戏 · 免注册不留手机号 · 仅对这一扇破冰页可见',
+                      'Browser mini-game · No signup or phone · Private to this single page'
+                    )}
+                  </span>
+                </div>
+              )}
 
               {hostName && (
                 <button

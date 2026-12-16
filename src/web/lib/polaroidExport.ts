@@ -6,6 +6,7 @@ import type {
   Lang,
   PromptPackId,
   ReactionId,
+  RelationshipVibe,
 } from '@shared/protocol';
 import { PROMPT_PACKS } from '@shared/prompts';
 
@@ -721,6 +722,8 @@ export interface InviteCardInput {
   url: string;
   message: string;
   hasPasscode: boolean;
+  vibe?: RelationshipVibe;
+  hasPendingQuiz?: boolean;
 }
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -860,20 +863,33 @@ export async function generateInviteCard(input: InviteCardInput): Promise<Export
 
   // Inviter avatar + label pill
   const labelY = 456;
-  const inviterTitle =
-    input.lang === 'zh'
-      ? `${input.nickname} 留了一扇安静窗台给你`
-      : `${input.nickname} saved a quiet nook for you`;
+  const isIcebreaker = input.vibe === 'icebreaker';
+  const inviterTitle = isIcebreaker
+    ? input.hasPendingQuiz
+      ? input.lang === 'zh'
+        ? `${input.nickname} 已封存 5 道初见破冰题`
+        : `${input.nickname} locked 5 icebreaker picks`
+      : input.lang === 'zh'
+      ? `${input.nickname} 邀你 30 秒破冰小测`
+      : `${input.nickname} invited you to a 30s icebreaker`
+    : input.hasPendingQuiz
+    ? input.lang === 'zh'
+      ? `${input.nickname} 已答好 5 道默契题等你揭晓`
+      : `${input.nickname} locked 5 sync quiz picks`
+    : input.lang === 'zh'
+    ? `${input.nickname} 留了一扇安静窗台给你`
+    : `${input.nickname} saved a quiet nook for you`;
   ctx.font = `600 28px ${SANS_FONT}`;
   const textW = ctx.measureText(inviterTitle).width;
   const pillW = Math.min(WIDTH - 190, textW + 104);
   const pillX = (WIDTH - pillW) / 2;
   drawRoundedRect(ctx, pillX, labelY - 34, pillW, 68, 34);
-  ctx.fillStyle = '#E6EEE9';
+  ctx.fillStyle = isIcebreaker ? '#F6E8DF' : '#E6EEE9';
   ctx.fill();
 
-  drawAvatarBadge(ctx, pillX + 42, labelY, input.avatar, '#3D5B4D');
-  ctx.fillStyle = '#3D5B4D';
+  const pillAccent = isIcebreaker ? '#A15538' : '#3D5B4D';
+  drawAvatarBadge(ctx, pillX + 42, labelY, input.avatar, pillAccent);
+  ctx.fillStyle = pillAccent;
   ctx.textAlign = 'left';
   ctx.fillText(inviterTitle, pillX + 76, labelY + 10);
 
@@ -923,10 +939,14 @@ export async function generateInviteCard(input: InviteCardInput): Promise<Export
 
   // Scan instructions + Room Code
   const hintY = qrBoxY + qrBoxH + 54;
-  ctx.fillStyle = '#3D5B4D';
+  ctx.fillStyle = isIcebreaker ? '#A15538' : '#3D5B4D';
   ctx.font = `600 26px ${SANS_FONT}`;
   ctx.fillText(
-    input.lang === 'zh'
+    isIcebreaker
+      ? input.lang === 'zh'
+        ? '微信长按 / 扫码 20 秒测合拍度 · 免下载免注册'
+        : 'Scan QR · 20s match test · No app or signup'
+      : input.lang === 'zh'
       ? '微信长按识别 / 扫码推门进入 · 3 秒免下载'
       : 'Scan or long-press QR · 3-second browser join',
     WIDTH / 2,
@@ -939,6 +959,10 @@ export async function generateInviteCard(input: InviteCardInput): Promise<Export
     ? input.lang === 'zh'
       ? `房号 #${input.roomId} · 设有 4 位角落口令`
       : `Room #${input.roomId} · 4-digit passcode protected`
+    : isIcebreaker
+    ? input.lang === 'zh'
+      ? `纯网页小游戏 · 不留手机号 / 不索要授权 · 房号 #${input.roomId}`
+      : `Browser mini-game · No phone or login · Room #${input.roomId}`
     : input.lang === 'zh'
     ? `专属房号 #${input.roomId} · 仅限两人私密空间`
     : `Private room #${input.roomId} · just for two`;
@@ -954,7 +978,13 @@ export async function generateInviteCard(input: InviteCardInput): Promise<Export
   return {
     dataUrl: canvas.toDataURL('image/png'),
     filename: `twonook-invite-${input.roomId}.png`,
-    title: input.lang === 'zh' ? 'TwoNook 手绘邀请函' : 'TwoNook Invite Card',
+    title: isIcebreaker
+      ? input.lang === 'zh'
+        ? 'TwoNook 初见破冰二维码图'
+        : 'TwoNook Icebreaker QR Card'
+      : input.lang === 'zh'
+      ? 'TwoNook 手绘邀请函'
+      : 'TwoNook Invite Card',
   };
 }
 

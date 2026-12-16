@@ -16,6 +16,7 @@ interface InviteShareModalProps {
   lang: Lang;
   snapshot: RoomSnapshot;
   selfId: string;
+  initialTab?: 'text' | 'card';
   onCopied?: () => void;
   onShareSite?: () => void;
   onClose: () => void;
@@ -29,6 +30,7 @@ export function InviteShareModal({
   lang,
   snapshot,
   selfId,
+  initialTab,
   onCopied,
   onShareSite,
   onClose,
@@ -36,6 +38,12 @@ export function InviteShareModal({
   const self = snapshot.members.find((m) => m.id === selfId);
   const partner = snapshot.members.find((m) => m.id !== selfId);
   const isFullRoom = snapshot.members.length >= 2;
+  const isIcebreaker = snapshot.vibe === 'icebreaker';
+  const hasPendingQuiz = Boolean(
+    snapshot.quizRound &&
+      !snapshot.quizRound.revealed &&
+      snapshot.quizRound.submittedIds.includes(selfId)
+  );
   const nickname = self?.nickname ?? (lang === 'zh' ? '我' : 'Someone');
   const avatar = self?.avatar ?? 'cat';
   const roomUrl = `${window.location.origin}/r/${snapshot.roomId}`;
@@ -44,6 +52,7 @@ export function InviteShareModal({
     () =>
       getContextInviteHook(lang, {
         vibe: snapshot.vibe,
+        hasPendingQuiz,
         hasPendingPrompt: Boolean(
           snapshot.promptRound &&
             !snapshot.promptRound.revealed &&
@@ -53,7 +62,7 @@ export function InviteShareModal({
         soundscapeActive: snapshot.soundscape.active,
         hasWhisper: (snapshot.whispers ?? []).some((w) => w.authorId === selfId),
       }),
-    [lang, snapshot, selfId]
+    [lang, snapshot, selfId, hasPendingQuiz]
   );
 
   const defaultTone: InviteToneId = contextHook
@@ -72,7 +81,7 @@ export function InviteShareModal({
     return lang === 'zh' ? preset.bodyZh : preset.bodyEn;
   };
 
-  const [tab, setTab] = useState<'text' | 'card'>('text');
+  const [tab, setTab] = useState<'text' | 'card'>(initialTab ?? 'text');
   const [selectedTone, setSelectedTone] = useState<InviteToneId>(defaultTone);
   const [messageBody, setMessageBody] = useState<string>(() => getBodyForTone(defaultTone));
   const [copiedFull, setCopiedFull] = useState(false);
@@ -104,6 +113,8 @@ export function InviteShareModal({
       url: roomUrl,
       message: messageBody.trim() || getBodyForTone('casual'),
       hasPasscode: snapshot.hasPasscode,
+      vibe: snapshot.vibe,
+      hasPendingQuiz,
     }).then((result) => {
       if (!active) return;
       setCard(result);
@@ -112,7 +123,7 @@ export function InviteShareModal({
     return () => {
       active = false;
     };
-  }, [tab, lang, nickname, avatar, snapshot.roomId, roomUrl, messageBody, snapshot.hasPasscode]);
+  }, [tab, lang, nickname, avatar, snapshot.roomId, snapshot.vibe, roomUrl, messageBody, snapshot.hasPasscode, hasPendingQuiz]);
 
   useEffect(() => {
     if (!card || inWeChat) {
@@ -211,6 +222,8 @@ export function InviteShareModal({
       title={
         isFullRoom
           ? t(lang, `喊 ${partner?.nickname ?? 'TA'} 回来 / 分享`, `Nudge ${partner?.nickname ?? '+1'} / Share`)
+          : isIcebreaker
+          ? t(lang, '把破冰小测发给新朋友', 'Send icebreaker invite')
           : t(lang, '邀请 TA 推门进来', 'Invite your +1')
       }
       subtitle={
@@ -219,6 +232,12 @@ export function InviteShareModal({
               lang,
               '给 TA 发一句带悬念的话喊回窗台，或顺手把 TwoNook 安利给别的朋友',
               'Send a quick nudge back to this nook, or recommend TwoNook to other friends'
+            )
+          : isIcebreaker
+          ? t(
+              lang,
+              '交友软件不方便发链接时，切右侧「破冰二维码图」直接发图更自然不突兀',
+              'On dating apps that block links, switch to "Icebreaker QR Card" to send an image instead'
             )
           : t(
               lang,
@@ -280,7 +299,7 @@ export function InviteShareModal({
           }}
         >
           <ImageIcon className="w-3.5 h-3.5" />
-          {t(lang, '二维码邀请函', 'QR Invite Card')}
+          {isIcebreaker ? t(lang, '破冰二维码图', 'Icebreaker QR Card') : t(lang, '二维码邀请函', 'QR Invite Card')}
         </button>
       </div>
 

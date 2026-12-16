@@ -4,6 +4,13 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.9.2] - 2026-12-16
+### Added
+- **「交友软件 / 刚加微信异步破冰高转化闭环」**：
+  - **房主先答 5 题再发悬念邀请（无需同时在线）**：`SoloConnectCard.tsx` 在 1 人初见破冰房默认引导「先花 20 秒答好 5 道初见破冰题」，一键直达 `icebreaker_quiz` 第 1 题；锁完 5 题后 `SoloConnectCard`、`SyncQuizPanel` 与 `InviteShareModal` 自动切换为悬念钩子文案（「刚答完 5 道初见破冰题，20 秒选完就能立刻看咱俩合拍度 + 我选了啥」）。
+  - **交友软件专属「破冰二维码图」（绕开外链拦截 & 降低戒备心）**：`polaroidExport.ts` 的 `generateInviteCard` 为破冰房生成暖陶土小测试风格二维码图，印上「已封存 5 道初见破冰题」「纯网页小游戏 · 不留手机号 / 不索要授权」安心声明；`InviteShareModal.tsx` 支持 `initialTab="card"` 直达图片 Tab。
+  - **受邀页实时剧透 + 一键随机代号 + 透明隐私背书**：`src/worker/index.ts` 动态 OG 区分 `activeChallenge === 'quiz'` 展示「✨ XXX 已答好 5 道破冰题，20 秒测咱俩合拍度」；`JoinRoomView.tsx` 补齐「🎲 随个代号」免打字入座、`20 秒揭晓合拍度 →` 按钮与底部透明隐私安心条。
+
 ## [v2.9.1] - 2026-12-16
 ### Added
 - **「破冰防冷场续聊闭环」—— 专治刚认识聊几句就没话题**：
