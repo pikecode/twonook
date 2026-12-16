@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { DOODLE_COLORS, t } from '@shared/i18n';
 import type {
+  DoodleBoardId,
   DoodlePoint,
   DoodleStroke,
   DoodleTemplateId,
@@ -20,8 +21,10 @@ import {
   Download,
   Eraser,
   Grid3x3,
+  Hand,
   HelpCircle,
   Palette,
+  PenTool,
   Pin,
   RefreshCw,
   Send,
@@ -39,6 +42,7 @@ export interface RemoteCursorState {
   y: number;
   authorName: string;
   color: string;
+  board: DoodleBoardId;
 }
 
 interface DoodleWallPanelProps {
@@ -48,6 +52,7 @@ interface DoodleWallPanelProps {
   subMode?: PlaySubMode;
   onChangeSubMode?: (mode: PlaySubMode) => void;
   strokes: DoodleStroke[];
+  pictionaryStrokes: DoodleStroke[];
   template: DoodleTemplateId;
   wallNotes: WallNote[];
   pictionary: PictionaryState | null;
@@ -56,11 +61,11 @@ interface DoodleWallPanelProps {
   selfId: string;
   remoteCursor: RemoteCursorState | null;
   onChangeTemplate: (template: DoodleTemplateId) => void;
-  onStrokeStart: (stroke: DoodleStroke) => void;
-  onStrokeAppend: (strokeId: string, points: DoodlePoint[]) => void;
-  onStrokeEnd: (strokeId: string) => void;
-  onUndo: () => void;
-  onClear: () => void;
+  onStrokeStart: (stroke: DoodleStroke, board: DoodleBoardId) => void;
+  onStrokeAppend: (strokeId: string, points: DoodlePoint[], board: DoodleBoardId) => void;
+  onStrokeEnd: (strokeId: string, board: DoodleBoardId) => void;
+  onUndo: (board: DoodleBoardId) => void;
+  onClear: (board: DoodleBoardId) => void;
   onPinNote: (caption: string) => void;
   onDeleteNote: (noteId: string) => void;
   onOpenPolaroid: (polaroid: ExportedPolaroid) => void;
@@ -196,6 +201,7 @@ export function DoodleWallPanel({
   subMode,
   onChangeSubMode,
   strokes,
+  pictionaryStrokes,
   template,
   wallNotes,
   pictionary,
@@ -221,14 +227,30 @@ export function DoodleWallPanel({
 }: DoodleWallPanelProps) {
   const [internalMode, setInternalMode] = useState<PlaySubMode>('free');
   const activeMode = subMode ?? internalMode;
+  const activeBoard: DoodleBoardId = activeMode === 'pictionary' ? 'pictionary' : 'free';
+  const [isTouchDevice, setIsTouchDevice] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(pointer: coarse)').matches
+      : false
+  );
+  // On touch screens, default Free Doodle to scroll-safe mode so swiping never draws stray dots!
+  const [touchDrawUnlocked, setTouchDrawUnlocked] = useState<boolean>(false);
+  const tapStartRef = useRef<{ x: number; y: number } | null>(null);
+
   const setMode = (next: PlaySubMode) => {
     setInternalMode(next);
     onChangeSubMode?.(next);
+    setConfirmClear(false);
+    if (next === 'free') {
+      setTouchDrawUnlocked(false);
+    }
   };
   const [guessDraft, setGuessDraft] = useState('');
   const guessInputId = useId();
   const isPicActive = Boolean(pictionary?.active);
   const amDrawer = Boolean(isPicActive && pictionary?.drawerId === selfId);
+  const canDrawOnActiveBoard =
+    activeBoard === 'free' ? true : Boolean(isPicActive && amDrawer && !pictionary?.solved);
   const drawerMember = pictionary ? members.find((m) => m.id === pictionary.drawerId) : null;
   const gomokuMyTurn = Boolean(
     gomoku &&
@@ -256,26 +278,47 @@ export function DoodleWallPanel({
 
   const captionId = useId();
   const canvasBg = isDark ? '#DDD5C7' : '#FAF6EF';
+  const activeTemplate: DoodleTemplateId = activeBoard === 'pictionary' ? 'blank' : template;
+  const activeServerStrokes = activeBoard === 'pictionary' ? pictionaryStrokes : strokes;
+  const boardRemoteCursor = remoteCursor && remoteCursor.board === activeBoard ? remoteCursor : null;
 
-  const drawingStrokeRef = useRef<DoodleStroke | null>(null);
+  const drawingStrokeRef = useRef<{ board: DoodleBoardId; stroke: DoodleStroke } | null>(null);
   const pendingPointsRef = useRef<DoodlePoint[]>([]);
   const flushTimerRef = useRef<number | null>(null);
-  const optimisticStrokesRef = useRef<Map<string, { stroke: DoodleStroke; ts: number }>>(new Map());
-  const [localStrokes, setLocalStrokes] = useState<DoodleStroke[]>(strokes);
+  const optimisticStrokesRef = useRef<
+    Record<DoodleBoardId, Map<string, { stroke: DoodleStroke; ts: number }>>
+  >({
+    free: new Map(),
+    pictionary: new Map(),
+  });
+  const [localStrokes, setLocalStrokes] = useState<DoodleStroke[]>(activeServerStrokes);
+
+  // Sync coarse pointer detection in case browser viewport switches (e.g. tablet / responsive)
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(pointer: coarse)');
+    const sync = () => setIsTouchDevice(mq.matches);
+    sync();
+    mq.addEventListener?.('change', sync);
+    return () => mq.removeEventListener?.('change', sync);
+  }, []);
 
   useEffect(() => {
-    const serverIds = new Set(strokes.map((s) => s.id));
+    const serverIds = new Set(activeServerStrokes.map((s) => s.id));
     const now = Date.now();
     const unacked: DoodleStroke[] = [];
-    for (const [id, entry] of optimisticStrokesRef.current.entries()) {
+    const boardMap = optimisticStrokesRef.current[activeBoard];
+    for (const [id, entry] of boardMap.entries()) {
       if (serverIds.has(id) || now - entry.ts > 8000) {
-        optimisticStrokesRef.current.delete(id);
+        boardMap.delete(id);
       } else {
         unacked.push(entry.stroke);
       }
     }
-    setLocalStrokes(unacked.length > 0 ? [...strokes, ...unacked] : strokes);
-  }, [strokes]);
+    setLocalStrokes(
+      unacked.length > 0 ? [...activeServerStrokes, ...unacked] : activeServerStrokes
+    );
+  }, [activeServerStrokes, activeBoard]);
 
   const redrawCanvas = useCallback(() => {
     const canvas = canvasRef.current;
@@ -296,18 +339,20 @@ export function DoodleWallPanel({
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    const all = drawingStrokeRef.current
-      ? [...localStrokes.filter((s) => s.id !== drawingStrokeRef.current!.id), drawingStrokeRef.current]
+    const activeEntry = drawingStrokeRef.current;
+    const inFlight = activeEntry && activeEntry.board === activeBoard ? activeEntry.stroke : null;
+    const all = inFlight
+      ? [...localStrokes.filter((s) => s.id !== inFlight.id), inFlight]
       : localStrokes;
 
     renderStrokesToCanvas(ctx, all, 0, 0, canvas.width, canvas.height, canvasBg, true);
-  }, [localStrokes, canvasBg]);
+  }, [localStrokes, canvasBg, activeBoard]);
 
   useEffect(() => {
-    if (isVisible) {
+    if (isVisible && activeMode !== 'gomoku') {
       redrawCanvas();
     }
-  }, [isVisible, redrawCanvas]);
+  }, [isVisible, activeMode, redrawCanvas]);
 
   useEffect(() => {
     const onResize = () => redrawCanvas();
@@ -324,12 +369,20 @@ export function DoodleWallPanel({
   };
 
   const flushPending = useCallback(() => {
-    if (!drawingStrokeRef.current || pendingPointsRef.current.length === 0) return;
+    const active = drawingStrokeRef.current;
+    if (!active || pendingPointsRef.current.length === 0) return;
     const batch = pendingPointsRef.current.splice(0, pendingPointsRef.current.length);
-    onStrokeAppend(drawingStrokeRef.current.id, batch);
+    onStrokeAppend(active.stroke.id, batch, active.board);
   }, [onStrokeAppend]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!canDrawOnActiveBoard) return;
+    if (!e.isPrimary) return;
+    // Detect touch interaction dynamically even if matchMedia didn't report coarse
+    if (e.pointerType === 'touch' && !touchDrawUnlocked) {
+      setIsTouchDevice(true);
+      return;
+    }
     e.currentTarget.setPointerCapture(e.pointerId);
     const pt = getNormalizedPoint(e);
     const stroke: DoodleStroke = {
@@ -340,9 +393,9 @@ export function DoodleWallPanel({
       isEraser,
       points: [pt],
     };
-    drawingStrokeRef.current = stroke;
+    drawingStrokeRef.current = { board: activeBoard, stroke };
     pendingPointsRef.current = [];
-    onStrokeStart(stroke);
+    onStrokeStart(stroke, activeBoard);
     redrawCanvas();
 
     if (flushTimerRef.current) window.clearInterval(flushTimerRef.current);
@@ -351,12 +404,12 @@ export function DoodleWallPanel({
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const active = drawingStrokeRef.current;
-    if (!active) return;
+    if (!active || !e.isPrimary) return;
     const pt = getNormalizedPoint(e);
-    const prev = active.points[active.points.length - 1];
+    const prev = active.stroke.points[active.stroke.points.length - 1];
     if (prev && Math.hypot(pt.x - prev.x, pt.y - prev.y) < 0.0025) return;
 
-    active.points.push(pt);
+    active.stroke.points.push(pt);
     pendingPointsRef.current.push(pt);
     redrawCanvas();
   };
@@ -369,9 +422,14 @@ export function DoodleWallPanel({
       flushTimerRef.current = null;
     }
     flushPending();
-    onStrokeEnd(active.id);
-    optimisticStrokesRef.current.set(active.id, { stroke: active, ts: Date.now() });
-    setLocalStrokes((prev) => [...prev.filter((s) => s.id !== active.id), active]);
+    onStrokeEnd(active.stroke.id, active.board);
+    optimisticStrokesRef.current[active.board].set(active.stroke.id, {
+      stroke: active.stroke,
+      ts: Date.now(),
+    });
+    if (active.board === activeBoard) {
+      setLocalStrokes((prev) => [...prev.filter((s) => s.id !== active.stroke.id), active.stroke]);
+    }
     drawingStrokeRef.current = null;
     redrawCanvas();
   };
@@ -379,27 +437,26 @@ export function DoodleWallPanel({
   const hasOwnStroke = localStrokes.some((s) => s.authorId === selfId);
 
   const handleUndo = () => {
-    if (!hasOwnStroke) return;
-    // Remove last own optimistic stroke if any, then ask server to undo own stroke
+    if (!canDrawOnActiveBoard || !hasOwnStroke) return;
     const ownLast = [...localStrokes].reverse().find((s) => s.authorId === selfId);
     if (ownLast) {
-      optimisticStrokesRef.current.delete(ownLast.id);
+      optimisticStrokesRef.current[activeBoard].delete(ownLast.id);
       setLocalStrokes((prev) => prev.filter((s) => s.id !== ownLast.id));
     }
-    onUndo();
+    onUndo(activeBoard);
   };
 
   const handleRequestClear = () => {
-    if (localStrokes.length === 0) return;
+    if (!canDrawOnActiveBoard || localStrokes.length === 0) return;
     if (!confirmClear) {
       setConfirmClear(true);
       window.setTimeout(() => setConfirmClear(false), 3200);
       return;
     }
     setConfirmClear(false);
-    optimisticStrokesRef.current.clear();
+    optimisticStrokesRef.current[activeBoard].clear();
     setLocalStrokes([]);
-    onClear();
+    onClear(activeBoard);
   };
 
   const handleRequestDeleteNote = (noteId: string) => {
@@ -506,6 +563,7 @@ export function DoodleWallPanel({
                     type="button"
                     onClick={() => {
                       triggerHaptic(14);
+                      setTouchDrawUnlocked(true);
                       onPictionaryStart(true);
                     }}
                     className="w-full min-h-[44px] rounded-xl text-xs font-semibold cursor-pointer"
@@ -539,6 +597,7 @@ export function DoodleWallPanel({
                       type="button"
                       onClick={() => {
                         triggerHaptic(12);
+                        setTouchDrawUnlocked(true);
                         onPictionaryStart(true);
                       }}
                       className="flex-1 min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer"
@@ -546,6 +605,31 @@ export function DoodleWallPanel({
                     >
                       {t(lang, '换我抽词画下一题 →', 'My turn to draw next →')}
                     </button>
+                    {pictionaryStrokes.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const wordText =
+                            lang === 'zh'
+                              ? `你画我猜：${pictionary.wordZh ?? ''}`
+                              : `Pictionary: ${pictionary.wordEn ?? ''}`;
+                          const out = generateDoodlePostcard({
+                            lang,
+                            strokes: pictionaryStrokes,
+                            template: 'blank',
+                            caption: wordText,
+                            authors: members.map((m) => m.nickname),
+                            createdAt: Date.now(),
+                          });
+                          if (out) onOpenPolaroid(out);
+                        }}
+                        className="min-h-[42px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                        style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        {t(lang, '存图', 'Save')}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={onPictionaryStop}
@@ -776,68 +860,161 @@ export function DoodleWallPanel({
               </>
             )}
 
-        {/* Drawing Canvas (CSS Dot-Grid Paper + Template Underlay Behind Transparent Canvas!) */}
-        <div
-          className="relative rounded-2xl overflow-hidden shadow-inner"
-          style={{
-            backgroundColor: canvasBg,
-            backgroundImage: DOT_GRID_BG,
-            backgroundSize: '22px 22px',
-            border: '1px solid var(--border-warm)',
-          }}
-        >
-          <TemplateUnderlay template={template} lang={lang} />
-          <canvas
-            ref={canvasRef}
-            role="img"
-            aria-label={t(lang, '双人同屏接力涂鸦画板', 'Shared co-op doodle canvas')}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={finishStroke}
-            onPointerCancel={finishStroke}
-            className="relative z-10 w-full aspect-[4/3] block cursor-crosshair touch-none"
-          />
-
-          {remoteCursor && (
+        {/* Drawing Canvas (Independent per mode! Clean blank paper for Pictionary, Scroll-Safe on Mobile!) */}
+        {(() => {
+          const isScrollGuardActive = canDrawOnActiveBoard && isTouchDevice && !touchDrawUnlocked;
+          const isActivelyDrawable = canDrawOnActiveBoard && (!isTouchDevice || touchDrawUnlocked);
+          return (
             <div
-              className="pointer-events-none absolute z-10 transition-all duration-75 ease-out"
+              className="relative rounded-2xl overflow-hidden shadow-inner transition-shadow"
               style={{
-                left: `${remoteCursor.x * 100}%`,
-                top: `${remoteCursor.y * 100}%`,
-                transform: 'translate(-50%, -50%)',
+                backgroundColor: canvasBg,
+                backgroundImage: DOT_GRID_BG,
+                backgroundSize: '22px 22px',
+                border:
+                  isActivelyDrawable && isTouchDevice
+                    ? '2px solid var(--sage)'
+                    : '1px solid var(--border-warm)',
               }}
             >
-              <span
-                className="block w-3.5 h-3.5 rounded-full ring-2 ring-white shadow-sm animate-pulse"
-                style={{ backgroundColor: remoteCursor.color }}
+              <TemplateUnderlay template={activeTemplate} lang={lang} />
+              <canvas
+                ref={canvasRef}
+                role="img"
+                aria-label={
+                  activeBoard === 'pictionary'
+                    ? t(lang, '你画我猜独立画板', 'Dedicated Pictionary canvas')
+                    : t(lang, '双人同屏自由涂鸦画板', 'Shared free doodle canvas')
+                }
+                onPointerDown={isActivelyDrawable ? handlePointerDown : undefined}
+                onPointerMove={isActivelyDrawable ? handlePointerMove : undefined}
+                onPointerUp={isActivelyDrawable ? finishStroke : undefined}
+                onPointerCancel={isActivelyDrawable ? finishStroke : undefined}
+                className={`relative z-10 w-full aspect-[4/3] block ${
+                  isActivelyDrawable ? 'cursor-crosshair touch-none' : 'touch-pan-y pointer-events-none'
+                }`}
               />
-              <span
-                className="absolute left-3 top-2.5 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold shadow-sm"
-                style={{
-                  backgroundColor: 'var(--bg-card)',
-                  color: 'var(--ink)',
-                  border: '1px solid var(--border-warm)',
-                }}
-              >
+
+              {/* Mobile Scroll-Safe Tap Shield: swiping scrolls smoothly with 0 stray marks; tapping once unlocks brush! */}
+              {isScrollGuardActive && (
+                <div
+                  role="button"
+                  tabIndex={0}
+                  aria-label={t(lang, '轻点开启画画，上下滑动可顺畅浏览页面', 'Tap to start drawing; swipe to scroll page')}
+                  onPointerDown={(e) => {
+                    tapStartRef.current = { x: e.clientX, y: e.clientY };
+                  }}
+                  onPointerCancel={() => {
+                    tapStartRef.current = null;
+                  }}
+                  onPointerUp={(e) => {
+                    const start = tapStartRef.current;
+                    tapStartRef.current = null;
+                    if (!start) return;
+                    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) < 12) {
+                      triggerHaptic(10);
+                      setTouchDrawUnlocked(true);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setTouchDrawUnlocked(true);
+                    }
+                  }}
+                  className="absolute inset-0 z-20 touch-pan-y flex flex-col items-center justify-end pb-3 px-3 cursor-pointer"
+                >
+                  <span
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold shadow-md backdrop-blur-sm"
+                    style={{
+                      backgroundColor: 'rgba(61, 91, 77, 0.92)',
+                      color: '#FAF6EE',
+                    }}
+                  >
+                    <PenTool className="w-3.5 h-3.5" />
+                    <span>
+                      {t(lang, '轻点此处开始画画（上下滑不误触）', 'Tap to draw · swipe to scroll')}
+                    </span>
+                  </span>
+                </div>
+              )}
+
+              {/* Corner Toggle Pill when Touch Drawing is Unlocked -> 1-tap restore smooth page scrolling */}
+              {canDrawOnActiveBoard && isTouchDevice && touchDrawUnlocked && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic(8);
+                    setTouchDrawUnlocked(false);
+                  }}
+                  className="absolute top-2 right-2 z-20 inline-flex items-center gap-1 min-h-[30px] px-2.5 rounded-full text-[11px] font-semibold shadow-sm cursor-pointer backdrop-blur-sm"
+                  style={{
+                    backgroundColor: 'rgba(34, 36, 34, 0.78)',
+                    color: '#FAF6EE',
+                  }}
+                >
+                  <Hand className="w-3 h-3" />
+                  <span>{t(lang, '恢复滑动', 'Scroll')}</span>
+                </button>
+              )}
+
+              {/* Read-only hint badge for Pictionary Guesser */}
+              {activeBoard === 'pictionary' && isPicActive && !amDrawer && !pictionary?.solved && (
                 <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: remoteCursor.color }}
-                />
-                {remoteCursor.authorName}
-              </span>
-            </div>
-          )}
+                  className="pointer-events-none absolute top-2 right-2 z-20 px-2.5 py-1 rounded-full text-[10px] font-semibold"
+                  style={{ backgroundColor: 'rgba(34,36,34,0.68)', color: '#FAF6EE' }}
+                >
+                  {t(lang, '观战中 · 滑动不误触', 'Watching · scroll safe')}
+                </span>
+              )}
 
-          {localStrokes.length === 0 && !remoteCursor && (
-            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-              <span className="text-xs px-3.5 py-1.5 rounded-full bg-[#FCF9F4]/90 text-[#57534B]">
-                {t(lang, '用手指或鼠标轻轻画第一笔吧', 'Draw the first stroke with finger or mouse')}
-              </span>
-            </div>
-          )}
-        </div>
+              {boardRemoteCursor && (
+                <div
+                  className="pointer-events-none absolute z-10 transition-all duration-75 ease-out"
+                  style={{
+                    left: `${boardRemoteCursor.x * 100}%`,
+                    top: `${boardRemoteCursor.y * 100}%`,
+                    transform: 'translate(-50%, -50%)',
+                  }}
+                >
+                  <span
+                    className="block w-3.5 h-3.5 rounded-full ring-2 ring-white shadow-sm animate-pulse"
+                    style={{ backgroundColor: boardRemoteCursor.color }}
+                  />
+                  <span
+                    className="absolute left-3 top-2.5 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold shadow-sm"
+                    style={{
+                      backgroundColor: 'var(--bg-card)',
+                      color: 'var(--ink)',
+                      border: '1px solid var(--border-warm)',
+                    }}
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: boardRemoteCursor.color }}
+                    />
+                    {boardRemoteCursor.authorName}
+                  </span>
+                </div>
+              )}
 
-        {/* Compact 2-Row Touch-Friendly Brush Toolbar (Destructive Clear Separated & 2-Step!) */}
+              {localStrokes.length === 0 && !boardRemoteCursor && !isScrollGuardActive && (
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                  <span className="text-xs px-3.5 py-1.5 rounded-full bg-[#FCF9F4]/90 text-[#57534B]">
+                    {activeBoard === 'pictionary' && !canDrawOnActiveBoard
+                      ? isPicActive && !amDrawer
+                        ? t(lang, '等待对方落笔…', 'Waiting for their first stroke...')
+                        : t(lang, '点上方按钮抽词开始，自由画板的画不会被清空', 'Tap above to start — your Free Doodle stays safe')
+                      : t(lang, '用手指或鼠标轻轻画第一笔吧', 'Draw the first stroke with finger or mouse')}
+                  </span>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+        {/* Compact 2-Row Touch-Friendly Brush Toolbar (Hidden for Pictionary Guesser / Idle!) */}
+        {canDrawOnActiveBoard && (
         <div className="space-y-2">
           {/* Row 1: 5 Colors + Eraser */}
           <div className="flex items-center justify-between gap-1">
@@ -938,8 +1115,10 @@ export function DoodleWallPanel({
             </div>
           </div>
         </div>
+        )}
 
-        {/* Caption + Pin & Save Postcard */}
+        {/* Caption + Pin & Save Postcard (Free Doodle Only!) */}
+        {activeMode === 'free' && (
         <div className="space-y-2.5 pt-0.5">
           <label htmlFor={captionId} className="sr-only">
             {t(lang, '给这张画配一句小字条', 'Caption for your drawing')}
@@ -995,9 +1174,11 @@ export function DoodleWallPanel({
             </p>
           )}
         </div>
+        )}
       </section>
 
-      {/* Pinned Note Wall */}
+      {/* Pinned Note Wall (Free Doodle Only!) */}
+      {activeMode === 'free' && (
       <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="font-serif-editorial text-base font-semibold">
@@ -1102,6 +1283,7 @@ export function DoodleWallPanel({
           </div>
         )}
       </section>
+      )}
         </>
       )}
     </div>

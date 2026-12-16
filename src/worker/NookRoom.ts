@@ -6,6 +6,7 @@ import type {
   CatPetEvent,
   ClientMessage,
   DailyFortuneState,
+  DoodleBoardId,
   DoodleStroke,
   DoodleTemplateId,
   FeedbackCategory,
@@ -143,7 +144,7 @@ async function hashPasscode(code: string): Promise<string> {
 
 export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespace<NookRoom> }> {
   private sql: SqlStorage;
-  private activeStrokes = new Map<string, DoodleStroke>();
+  private activeStrokes = new Map<string, { board: DoodleBoardId; stroke: DoodleStroke }>();
   private httpHeartbeats = new Map<string, number>();
   private stateSeq = Math.floor(Date.now() % 1_000_000_000);
 
@@ -441,14 +442,39 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       })
       .filter((x): x is DoodleStroke => x !== null);
 
-    // Include any in-flight live strokes not yet flushed
+    // Include any in-flight live strokes not yet flushed for the free board
     const ids = new Set(stored.map((s) => s.id));
-    for (const stroke of this.activeStrokes.values()) {
-      if (!ids.has(stroke.id)) {
-        stored.push(stroke);
+    for (const entry of this.activeStrokes.values()) {
+      if (entry.board === 'free' && !ids.has(entry.stroke.id)) {
+        stored.push(entry.stroke);
       }
     }
     return stored;
+  }
+
+  private getPictionaryStrokes(): DoodleStroke[] {
+    const raw = this.getKV<DoodleStroke[]>('pictionary_strokes');
+    const stored = Array.isArray(raw) ? [...raw] : [];
+    const ids = new Set(stored.map((s) => s.id));
+    for (const entry of this.activeStrokes.values()) {
+      if (entry.board === 'pictionary' && !ids.has(entry.stroke.id)) {
+        stored.push(entry.stroke);
+      }
+    }
+    return stored;
+  }
+
+  private persistPictionaryStroke(stroke: DoodleStroke): void {
+    const existing = this.getKV<DoodleStroke[]>('pictionary_strokes');
+    const list = Array.isArray(existing) ? existing.filter((s) => s.id !== stroke.id) : [];
+    list.push(stroke);
+    const trimmed = list.slice(-180);
+    this.setKV('pictionary_strokes', trimmed);
+  }
+
+  private canDrawOnPictionary(memberId: string): boolean {
+    const pic = this.getKV<PictionaryState>('pictionary');
+    return Boolean(pic && pic.active && !pic.solved && pic.drawerId === memberId);
   }
 
   private getWallNotes(): WallNote[] {
@@ -591,6 +617,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       promptRound,
       promptHistory: this.getPromptHistory(),
       doodleStrokes: this.getDoodleStrokes(),
+      pictionaryStrokes: this.getPictionaryStrokes(),
       doodleTemplate: this.getDoodleTemplate(),
       wallNotes: this.getWallNotes(),
       whispers: this.getWhispers(),
@@ -1846,6 +1873,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       }
 
       case 'stroke_start': {
+        const board: DoodleBoardId = msg.board === 'pictionary' ? 'pictionary' : 'free';
+        if (board === 'pictionary' && !this.canDrawOnPictionary(memberId)) break;
         const stroke: DoodleStroke = {
           id: clampText(msg.stroke.id, 32) || crypto.randomUUID().slice(0, 10),
           authorId: memberId,
@@ -1859,14 +1888,16 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
               }))
             : [],
         };
-        this.activeStrokes.set(stroke.id, stroke);
-        this.broadcastToAll({ type: 'stroke_start', stroke }, ws);
+        this.activeStrokes.set(stroke.id, { board, stroke });
+        this.broadcastToAll({ type: 'stroke_start', board, stroke }, ws);
         break;
       }
 
       case 'stroke_append': {
-        const stroke = this.activeStrokes.get(msg.strokeId);
-        if (!stroke || stroke.authorId !== memberId) break;
+        const entry = this.activeStrokes.get(msg.strokeId);
+        if (!entry || entry.stroke.authorId !== memberId) break;
+        const { board, stroke } = entry;
+        if (board === 'pictionary' && !this.canDrawOnPictionary(memberId)) break;
         const cleanPoints = Array.isArray(msg.points)
           ? msg.points.slice(0, 200).map((p) => ({
               x: Math.min(Math.max(Number(p.x) || 0, 0), 1),
@@ -1878,23 +1909,32 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           stroke.points.push(...cleanPoints);
         }
         this.broadcastToAll(
-          { type: 'stroke_append', strokeId: stroke.id, points: cleanPoints },
+          { type: 'stroke_append', board, strokeId: stroke.id, points: cleanPoints },
           ws
         );
         break;
       }
 
       case 'stroke_end': {
-        const stroke = this.activeStrokes.get(msg.strokeId);
-        if (stroke && stroke.authorId === memberId) {
-          this.persistStroke(stroke);
+        const entry = this.activeStrokes.get(msg.strokeId);
+        if (entry && entry.stroke.authorId === memberId) {
+          const { board, stroke } = entry;
+          if (board === 'pictionary') {
+            if (this.canDrawOnPictionary(memberId)) {
+              this.persistPictionaryStroke(stroke);
+            }
+          } else {
+            this.persistStroke(stroke);
+          }
           this.activeStrokes.delete(msg.strokeId);
-          this.broadcastToAll({ type: 'stroke_end', strokeId: stroke.id }, ws);
+          this.broadcastToAll({ type: 'stroke_end', board, strokeId: stroke.id }, ws);
         }
         break;
       }
 
       case 'stroke_commit': {
+        const board: DoodleBoardId = msg.board === 'pictionary' ? 'pictionary' : 'free';
+        if (board === 'pictionary' && !this.canDrawOnPictionary(memberId)) break;
         const stroke: DoodleStroke = {
           id: clampText(msg.stroke.id, 32) || crypto.randomUUID().slice(0, 10),
           authorId: memberId,
@@ -1909,13 +1949,39 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
             : [],
         };
         if (stroke.points.length > 0) {
-          this.persistStroke(stroke);
+          if (board === 'pictionary') {
+            this.persistPictionaryStroke(stroke);
+          } else {
+            this.persistStroke(stroke);
+          }
           this.broadcastSnapshots();
         }
         break;
       }
 
       case 'doodle_undo': {
+        const board: DoodleBoardId = msg.board === 'pictionary' ? 'pictionary' : 'free';
+        if (board === 'pictionary') {
+          if (!this.canDrawOnPictionary(memberId)) break;
+          const strokes = this.getPictionaryStrokes();
+          let targetId: string | null = null;
+          for (let i = strokes.length - 1; i >= 0; i--) {
+            if (strokes[i].authorId === memberId) {
+              targetId = strokes[i].id;
+              break;
+            }
+          }
+          if (targetId) {
+            this.activeStrokes.delete(targetId);
+            const raw = this.getKV<DoodleStroke[]>('pictionary_strokes') ?? [];
+            this.setKV(
+              'pictionary_strokes',
+              raw.filter((s) => s.id !== targetId)
+            );
+            this.broadcastSnapshots();
+          }
+          break;
+        }
         const strokes = this.getDoodleStrokes();
         let targetId: string | null = null;
         for (let i = strokes.length - 1; i >= 0; i--) {
@@ -1933,7 +1999,19 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       }
 
       case 'doodle_clear': {
-        this.activeStrokes.clear();
+        const board: DoodleBoardId = msg.board === 'pictionary' ? 'pictionary' : 'free';
+        if (board === 'pictionary') {
+          if (!this.canDrawOnPictionary(memberId)) break;
+          for (const [id, entry] of this.activeStrokes.entries()) {
+            if (entry.board === 'pictionary') this.activeStrokes.delete(id);
+          }
+          this.setKV('pictionary_strokes', []);
+          this.broadcastSnapshots();
+          break;
+        }
+        for (const [id, entry] of this.activeStrokes.entries()) {
+          if (entry.board === 'free') this.activeStrokes.delete(id);
+        }
         this.sql.exec('DELETE FROM doodle_strokes');
         this.broadcastSnapshots();
         break;
@@ -2259,8 +2337,10 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           (msg.wordId && getPictionaryWordById(msg.wordId)) ||
           pickRandomPictionaryWord(prev?.wordId);
         if (msg.clearCanvas !== false) {
-          this.activeStrokes.clear();
-          this.sql.exec('DELETE FROM doodle_strokes');
+          for (const [id, entry] of this.activeStrokes.entries()) {
+            if (entry.board === 'pictionary') this.activeStrokes.delete(id);
+          }
+          this.setKV('pictionary_strokes', []);
         }
         const nextPic: PictionaryState = {
           roundId: crypto.randomUUID().slice(0, 10),
@@ -2592,9 +2672,15 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     const att = ws.deserializeAttachment() as WsAttachment | null;
     if (att?.memberId) {
       // Flush any in-flight stroke owned by disconnecting user
-      for (const [id, stroke] of this.activeStrokes.entries()) {
-        if (stroke.authorId === att.memberId) {
-          this.persistStroke(stroke);
+      for (const [id, entry] of this.activeStrokes.entries()) {
+        if (entry.stroke.authorId === att.memberId) {
+          if (entry.board === 'pictionary') {
+            if (this.canDrawOnPictionary(att.memberId)) {
+              this.persistPictionaryStroke(entry.stroke);
+            }
+          } else {
+            this.persistStroke(entry.stroke);
+          }
           this.activeStrokes.delete(id);
         }
       }

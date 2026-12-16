@@ -145,6 +145,8 @@ export interface PromptHistoryItem {
   memberSnapshots: Record<string, { nickname: string; avatar: AvatarId }>;
 }
 
+export type DoodleBoardId = 'free' | 'pictionary';
+
 export interface DoodlePoint {
   /** Normalized 0..1 coordinates so every screen size draws identically */
   x: number;
@@ -312,6 +314,7 @@ export interface RoomSnapshot {
   promptRound: PromptRoundState | null;
   promptHistory: PromptHistoryItem[];
   doodleStrokes: DoodleStroke[];
+  pictionaryStrokes?: DoodleStroke[];
   doodleTemplate?: DoodleTemplateId;
   wallNotes: WallNote[];
   whispers: WhisperNote[];
@@ -466,26 +469,32 @@ export type ClientMessage =
     }
   | {
       type: 'stroke_start';
+      board?: DoodleBoardId;
       stroke: DoodleStroke;
     }
   | {
       type: 'stroke_append';
+      board?: DoodleBoardId;
       strokeId: string;
       points: DoodlePoint[];
     }
   | {
       type: 'stroke_end';
+      board?: DoodleBoardId;
       strokeId: string;
     }
   | {
       type: 'stroke_commit';
+      board?: DoodleBoardId;
       stroke: DoodleStroke;
     }
   | {
       type: 'doodle_undo';
+      board?: DoodleBoardId;
     }
   | {
       type: 'doodle_clear';
+      board?: DoodleBoardId;
     }
   | {
       type: 'set_doodle_template';
@@ -619,19 +628,23 @@ export type ServerMessage =
     }
   | {
       type: 'stroke_start';
+      board?: DoodleBoardId;
       stroke: DoodleStroke;
     }
   | {
       type: 'stroke_append';
+      board?: DoodleBoardId;
       strokeId: string;
       points: DoodlePoint[];
     }
   | {
       type: 'stroke_end';
+      board?: DoodleBoardId;
       strokeId: string;
     }
   | {
       type: 'stroke_commit';
+      board?: DoodleBoardId;
       stroke: DoodleStroke;
     }
   | {

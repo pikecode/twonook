@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { NUDGES, t } from '@shared/i18n';
 import type {
   AvatarId,
+  DoodleBoardId,
   DoodlePoint,
   DoodleStroke,
   Lang,
@@ -198,7 +199,9 @@ export function RoomView({
   const seenWallNoteBaselineRef = useRef<number>(loadRoomSeenState(roomId).lastWallNoteAt ?? 0);
   const activeTabRef = useRef<ActiveTab>('presence');
   const remoteCursorTimerRef = useRef<number | null>(null);
-  const remoteStrokeAuthorRef = useRef<Map<string, { name: string; color: string }>>(new Map());
+  const remoteStrokeAuthorRef = useRef<Map<string, { name: string; color: string; board: DoodleBoardId }>>(
+    new Map()
+  );
   const membersRef = useRef<{ id: string; nickname: string }[]>([]);
   const selfIdRef = useRef<string | null>(identity?.memberId ?? null);
   const lastSavedProfileKeyRef = useRef<string | null>(null);
@@ -388,15 +391,15 @@ export function RoomView({
   }, []);
 
   const handleRemoteStrokeStart = useCallback(
-    (stroke: DoodleStroke) => {
+    (stroke: DoodleStroke, board: DoodleBoardId) => {
       setPartnerLocalActiveAt(Date.now() + serverClockOffsetRef.current);
       const author = membersRef.current.find((m) => m.id === stroke.authorId);
       const name = author?.nickname ?? 'TA';
       const cursorColor = stroke.isEraser ? '#6A655C' : stroke.color || '#9D5536';
-      remoteStrokeAuthorRef.current.set(stroke.id, { name, color: cursorColor });
+      remoteStrokeAuthorRef.current.set(stroke.id, { name, color: cursorColor, board });
       const pt = stroke.points[stroke.points.length - 1];
       if (pt) {
-        setRemoteCursor({ x: pt.x, y: pt.y, authorName: name, color: cursorColor });
+        setRemoteCursor({ x: pt.x, y: pt.y, authorName: name, color: cursorColor, board });
         bumpRemoteCursorTimer();
       }
     },
@@ -404,7 +407,7 @@ export function RoomView({
   );
 
   const handleRemoteStrokeAppend = useCallback(
-    (strokeId: string, points: DoodlePoint[]) => {
+    (strokeId: string, points: DoodlePoint[], board: DoodleBoardId) => {
       setPartnerLocalActiveAt(Date.now() + serverClockOffsetRef.current);
       const pt = points[points.length - 1];
       if (!pt) return;
@@ -414,6 +417,7 @@ export function RoomView({
         y: pt.y,
         authorName: meta?.name ?? prev?.authorName ?? 'TA',
         color: meta?.color ?? prev?.color ?? '#9D5536',
+        board: meta?.board ?? board,
       }));
       bumpRemoteCursorTimer();
     },
@@ -1513,6 +1517,7 @@ export function RoomView({
             subMode={playSubMode}
             onChangeSubMode={setPlaySubMode}
             strokes={snapshot.doodleStrokes}
+            pictionaryStrokes={snapshot.pictionaryStrokes ?? []}
             template={snapshot.doodleTemplate ?? 'blank'}
             wallNotes={snapshot.wallNotes}
             pictionary={snapshot.pictionary ?? null}
@@ -1521,11 +1526,13 @@ export function RoomView({
             selfId={selfId}
             remoteCursor={remoteCursor}
             onChangeTemplate={(template) => send({ type: 'set_doodle_template', template })}
-            onStrokeStart={(stroke) => send({ type: 'stroke_start', stroke })}
-            onStrokeAppend={(strokeId, points) => send({ type: 'stroke_append', strokeId, points })}
-            onStrokeEnd={(strokeId) => send({ type: 'stroke_end', strokeId })}
-            onUndo={() => send({ type: 'doodle_undo' })}
-            onClear={() => send({ type: 'doodle_clear' })}
+            onStrokeStart={(stroke, board) => send({ type: 'stroke_start', board, stroke })}
+            onStrokeAppend={(strokeId, points, board) =>
+              send({ type: 'stroke_append', board, strokeId, points })
+            }
+            onStrokeEnd={(strokeId, board) => send({ type: 'stroke_end', board, strokeId })}
+            onUndo={(board) => send({ type: 'doodle_undo', board })}
+            onClear={(board) => send({ type: 'doodle_clear', board })}
             onPinNote={(caption) => send({ type: 'pin_note', caption })}
             onDeleteNote={(noteId) => send({ type: 'delete_note', noteId })}
             onOpenPolaroid={(p) => setPolaroidPreview(p)}

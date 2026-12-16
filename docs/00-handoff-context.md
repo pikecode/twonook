@@ -80,7 +80,7 @@
       - **进房 1 次性座位码与云端备份轻提醒**：`JoinRoomView.tsx` 找回座位直连 `NookVaultModal` 一键拉回身份；`RoomView.tsx` 在未开启云端备份时展示可关闭的 1 行个人座位码与云端备份快捷条。
     - **趣味玩法与强停留升级（v2.0）**：
       - **30 秒默契 5 连测 + 3:4 报告拍立得**：新增 `src/shared/quizzes.ts`（4 套 5 题零打字双语测验包：圣诞默契/日常同频/心底话/闺蜜搭子）与 `SyncQuizPanel.tsx`（服务端在双人全部作答前严格屏蔽对方选项；双锁揭晓 5 题逐项对比与正向评级；`polaroidExport.ts` 新增 `generateQuizReportPolaroid()` 一键生成 `1080×1440` 默契度报告长图）；集成至 `BlindPromptPanel.tsx` 顶栏双模式切换。
-      - **双人你画我猜 + 不限时 11×11 温柔五子棋**：新增 `src/shared/pictionaryWords.ts`（44 个趣味双语词库与模糊命中判定）与 `GomokuPanel.tsx`（11×11 暖木棋盘、青玉 vs 暖陶棋子、四方向五子连珠判定与金环高亮、双端计分与换手再来）；`DoodleWallPanel.tsx` 升级为 `自由画板 / 你画我猜 / 五子棋` 3 模式切换（你画我猜词条由 `NookRoom.ts` 服务端严格脱敏，支持首字提示与连胜统计）。
+      - **双人你画我猜 + 不限时 11×11 温柔五子棋**：新增 `src/shared/pictionaryWords.ts`（44 个趣味双语词库与模糊命中判定）与 `GomokuPanel.tsx`（11×11 暖木棋盘、青玉 vs 暖陶棋子、四方向五子连珠判定与金环高亮、双端计分与换手再来）；`DoodleWallPanel.tsx` 升级为 `自由画板 / 你画我猜 / 五子棋` 3 模式切换——**「自由画板」与「你画我猜」拥有完全独立的后端画布数据（`doodleStrokes` vs `pictionaryStrokes`）**，互不清空、互不串底图模板，且服务端严格锁定猜词方防误画；同时针对移动端新增 **画布滑动防误触保护**（触屏默认上下滑顺畅滚动、轻点一键解锁画画、画布右上角「恢复滑动」随时切回，并屏蔽多指误触）。
       - **第 1 天即活起来的共享窗台小猫 & 今日窗台一签**：`WindowsillStage.tsx` 移除小猫 Stage 5 门槛，新房首日即可在窗台点击共享小猫打开 `CatCompanionModal.tsx`（喂小鱼干只增不减、挠下巴、5 套双端同步装扮：原味/圣诞帽/暖围巾/小领结/酷墨镜、同步改名）；新增 `src/shared/dailyContent.ts`（12 签反 KPI 暖心签文，UTC+8 按日自然刷新，零断签惩罚）。
       - **首屏直达互动入口（PlayHubStrip）**：`PlayHubStrip.tsx` 紧贴窗台下方，一键直达 `默契 5 连测 / 你画我猜 / 五子棋`（实时动态徽章提示「等你答完 / TA 在画 / 轮到你」）与可展开的 `今日窗台一签`，底部 Tab 3 升级为「涂鸦游乐」。
   - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 5 大 v2.0 引擎后端 E2E & 服务端脱敏断言 + Playwright `390×844` 移动端 5 幕实机视觉验证（0 报错、0 溢出）全部通过，代码已推送至 `git@github.com:pikecode/twonook.git` 并部署至 `https://twonook.com`。
