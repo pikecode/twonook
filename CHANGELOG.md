@@ -4,6 +4,13 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.13.4] - 2026-12-17（已上线）
+
+- 新增 `v2.11` 之前存量老座位的一次性安全自动迁移：仅对服务端 SQLite 中存在对应成员且从未签发过 `seat:${memberId}` 的老房间生效。
+  - 在旧版云端角落簿执行「重新检查座位」「确认合并并绑定」「立即同步」或「升级为一把个人钥匙」时，自动为所有 `v2.11` 之前的老角落一次性签发并落盘首个 `seatToken`，无需提前记录的 4 位座位码即可直接回座并全部迁移至新版个人钥匙。
+  - 原设备直接打开 `v2.11` 之前的老房间且昵称匹配时，也支持通过 HTTP `/join` 一次性补发 `seatToken` 并写回本地存储；签发完成后该座位立即进入 `v2.11+` 严格模式，后续不可再仅凭 `memberId` 进入，也不影响任何 `v2.11+` 新房间或已迁移/轮换的座位。
+- `scripts/regression.mjs --upgrade` 同步覆盖真实 `v2.10` SQLite 数据库的一次性旧簿迁移、原设备直进迁移、迁移后锁定与 4 位座位码轮换全链路回归。
+
 ## [v2.13.3] - 2026-12-17（已上线）
 
 - 修复 Cloudflare Workers 生产环境 Web Crypto PBKDF2 硬上限（`100,000` 次迭代）导致的线上致命回归：将 `src/worker/personalKey.ts` 中的 `PBKDF2_ITERATIONS` 由 `600000` 调整至 `100_000`（并补充回归断言与服务端异常日志），彻底修复线上 `setup`、`set-password` 与旧簿升级个人钥匙报 `INVALID` 的问题。

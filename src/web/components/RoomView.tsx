@@ -473,6 +473,25 @@ export function RoomView({
     }, 350);
   }, []);
 
+  const handleSeatTokenIssued = useCallback(
+    (memberId: string, seatToken: string) => {
+      setIdentity((prev) =>
+        prev && prev.memberId === memberId && !prev.seatToken
+          ? { ...prev, seatToken }
+          : prev
+      );
+      const existing = loadRoomProfile(roomId);
+      if (existing && existing.memberId === memberId && !existing.seatToken) {
+        saveRoomProfile(
+          roomId,
+          { ...existing, seatToken },
+          { syncGlobal: false }
+        );
+      }
+    },
+    [roomId]
+  );
+
   const { status, snapshot, selfId, error, send } = useNookSocket({
     roomId,
     identity,
@@ -482,6 +501,7 @@ export function RoomView({
     onRemoteStrokeStart: handleRemoteStrokeStart,
     onRemoteStrokeAppend: handleRemoteStrokeAppend,
     onRemoteStrokeEnd: handleRemoteStrokeEnd,
+    onSeatTokenIssued: handleSeatTokenIssued,
   });
 
   const seated = snapshot?.members.find(member => member.id === selfId);

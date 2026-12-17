@@ -1016,21 +1016,46 @@ async function seedLegacyRoom() {
     .getByText(/^\d{4}$/)
     .innerText();
   assert.equal(seatCode, legacy.snapshot.members[0].seatCode);
+  const directHost = await (await post('rooms', { nickname: '晴空' })).json();
+  const directProfile = { nickname: '晴空', avatar: 'sun', memberId: directHost.memberId };
+  const directLegacy = await (await post('rooms/' + directHost.roomId + '/join', directProfile)).json();
+  assert.ok(directLegacy.snapshot);
+  assert.ok(
+    (
+      await post('rooms/' + directHost.roomId + '/action', {
+        memberId: directHost.memberId,
+        message: { type: 'send_whisper', text: '原设备直接进房的旧纸条' },
+      })
+    ).ok
+  );
   await p.context().close();
   await stop();
-  return { host, profile, seatCode, code };
+  return { host, profile, seatCode, code, directHost, directProfile };
 }
 
-async function verifyUpgrade({ host, profile, seatCode, code }) {
+async function verifyUpgrade({ host, profile, seatCode, code, directHost, directProfile }) {
   const base = 'rooms/' + host.roomId;
+  // Passive background sync and read-only preview must not mint tokens prematurely.
   const backup = await (await post('vault/sync', { code })).json();
   assert.equal(backup.rooms[0].roomId, host.roomId);
   assert.equal(backup.rooms[0].seatToken, undefined);
   const check = async () =>
     (await post('vault/sync', { code, preview: true, targetRoomId: host.roomId })).json();
   assert.equal((await check()).targetSeat, 'needs_key');
+  // Explicit seat check performs one-time migration for pre-v2.11 vault entries without seatToken.
+  const migrated = await (await post('vault/sync', { code, checkSeats: true })).json();
+  assert.equal(migrated.seatStates[host.roomId], 'verified');
+  const migratedToken = migrated.rooms[0].seatToken;
+  assert.ok(migratedToken);
+  assert.equal((await check()).targetSeat, 'verified');
+  // Once migrated, joining without seatToken is permanently rejected.
   assert.equal((await post(base + '/join', profile)).status, 403);
+  const joined = await (await post(base + '/join', { ...profile, seatToken: migratedToken })).json();
+  assert.equal(joined.snapshot.members[0].id, host.memberId);
+  assert.equal(joined.snapshot.whispers[0].text, '升级前留下的纸条');
+  // Emergency 4-digit seat code reclaim still works and rotates the migrated token.
   const renewed = await (await post(base + '/reclaim', { seatCode, passcode: '2468' })).json();
+  assert.notEqual(renewed.seatToken, migratedToken);
   const { snapshot } = await (await post(base + '/join', renewed)).json();
   assert.equal(snapshot.members[0].id, host.memberId);
   assert.equal(snapshot.whispers[0].text, '升级前留下的纸条');
@@ -1039,8 +1064,20 @@ async function verifyUpgrade({ host, profile, seatCode, code }) {
   const restored = await (await post('vault/sync', { code })).json();
   assert.equal(restored.rooms[0].seatToken, renewed.seatToken);
   assert.equal((await check()).targetSeat, 'verified');
+  // Direct original-device open of a pre-v2.11 room without a vault migrates once, then locks down.
+  const directBase = 'rooms/' + directHost.roomId;
+  const wrongNick = await post(directBase + '/join', { ...directProfile, nickname: '陌生人' });
+  assert.equal(wrongNick.status, 403);
+  const directRes = await (await post(directBase + '/join', directProfile)).json();
+  assert.ok(directRes.ok && directRes.migratedSeatToken);
+  assert.equal(directRes.snapshot.whispers[0].text, '原设备直接进房的旧纸条');
+  assert.equal((await post(directBase + '/join', directProfile)).status, 403);
+  assert.equal(
+    (await post(directBase + '/join', { ...directProfile, seatToken: directRes.migratedSeatToken })).status,
+    200
+  );
   console.log(
-    '✓ v2.10 notice, protected SQLite room, old backup, verified return and re-backup on v2.11'
+    '✓ v2.10 one-time legacy vault & direct-join seat migration, lockdown, and reclaim verified'
   );
 }
 
