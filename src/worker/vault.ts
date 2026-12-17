@@ -95,8 +95,13 @@ export function mergeVault(
   return { rooms: merged, updatedAt: now, removed: [...removed].slice(-60) };
 }
 
-type CheckedSeat = { index: number; nickname?: string; linked?: boolean };
-type VerifySeat = (roomId: string, memberId: string, tokens: string[]) => Promise<CheckedSeat>;
+type CheckedSeat = { index: number; nickname?: string; linked?: boolean; migratedToken?: string };
+type VerifySeat = (
+  roomId: string,
+  memberId: string,
+  tokens: string[],
+  options?: { migrateLegacy?: boolean }
+) => Promise<CheckedSeat>;
 
 // A timestamp orders visits, never proofs. Check changed credentials even during background sync.
 // Only an explicit merge, upgrade or retry needs to re-check every unchanged seat.
@@ -131,22 +136,34 @@ export async function reconcileVault(
           )
         ),
       ];
-      if (!memberId || !/^[a-z0-9]{8,48}$/i.test(memberId) || !tokens.length) {
+      if (!memberId || !/^[a-z0-9]{8,48}$/i.test(memberId)) {
         if (full) seatStates[id] = 'needs_key';
         return;
       }
+      if (!tokens.length && !full) return;
       if (!full && (!offered?.seatToken || offered.seatToken === saved?.seatToken)) return;
 
       // Never persist a replacement on timeout or failed verification.
       room.seatToken = saved?.seatToken;
       room.memberId = memberId;
       try {
-        const result = await verify(id, memberId, tokens);
-        if (result.index < 0 || !tokens[result.index]) {
-          seatStates[id] = 'expired';
+        const result = await verify(
+          id,
+          memberId,
+          tokens,
+          !tokens.length ? { migrateLegacy: true } : undefined
+        );
+        const verifiedToken =
+          result.index >= 0 && tokens[result.index]
+            ? tokens[result.index]
+            : !tokens.length && validToken(result.migratedToken)
+            ? result.migratedToken
+            : null;
+        if (!verifiedToken) {
+          seatStates[id] = tokens.length ? 'expired' : 'needs_key';
           return;
         }
-        room.seatToken = tokens[result.index];
+        room.seatToken = verifiedToken;
         room.nickname = result.nickname || room.nickname;
         if (result.linked) linkedElsewhere.push(id);
         seatStates[id] = 'verified';

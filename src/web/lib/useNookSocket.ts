@@ -36,6 +36,7 @@ export interface UseNookSocketOptions {
   onRemoteStrokeStart?: (stroke: DoodleStroke, board: DoodleBoardId) => void;
   onRemoteStrokeAppend?: (strokeId: string, points: DoodlePoint[], board: DoodleBoardId) => void;
   onRemoteStrokeEnd?: (strokeId: string, board: DoodleBoardId) => void;
+  onSeatTokenIssued?: (memberId: string, seatToken: string) => void;
 }
 
 /**
@@ -53,6 +54,7 @@ export function useNookSocket({
   onRemoteStrokeStart,
   onRemoteStrokeAppend,
   onRemoteStrokeEnd,
+  onSeatTokenIssued,
 }: UseNookSocketOptions) {
   const [status, setStatus] = useState<ConnectionStatus>('idle');
   const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
@@ -86,6 +88,7 @@ export function useNookSocket({
     onRemoteStrokeStart,
     onRemoteStrokeAppend,
     onRemoteStrokeEnd,
+    onSeatTokenIssued,
   });
   callbacksRef.current = {
     onNudge,
@@ -94,6 +97,7 @@ export function useNookSocket({
     onRemoteStrokeStart,
     onRemoteStrokeAppend,
     onRemoteStrokeEnd,
+    onSeatTokenIssued,
   };
 
   const identityRef = useRef(identity);
@@ -350,6 +354,7 @@ export function useNookSocket({
           ok?: boolean;
           snapshot?: RoomSnapshot;
           selfId?: string;
+          migratedSeatToken?: string;
           code?: string;
           message?: string;
         };
@@ -360,6 +365,10 @@ export function useNookSocket({
         }
         if (data.ok && data.snapshot && data.selfId) {
           httpHealthyRef.current = true;
+          if (data.migratedSeatToken && identityRef.current?.memberId === data.selfId) {
+            identityRef.current = { ...identityRef.current, seatToken: data.migratedSeatToken };
+            callbacksRef.current.onSeatTokenIssued?.(data.selfId, data.migratedSeatToken);
+          }
           applySnapshot(data.snapshot, data.selfId, false);
         } else if (data.code) {
           handleFatalCode(data.code, data.message || 'Could not join nook');
@@ -417,9 +426,11 @@ export function useNookSocket({
       }
     };
 
-    pollTimerRef.current = window.setInterval(() => {
-      void pollOnce();
-    }, 2400);
+    if (identity.seatToken) {
+      pollTimerRef.current = window.setInterval(() => {
+        void pollOnce();
+      }, 2400);
+    }
 
     const sendPingWithTimeout = (ws: WebSocket) => {
       if (ws.readyState !== WebSocket.OPEN) return;
@@ -640,7 +651,9 @@ export function useNookSocket({
       };
     };
 
-    connectWs();
+    if (identity.seatToken) {
+      connectWs();
+    }
 
     return () => {
       cancelled = true;

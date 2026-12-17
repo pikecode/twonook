@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.13.3';
+export const APP_VERSION = 'v2.13.4';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,20 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.13.4',
+    date: '2026-12-17',
+    titleZh: '老房间一次性自动迁移 · 找回所有旧角落',
+    titleEn: 'One-Time Migration for Pre-v2.11 Nooks',
+    itemsZh: [
+      '为 v2.11 之前创建且尚未签发座位凭据的老角落补齐一次性自动迁移：点击「重新检查座位」「确认合并」或「升级为个人钥匙」即可一次性找回所有老角落。',
+      '原设备直接打开旧角落也能自动补齐座位凭据；完成首次迁移后即刻锁定为 v2.11+ 严格凭据校验，保障后续安全。',
+    ],
+    itemsEn: [
+      'Added one-time automatic seat credential migration for pre-v2.11 nooks that never had a seat token: tap Check seat again, Merge, or Upgrade to Personal Key to recover all older nooks.',
+      'Opening a pre-v2.11 nook directly on the original device also migrates once automatically, then permanently enforces v2.11+ seat token verification.',
+    ],
+  },
   {
     version: 'v2.13.3',
     date: '2026-12-17',

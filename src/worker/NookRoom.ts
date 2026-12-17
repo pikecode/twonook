@@ -1285,14 +1285,39 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
 
     // Internal only. Checking a backup must not join, refresh presence or extend room lifetime.
     if (url.pathname === '/internal/seat/check' && request.method === 'POST') {
-      const { memberId, seatToken, tokens } = await request.json<{ memberId: string; seatToken?: string; tokens?: string[] }>();
+      const { memberId, seatToken, tokens, migrateLegacy } = await request.json<{
+        memberId: string;
+        seatToken?: string;
+        tokens?: string[];
+        migrateLegacy?: boolean;
+      }>();
       const member = this.getMeta() && this.getMembers().find(m => m.id === memberId);
-      const index = member ? (tokens ?? [seatToken]).findIndex(token => this.verifies(memberId, token)) : -1;
-      if (index < 0 || !member) return Response.json({ verified: false, index: -1 });
-      return Response.json({
-        verified: true, index, nickname: member.nickname,
-        linked: this.getKV<string>(`seat:${memberId}`) === 'linked',
-      });
+      const candidates = tokens ?? (seatToken ? [seatToken] : []);
+      const index = member ? candidates.findIndex(token => this.verifies(memberId, token)) : -1;
+      if (index >= 0 && member) {
+        return Response.json({
+          verified: true, index, nickname: member.nickname,
+          linked: this.getKV<string>(`seat:${memberId}`) === 'linked',
+        });
+      }
+      // One-time migration for pre-v2.11 seats that have never been issued a seatToken.
+      if (
+        migrateLegacy === true &&
+        member &&
+        candidates.length === 0 &&
+        this.getKV<string>(`seat:${memberId}`) === null
+      ) {
+        const migratedToken = crypto.randomUUID();
+        this.issueToken(memberId, migratedToken);
+        return Response.json({
+          verified: true,
+          index: -1,
+          migratedToken,
+          nickname: member.nickname,
+          linked: false,
+        });
+      }
+      return Response.json({ verified: false, index: -1 });
     }
 
     // Cloud Nook Book (Zero-signup personal room list + seat credential vault)
@@ -1362,13 +1387,15 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         const full = body.checkSeats === true;
         const { record, seatStates, linkedElsewhere } = await reconcileVault(
           current, body.rooms, body.removedRoomIds, Date.now(), full,
-          async (id, memberId, tokens) => {
+          async (id, memberId, tokens, options) => {
             const ns = this.env.NOOK_ROOMS!;
             const res = await ns.get(ns.idFromName(id)).fetch('https://nook.internal/internal/seat/check', {
-              method: 'POST', body: JSON.stringify({ memberId, tokens }), signal: AbortSignal.timeout(8000),
+              method: 'POST',
+              body: JSON.stringify({ memberId, tokens, migrateLegacy: options?.migrateLegacy }),
+              signal: AbortSignal.timeout(8000),
             });
             if (!res.ok) throw Error('Seat check unavailable');
-            return res.json<{index: number; nickname?: string; linked?: boolean}>();
+            return res.json<{ index: number; nickname?: string; linked?: boolean; migratedToken?: string }>();
           }
         );
         this.setKV('vault', record);
@@ -1768,14 +1795,19 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       } catch {
         return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Invalid JSON' }, { status: 400 });
       }
-      const res = await this.validateAndJoin(meta, msg);
+      const res = await this.validateAndJoin(meta, msg, true);
       if (!res.ok) {
         return Response.json(res, { status: 403 });
       }
       this.httpHeartbeats.set(res.memberId, Date.now());
       this.broadcastSnapshots();
       const snapshot = this.buildSnapshotFor(res.memberId);
-      return Response.json({ ok: true, snapshot, selfId: res.memberId });
+      return Response.json({
+        ok: true,
+        snapshot,
+        selfId: res.memberId,
+        ...(res.migratedSeatToken ? { migratedSeatToken: res.migratedSeatToken } : {}),
+      });
     }
 
     // HTTPS Fallback: Poll snapshot + heartbeat
@@ -3220,9 +3252,10 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
 
   private async validateAndJoin(
     meta: RoomMetaStored,
-    msg: Extract<ClientMessage, { type: 'join' }>
+    msg: Extract<ClientMessage, { type: 'join' }>,
+    allowLegacyMigration = false
   ): Promise<
-    | { ok: true; memberId: string }
+    | { ok: true; memberId: string; migratedSeatToken?: string }
     | {
         ok: false;
         code:
@@ -3244,7 +3277,13 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       return { ok: false, code: 'BAD_REQUEST', message: 'Missing nickname or memberId' };
     }
 
-    if (!validToken(msg.seatToken) || !/^[a-z0-9]{8,48}$/i.test(memberId)) {
+    const validSeatToken = validToken(msg.seatToken) ? msg.seatToken : null;
+    const canAttemptLegacy =
+      allowLegacyMigration &&
+      !msg.seatToken &&
+      !msg.newSeat &&
+      /^[a-z0-9]{8,48}$/i.test(memberId);
+    if ((!validSeatToken && !canAttemptLegacy) || !/^[a-z0-9]{8,48}$/i.test(memberId)) {
       return { ok: false, code: 'SEAT_REQUIRED', message: 'Verify your personal seat code' };
     }
     // Read membership after awaiting crypto so concurrent HTTP and WS joins see the same seat.
@@ -3254,11 +3293,23 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     meta = current;
     const existingRows = this.getMemberRowsWithCodes();
     const existingMembers = existingRows.map((x) => x.member);
-    const isReturning = existingMembers.some((m) => m.id === memberId);
+    const existingMember = existingMembers.find((m) => m.id === memberId) ?? null;
+    const isReturning = Boolean(existingMember);
+
+    let migratedSeatToken: string | undefined;
+    if (
+      canAttemptLegacy &&
+      existingMember &&
+      this.getKV<string>(`seat:${memberId}`) === null &&
+      existingMember.nickname.trim().toLowerCase() === nickname.trim().toLowerCase()
+    ) {
+      migratedSeatToken = crypto.randomUUID();
+      this.issueToken(memberId, migratedSeatToken);
+    }
 
     const mayJoin = isReturning
-      ? this.verifies(memberId, msg.seatToken)
-      : msg.newSeat && !this.getKV<string>(`seat:${memberId}`);
+      ? Boolean(migratedSeatToken) || this.verifies(memberId, validSeatToken)
+      : Boolean(validSeatToken) && msg.newSeat && !this.getKV<string>(`seat:${memberId}`);
     if (!mayJoin) {
       return { ok: false, code: 'SEAT_REQUIRED', message: 'Verify your personal seat code' };
     }
@@ -3305,7 +3356,10 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         );
       }
     } else {
-      this.issueToken(memberId, msg.seatToken);
+      if (!validSeatToken) {
+        return { ok: false, code: 'SEAT_REQUIRED', message: 'Verify your personal seat code' };
+      }
+      this.issueToken(memberId, validSeatToken);
       const usedCodes = new Set(existingRows.map((r) => r.seatCode));
       const newSeatCode = this.generateSeatCode(usedCodes);
       this.sql.exec(
@@ -3327,7 +3381,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     }
 
     this.stateSeq++;
-    return { ok: true, memberId };
+    return { ok: true, memberId, migratedSeatToken };
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
