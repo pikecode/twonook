@@ -43,6 +43,7 @@ import type {
   SillPokeTarget,
   SoundscapeState,
   SoundTrackId,
+  SyncBurstEffect,
   SyncHoldState,
   TimeCapsule,
   VaultRoomEntry,
@@ -174,7 +175,10 @@ const VALID_WORKOUT_ACTIVITIES = new Set<WorkoutActivityId>([
   'aerobics',
   'cycling',
   'stretch',
+  'meditate',
+  'custom',
 ]);
+const VALID_SYNC_EFFECTS = new Set<SyncBurstEffect>(['fireworks', 'meteors', 'snow']);
 const VALID_MEAL_TYPES = new Set<MealTypeId>(['breakfast', 'lunch', 'dinner', 'snack']);
 const VALID_MEAL_TAGS = new Set<MealTagId>(['healthy', 'balanced', 'treat']);
 const VALID_MEAL_CHEERS = new Set<MealCheerId>(['healthy_praise', 'drink_water']);
@@ -189,7 +193,7 @@ const VALID_PACKS = new Set<PromptPackId>([
   'custom',
 ]);
 const VALID_DOODLE_TEMPLATES = new Set<DoodleTemplateId>(['blank', 'tictactoe', 'comic4', 'split']);
-const VALID_SCENES = new Set<WindowSceneId>(['hills', 'city', 'coast']);
+const VALID_SCENES = new Set<WindowSceneId>(['hills', 'sunset', 'moonlake', 'meteors', 'city', 'coast']);
 const VALID_FESTIVE = new Set<FestiveThemeId>(['none', 'christmas']);
 const VALID_SILL_TARGETS = new Set<SillPokeTarget>(['lamp', 'tea', 'chime', 'aroma', 'vinyl', 'tree']);
 const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
@@ -730,14 +734,20 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     for (const [id, ts] of this.syncHolders.entries()) {
       if (now - ts > 8000) this.syncHolders.delete(id);
     }
-    const meta = this.getKV<{ lastBurstAt: number | null; burstCount: number }>('sync_hold_meta') ?? {
+    const meta = this.getKV<{
+      lastBurstAt: number | null;
+      burstCount: number;
+      effect?: SyncBurstEffect;
+    }>('sync_hold_meta') ?? {
       lastBurstAt: null,
       burstCount: 0,
+      effect: 'fireworks',
     };
     return {
       holderIds: Array.from(this.syncHolders.keys()),
       lastBurstAt: meta.lastBurstAt,
       burstCount: meta.burstCount,
+      effect: meta.effect && VALID_SYNC_EFFECTS.has(meta.effect) ? meta.effect : 'fireworks',
     };
   }
 
@@ -3166,6 +3176,18 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       }
 
       case 'sync_hold': {
+        const chosenEffect: SyncBurstEffect | undefined =
+          msg.effect && VALID_SYNC_EFFECTS.has(msg.effect) ? msg.effect : undefined;
+        if (chosenEffect) {
+          const prevMeta = this.getKV<{
+            lastBurstAt: number | null;
+            burstCount: number;
+            effect?: SyncBurstEffect;
+          }>('sync_hold_meta') ?? { lastBurstAt: null, burstCount: 0 };
+          if (prevMeta.effect !== chosenEffect) {
+            this.setKV('sync_hold_meta', { ...prevMeta, effect: chosenEffect });
+          }
+        }
         if (msg.holding) {
           this.syncHolders.set(memberId, now);
         } else {
@@ -3173,20 +3195,29 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         }
         const curState = this.getSyncHoldState(now);
         if (msg.burst && curState.holderIds.length >= 2) {
-          const prevMeta = this.getKV<{ lastBurstAt: number | null; burstCount: number }>(
-            'sync_hold_meta'
-          ) ?? { lastBurstAt: null, burstCount: 0 };
+          const prevMeta = this.getKV<{
+            lastBurstAt: number | null;
+            burstCount: number;
+            effect?: SyncBurstEffect;
+          }>('sync_hold_meta') ?? { lastBurstAt: null, burstCount: 0 };
           if (!prevMeta.lastBurstAt || now - prevMeta.lastBurstAt > 3500) {
+            const effect = chosenEffect ?? prevMeta.effect ?? 'fireworks';
             const nextMeta = {
               lastBurstAt: now,
               burstCount: prevMeta.burstCount + 1,
+              effect,
             };
             this.setKV('sync_hold_meta', nextMeta);
             this.syncHolders.clear();
             this.addWarmth(WARMTH_REWARDS.nudge);
             this.broadcastToAll({
               type: 'sync_hold',
-              state: { holderIds: [], lastBurstAt: nextMeta.lastBurstAt, burstCount: nextMeta.burstCount },
+              state: {
+                holderIds: [],
+                lastBurstAt: nextMeta.lastBurstAt,
+                burstCount: nextMeta.burstCount,
+                effect,
+              },
             });
             this.broadcastSnapshots();
             break;
@@ -3253,12 +3284,15 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         if (!sender) break;
         const activity: WorkoutActivityId =
           msg.activity && VALID_WORKOUT_ACTIVITIES.has(msg.activity) ? msg.activity : 'walk';
+        const customLabel =
+          activity === 'custom' ? clampText(msg.customLabel, 20) || undefined : undefined;
 
         if (msg.action === 'start') {
-          const durationSec = Math.min(Math.max(Number(msg.durationSec) || 1200, 300), 5400);
+          const durationSec = Math.min(Math.max(Number(msg.durationSec) || 900, 300), 5400);
           const session: WorkoutSessionState = {
             active: true,
             activity,
+            customLabel,
             durationSec,
             startedAt: now,
             endsAt: now + durationSec * 1000,
@@ -3275,10 +3309,12 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           }
         } else if (msg.action === 'complete' || msg.action === 'log') {
           const prev = this.getWorkoutSession(now);
-          let durMin = Math.round((Number(msg.durationSec) || 1200) / 60);
+          let durMin = Math.round((Number(msg.durationSec) || 900) / 60);
           let finalAct: WorkoutActivityId = activity;
+          let finalCustomLabel = customLabel;
           if (msg.action === 'complete' && prev) {
             finalAct = prev.activity;
+            finalCustomLabel = prev.customLabel;
             if (prev.startedAt) {
               const elapsedMin = Math.max(1, Math.round((now - prev.startedAt) / 60_000));
               durMin = Math.min(Math.max(elapsedMin, 1), Math.round(prev.durationSec / 60));
@@ -3292,6 +3328,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           const logItem: WorkoutLogItem = {
             id: crypto.randomUUID().slice(0, 10),
             activity: finalAct,
+            customLabel: finalCustomLabel,
             durationMin: durMin,
             note: clampText(msg.note, 60) || undefined,
             authorId: sender.id,

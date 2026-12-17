@@ -86,13 +86,24 @@ const SKY_LABELS: Record<SkyOverride, { zh: string; en: string }> = {
   night: { zh: '星空', en: 'Night' },
 };
 
-const SCENE_CYCLE: WindowSceneId[] = ['hills', 'city', 'coast'];
+const SCENE_CYCLE: WindowSceneId[] = ['hills', 'sunset', 'moonlake', 'meteors', 'city', 'coast'];
 
 const SCENE_LABELS: Record<WindowSceneId, { zh: string; en: string }> = {
-  hills: { zh: '山野', en: 'Hills' },
+  hills: { zh: '青山', en: 'Hills' },
+  sunset: { zh: '夕阳', en: 'Sunset' },
+  moonlake: { zh: '月色湖畔', en: 'Moon Lake' },
+  meteors: { zh: '流星雨', en: 'Meteors' },
   city: { zh: '城市', en: 'City' },
   coast: { zh: '海边', en: 'Coast' },
 };
+
+const DAILY_FLORA = [
+  { color: '#E8A79B', center: '#F6E2B3', zh: '今日小花 · 暖桃', en: 'Daily bloom · Peach' },
+  { color: '#F2D399', center: '#C98A4B', zh: '今日小花 · 向日', en: 'Daily bloom · Sunlit' },
+  { color: '#C6B7D9', center: '#F6E8C8', zh: '今日小花 · 浅紫', en: 'Daily bloom · Lilac' },
+  { color: '#F6EFE2', center: '#E5B96B', zh: '今日小花 · 雏菊', en: 'Daily bloom · Daisy' },
+  { color: '#B4CFC0', center: '#F3DFB4', zh: '今日新芽 · 鼠尾草', en: 'Daily sprout · Sage' },
+];
 
 function formatGentleAway(lang: Lang, lastSeenAt: number | undefined, nowMs: number, compact = false): string {
   if (!lastSeenAt || lastSeenAt <= 0) {
@@ -199,18 +210,18 @@ export function WindowsillStage({
     window.setTimeout(() => setTreeSparkle(false), 1800);
   };
 
-  const cycleScene = () => {
-    const idx = SCENE_CYCLE.indexOf(windowScene);
-    const next = SCENE_CYCLE[(idx + 1) % SCENE_CYCLE.length];
-    triggerHaptic(10);
-    onChangeWindowScene(next);
-  };
-
-  const skyPeriod = useMemo(
-    () => (skyOverride === 'auto' ? detectSkyPeriod(isDark) : skyOverride),
-    [skyOverride, isDark]
-  );
+  const skyPeriod = useMemo(() => {
+    if (skyOverride !== 'auto') return skyOverride;
+    if (windowScene === 'sunset') return 'dusk';
+    if (windowScene === 'moonlake' || windowScene === 'meteors') return 'night';
+    return detectSkyPeriod(isDark);
+  }, [skyOverride, windowScene, isDark]);
   const [skyTop, skyMid, skyBot] = SKY_GRADIENTS[skyPeriod];
+  const dailyFlora = useMemo(() => {
+    const d = new Date(nowTick + serverClockOffset);
+    const dayIdx = (d.getFullYear() * 372 + (d.getMonth() + 1) * 31 + d.getDate()) % DAILY_FLORA.length;
+    return DAILY_FLORA[dayIdx];
+  }, [nowTick, serverClockOffset]);
 
   const unlockedStage = getUnlockedStageIndex(warmthPoints);
   const currentMilestone = WINDOWSILL_MILESTONES[unlockedStage];
@@ -418,6 +429,73 @@ export function WindowsillStage({
               </>
             )}
 
+            {windowScene === 'sunset' && (
+              <g>
+                {/* Warm setting sun halo */}
+                <circle cx="320" cy="146" r="46" fill="#F8C88C" opacity="0.28" />
+                <circle cx="320" cy="146" r="24" fill="#FBE0A8" opacity="0.88" />
+                {/* Layered golden dusk hills */}
+                <path
+                  d="M115 178 Q210 144 320 166 T525 158 L525 223 L115 223 Z"
+                  fill="#9F6B60"
+                  opacity="0.62"
+                />
+                <path
+                  d="M115 196 Q245 170 365 188 T525 180 L525 223 L115 223 Z"
+                  fill="#6E4A4B"
+                  opacity="0.72"
+                />
+              </g>
+            )}
+
+            {windowScene === 'moonlake' && (
+              <g>
+                {/* Luminous full moon & soft halo */}
+                <circle cx="408" cy="72" r="34" fill="#F6E5BD" opacity="0.16" />
+                <circle cx="408" cy="72" r="19" fill="#FAF0D2" opacity="0.95" />
+                {/* Distant misty pine ridge */}
+                <path
+                  d="M115 164 Q210 138 308 156 T525 148 L525 172 L115 172 Z"
+                  fill="#1E2E35"
+                  opacity="0.78"
+                />
+                {/* Moonlit lake surface */}
+                <rect x="115" y="168" width="410" height="55" fill="#1C2C36" opacity="0.86" />
+                {/* Shimmering moon reflection path */}
+                <g stroke="#F8E7BF" strokeLinecap="round" opacity="0.68">
+                  <line x1="386" y1="176" x2="430" y2="176" strokeWidth="2.4" />
+                  <line x1="376" y1="185" x2="438" y2="185" strokeWidth="2" />
+                  <line x1="390" y1="194" x2="424" y2="194" strokeWidth="1.8" />
+                  <line x1="398" y1="203" x2="416" y2="203" strokeWidth="1.5" />
+                </g>
+              </g>
+            )}
+
+            {windowScene === 'meteors' && (
+              <g>
+                {/* Deep starry hills */}
+                <path
+                  d="M115 188 Q205 152 310 174 T525 166 L525 223 L115 223 Z"
+                  fill="#1F2D36"
+                  opacity="0.72"
+                />
+                <path
+                  d="M115 204 Q255 178 375 194 T525 186 L525 223 L115 223 Z"
+                  fill="#152028"
+                  opacity="0.82"
+                />
+                {/* Diagonal glowing shooting stars */}
+                <g stroke="#FCEAC2" strokeLinecap="round">
+                  <line x1="258" y1="42" x2="210" y2="74" strokeWidth="2.2" opacity="0.9" className="animate-pulse" />
+                  <circle cx="210" cy="74" r="2.2" fill="#FFF7DF" />
+                  <line x1="422" y1="54" x2="364" y2="92" strokeWidth="2.4" opacity="0.85" />
+                  <circle cx="364" cy="92" r="2.4" fill="#FFF7DF" />
+                  <line x1="342" y1="26" x2="306" y2="50" strokeWidth="1.6" opacity="0.65" className="animate-pulse" />
+                  <line x1="484" y1="88" x2="444" y2="114" strokeWidth="1.8" opacity="0.72" />
+                </g>
+              </g>
+            )}
+
             {windowScene === 'city' && (
               <g>
                 {/* Far skyline */}
@@ -497,7 +575,7 @@ export function WindowsillStage({
               </g>
             )}
 
-            {skyPeriod === 'night' ? (
+            {skyPeriod === 'night' && windowScene !== 'moonlake' ? (
               <g>
                 <circle cx="428" cy="70" r="18" fill="#F2DFBA" />
                 <circle cx="436" cy="65" r="16" fill={skyTop} />
@@ -734,6 +812,14 @@ export function WindowsillStage({
           <path d="M42 0 C38 78 30 148 22 224" stroke={isDark ? '#262B27' : '#D4C7B4'} strokeWidth="1.5" opacity="0.45" fill="none" />
           <path d="M640 0 H536 C542 72 554 144 574 224 H640 Z" fill="url(#curtainRight)" opacity="0.72" />
           <path d="M598 0 C602 78 610 148 618 224" stroke={isDark ? '#262B27' : '#D4C7B4'} strokeWidth="1.5" opacity="0.45" fill="none" />
+
+          {/* Daily Fresh Bloom in Tiny Bud Vase (Quiet daily refresh without ever resetting keepsakes) */}
+          <g transform="translate(524 196)">
+            <path d="M6 26 C3 26 2 20 5 15 L6 11 H10 L11 15 C14 20 13 26 10 26 Z" fill="rgba(235, 245, 240, 0.72)" stroke={isDark ? '#7EA298' : '#8BA69B'} strokeWidth="1.2" />
+            <path d="M8 14 Q9 6 12 1" fill="none" stroke="#5D806E" strokeWidth="1.5" strokeLinecap="round" />
+            <circle cx="12" cy="1" r="4.2" fill={dailyFlora.color} opacity="0.95" />
+            <circle cx="12" cy="1" r="1.7" fill={dailyFlora.center} />
+          </g>
 
           {/* Stage 6: Delicate Glass Wind Chime (Clickable — rings on both screens!) */}
           {unlockedStage >= 5 && (
@@ -1294,52 +1380,83 @@ export function WindowsillStage({
         </div>
       </div>
 
-      {/* Progressive Disclosure Window Decor Toolbar (Sky / Scene / Festive — cleanly off the artwork!) */}
+      {/* Progressive Disclosure Window Decor Toolbar (Sky / Scene / Festive + Daily Bloom Note) */}
       {decorOpen && (
         <div
-          className="px-3.5 py-2.5 flex items-center gap-1.5 flex-wrap"
+          className="px-3.5 py-2.5 space-y-2"
           style={{
             backgroundColor: 'var(--bg-muted)',
             borderTop: '1px solid var(--border-warm)',
           }}
         >
-          <button
-            type="button"
-            onClick={cycleSky}
-            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full text-xs font-medium cursor-pointer transition-transform active:scale-95"
-            style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink)' }}
-          >
-            <SunMoon className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--amber)' }} />
-            <span>{t(lang, `天色：${SKY_LABELS[skyOverride].zh}`, `Sky: ${SKY_LABELS[skyOverride].en}`)}</span>
-          </button>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {SCENE_CYCLE.map((sceneId) => {
+              const active = windowScene === sceneId;
+              return (
+                <button
+                  key={sceneId}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    triggerHaptic(10);
+                    onChangeWindowScene(sceneId);
+                  }}
+                  className="inline-flex items-center gap-1 min-h-[34px] px-2.5 rounded-full text-xs font-medium cursor-pointer transition-transform active:scale-95"
+                  style={{
+                    backgroundColor: active ? 'var(--sage-soft)' : 'var(--bg-card)',
+                    color: active ? 'var(--sage)' : 'var(--ink-soft)',
+                    border: `1px solid ${active ? 'var(--sage)' : 'transparent'}`,
+                  }}
+                >
+                  <Mountain className="w-3 h-3 shrink-0" />
+                  <span>{t(lang, SCENE_LABELS[sceneId].zh, SCENE_LABELS[sceneId].en)}</span>
+                </button>
+              );
+            })}
+          </div>
 
-          <button
-            type="button"
-            onClick={cycleScene}
-            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full text-xs font-medium cursor-pointer transition-transform active:scale-95"
-            style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink)' }}
-          >
-            <Mountain className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--sage)' }} />
-            <span>{t(lang, `窗外：${SCENE_LABELS[windowScene].zh}`, `View: ${SCENE_LABELS[windowScene].en}`)}</span>
-          </button>
+          <div className="flex items-center justify-between gap-1.5 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={cycleSky}
+                className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-full text-xs font-medium cursor-pointer transition-transform active:scale-95"
+                style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink)' }}
+              >
+                <SunMoon className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--amber)' }} />
+                <span>{t(lang, `天色：${SKY_LABELS[skyOverride].zh}`, `Sky: ${SKY_LABELS[skyOverride].en}`)}</span>
+              </button>
 
-          <button
-            type="button"
-            aria-pressed={isChristmas}
-            onClick={() => {
-              triggerHaptic(10);
-              onToggleFestive(isChristmas ? 'none' : 'christmas');
-            }}
-            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full text-xs font-medium cursor-pointer transition-transform active:scale-95"
-            style={{
-              backgroundColor: isChristmas ? 'var(--terracotta-soft)' : 'var(--bg-card)',
-              color: isChristmas ? 'var(--terracotta)' : 'var(--ink-soft)',
-              border: isChristmas ? '1px solid var(--terracotta)' : '1px solid transparent',
-            }}
-          >
-            <TreePine className="w-3.5 h-3.5 shrink-0" />
-            <span>{isChristmas ? t(lang, '圣诞装扮 · 开', 'Xmas · On') : t(lang, '圣诞装扮', 'Xmas')}</span>
-          </button>
+              <button
+                type="button"
+                aria-pressed={isChristmas}
+                onClick={() => {
+                  triggerHaptic(10);
+                  onToggleFestive(isChristmas ? 'none' : 'christmas');
+                }}
+                className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-full text-xs font-medium cursor-pointer transition-transform active:scale-95"
+                style={{
+                  backgroundColor: isChristmas ? 'var(--terracotta-soft)' : 'var(--bg-card)',
+                  color: isChristmas ? 'var(--terracotta)' : 'var(--ink-soft)',
+                  border: isChristmas ? '1px solid var(--terracotta)' : '1px solid transparent',
+                }}
+              >
+                <TreePine className="w-3.5 h-3.5 shrink-0" />
+                <span>{isChristmas ? t(lang, '圣诞装扮 · 开', 'Xmas · On') : t(lang, '圣诞装扮', 'Xmas')}</span>
+              </button>
+            </div>
+
+            <span
+              className="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full"
+              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-soft)' }}
+            >
+              <span
+                className="w-2.5 h-2.5 rounded-full inline-block"
+                style={{ backgroundColor: dailyFlora.color, border: `1px solid ${dailyFlora.center}` }}
+              />
+              {t(lang, dailyFlora.zh, dailyFlora.en)}
+            </span>
+          </div>
         </div>
       )}
 

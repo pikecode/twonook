@@ -337,6 +337,7 @@ export function DoodleWallPanel({
   const [pinnedFeedback, setPinnedFeedback] = useState<boolean>(false);
   const [confirmClear, setConfirmClear] = useState<boolean>(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [showArchivedWall, setShowArchivedWall] = useState<boolean>(false);
   const [ideaIndex, setIdeaIndex] = useState<number>(0);
 
   const activeIdea = DOODLE_IDEAS[ideaIndex];
@@ -1252,16 +1253,39 @@ export function DoodleWallPanel({
         </>
       )}
 
-      {/* Unified Cork/Note Wall (Pinned Drawings + Gomoku Victory Medals! Visible under Free Doodle & Gomoku!) */}
-      {activeMode !== 'pictionary' && (
+      {/* Unified Cork/Note Wall (Shows Today's Fresh Notes/Medals by default; older items auto-archived in Memory tab!) */}
+      {activeMode !== 'pictionary' && (() => {
+        const cutoff = Date.now() - 24 * 3600 * 1000;
+        const freshNotes = wallNotes.filter((n) => n.createdAt >= cutoff);
+        const archivedCount = wallNotes.length - freshNotes.length;
+        const displayedWallNotes = showArchivedWall || freshNotes.length === 0 ? wallNotes : freshNotes;
+        return (
       <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3">
-        <div className="space-y-0.5">
-          <h3 className="font-serif-editorial text-base font-semibold">
-            {t(lang, `窗台纸条墙 · 钉子板（${wallNotes.length}/16）`, `Windowsill Note & Medal Wall (${wallNotes.length}/16)`)}
-          </h3>
-          <p className="text-xs" style={{ color: 'var(--ink-faint)' }}>
-            {t(lang, '一起画的涂鸦与赢下的五子棋荣誉奖牌，都会钉在这里留念', 'Your pinned sketches & Gomoku victory medals live here')}
-          </p>
+        <div className="flex items-start justify-between gap-2 flex-wrap">
+          <div className="space-y-0.5">
+            <h3 className="font-serif-editorial text-base font-semibold">
+              {t(lang, `今日钉子板（${freshNotes.length}）`, `Today’s Pin Wall (${freshNotes.length})`)}
+            </h3>
+            <p className="text-xs" style={{ color: 'var(--ink-faint)' }}>
+              {t(
+                lang,
+                '今天钉上的画作与五子棋奖牌先展在这里，隔天自动归档进「记忆」拍立得墙',
+                'Today’s pinned sketches & Gomoku medals show here, then archive into the Memory Polaroid wall'
+              )}
+            </p>
+          </div>
+          {archivedCount > 0 && freshNotes.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowArchivedWall((v) => !v)}
+              className="min-h-[34px] px-2.5 rounded-full text-xs font-medium cursor-pointer shrink-0"
+              style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
+            >
+              {showArchivedWall
+                ? t(lang, '只看今天', 'Today only')
+                : t(lang, `含往日 ${archivedCount} 张`, `+${archivedCount} archived`)}
+            </button>
+          )}
         </div>
 
         {wallNotes.length === 0 ? (
@@ -1277,7 +1301,7 @@ export function DoodleWallPanel({
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {wallNotes.map((note) => {
+            {displayedWallNotes.map((note) => {
               const confirmingDelete = confirmDeleteId === note.id;
               return (
                 <article
@@ -1377,7 +1401,8 @@ export function DoodleWallPanel({
           </div>
         )}
       </section>
-      )}
+        );
+      })()}
     </div>
   );
 }

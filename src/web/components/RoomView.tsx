@@ -10,6 +10,7 @@ import type {
   NudgeId,
   SillPokeEvent,
   SoundTrackId,
+  SyncBurstEffect,
 } from '@shared/protocol';
 import { getUnlockedStageIndex, WINDOWSILL_MILESTONES } from '@shared/windowsill';
 import { audioEngine } from '@web/lib/audioEngine';
@@ -35,7 +36,6 @@ import {
 import { useNookSocket } from '@web/lib/useNookSocket';
 import {
   Activity,
-  Award,
   BookHeart,
   Brush,
   Check,
@@ -87,6 +87,9 @@ const DailyFortuneCard = lazy(() =>
 );
 const MemoryTimeline = lazy(() =>
   import('./MemoryTimeline').then(m => ({ default: m.MemoryTimeline }))
+);
+const PolaroidGalleryWall = lazy(() =>
+  import('./PolaroidGalleryWall').then(m => ({ default: m.PolaroidGalleryWall }))
 );
 const BucketListCard = lazy(() =>
   import('./BucketListCard').then((m) => ({ default: m.BucketListCard }))
@@ -175,7 +178,11 @@ export function RoomView({
     () => initialGoMode === 'pictionary'
   );
   const [showCatModal, setShowCatModal] = useState(false);
-  const [syncBurstCount, setSyncBurstCount] = useState<number | null>(null);
+  const [syncBurstState, setSyncBurstState] = useState<{
+    count: number;
+    effect: SyncBurstEffect;
+    preview?: boolean;
+  } | null>(null);
   const [justJoinedFromInvite, setJustJoinedFromInvite] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [showKeepsakes, setShowKeepsakes] = useState(false);
@@ -868,10 +875,13 @@ export function RoomView({
       audioEngine.playGentleChime('jingle');
       audioEngine.playGentleChime('reveal');
       triggerHaptic([24, 40, 28, 40, 36]);
-      setSyncBurstCount(sh.burstCount || 1);
-      window.setTimeout(() => setSyncBurstCount(null), 4600);
+      setSyncBurstState({
+        count: sh.burstCount || 1,
+        effect: sh.effect ?? 'fireworks',
+      });
+      window.setTimeout(() => setSyncBurstState(null), 4600);
     }
-  }, [snapshot?.syncHold?.lastBurstAt, snapshot?.syncHold?.burstCount]);
+  }, [snapshot?.syncHold?.lastBurstAt, snapshot?.syncHold?.burstCount, snapshot?.syncHold?.effect]);
 
   // If an invited partner JUST stepped in from JoinRoomView and the host left an active quiz/pictionary challenge, auto-focus it!
   useEffect(() => {
@@ -1290,9 +1300,15 @@ export function RoomView({
 
   return (
     <div className="min-h-screen pb-24 sm:pb-12 relative">
-      {/* Celebratory 3-Second Dual Sync-Hold Fireworks & Meteor Shower */}
-      {syncBurstCount !== null && (
-        <SyncBurstOverlay lang={lang} burstCount={syncBurstCount} isDark={isDark} />
+      {/* Celebratory 3-Second Dual Sync-Hold Fireworks / Meteor Shower / First Snow */}
+      {syncBurstState !== null && (
+        <SyncBurstOverlay
+          lang={lang}
+          burstCount={syncBurstState.count}
+          effect={syncBurstState.effect}
+          preview={syncBurstState.preview}
+          isDark={isDark}
+        />
       )}
 
       {/* Bespoke Gentle Nudge Animations & Floating Toast Overlay */}
@@ -1789,6 +1805,33 @@ export function RoomView({
             </aside>
           )}
 
+          {/* Prominent Shared Spectacle (Fireworks / Meteor Shower / First Snow) — Always discoverable on Home! */}
+          {snapshot.members.length >= 2 && (
+            <Suspense fallback={null}>
+              <div className="nook-card rounded-[20px] p-3.5 sm:p-4">
+                <SyncHoldOrb
+                  lang={lang}
+                  selfId={selfId}
+                  members={snapshot.members}
+                  syncHold={snapshot.syncHold ?? null}
+                  onSyncHold={(holding, burst, effect) =>
+                    send({ type: 'sync_hold', holding, burst, effect })
+                  }
+                  onSoloPreview={(effect) => {
+                    audioEngine.playGentleChime('jingle');
+                    audioEngine.playGentleChime('reveal');
+                    setSyncBurstState({
+                      count: (snapshot.syncHold?.burstCount ?? 0) + 1,
+                      effect,
+                      preview: true,
+                    });
+                    window.setTimeout(() => setSyncBurstState(null), 4200);
+                  }}
+                />
+              </div>
+            </Suspense>
+          )}
+
           {/* Daily Sill Fortune belongs on the Home windowsill (only once both are seated!) */}
           {snapshot.members.length >= 2 && (
             <Suspense fallback={null}>
@@ -1800,21 +1843,6 @@ export function RoomView({
                 dailyFortune={snapshot.dailyFortune ?? null}
                 onDrawDailyFortune={() => send({ type: 'draw_daily_fortune' })}
               />
-            </Suspense>
-          )}
-
-          {/* Live 3-Second Sync-Hold Fireworks Easter Egg — surfaces on Home when both are online! */}
-          {partnerMember?.online && (
-            <Suspense fallback={null}>
-              <div className="nook-card rounded-[20px] p-3.5 sm:p-4">
-                <SyncHoldOrb
-                  lang={lang}
-                  selfId={selfId}
-                  members={snapshot.members}
-                  syncHold={snapshot.syncHold ?? null}
-                  onSyncHold={(holding, burst) => send({ type: 'sync_hold', holding, burst })}
-                />
-              </div>
             </Suspense>
           )}
         </div>
@@ -2040,6 +2068,7 @@ export function RoomView({
                     type: 'workout_action',
                     action,
                     activity: payload?.activity,
+                    customLabel: payload?.customLabel,
                     durationSec: payload?.durationSec,
                     note: payload?.note,
                   })
@@ -2105,77 +2134,21 @@ export function RoomView({
               }
               onDeleteCapsule={(capsuleId) => send({ type: 'delete_capsule', capsuleId })}
             />
+            <PolaroidGalleryWall
+              lang={lang}
+              isDark={isDark}
+              wallNotes={snapshot.wallNotes}
+              members={snapshot.members}
+              unlockedStageCount={unlockedStageCount}
+              totalStageCount={WINDOWSILL_MILESTONES.length}
+              onOpenPolaroid={setPolaroidPreview}
+              onOpenKeepsakes={() => setShowKeepsakes(true)}
+              onOpenCanvas={() => {
+                handleSelectPlayActivity('free');
+                handleSwitchTab('play');
+              }}
+            />
           </Suspense>
-
-          {/* Keepsakes & Trophy Wall Preview Card (Shows recent pinned drawings & medals inline!) */}
-          <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Award className="w-4 h-4 shrink-0" style={{ color: 'var(--terracotta)' }} />
-                <h3 className="font-serif-editorial text-base font-semibold">
-                  {t(lang, '角落珍藏与钉子板', 'Keepsakes & Pin Wall')}
-                </h3>
-              </div>
-              <span className="text-xs" style={{ color: 'var(--ink-faint)' }}>
-                {unlockedStageCount}/{WINDOWSILL_MILESTONES.length} {t(lang, '件窗台小物', 'items')}
-              </span>
-            </div>
-
-            {snapshot.wallNotes.length > 0 ? (
-              <div className="space-y-1.5">
-                {snapshot.wallNotes.slice(0, 3).map((note) => (
-                  <div
-                    key={note.id}
-                    className="rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                    style={{ backgroundColor: 'var(--bg-muted)' }}
-                  >
-                    <span className="truncate font-medium">
-                      {note.trophy
-                        ? `${note.trophy.medalEmoji} ${t(lang, note.trophy.prizeZh, note.trophy.prizeEn)} · ${note.trophy.winnerName}`
-                        : note.caption || t(lang, `${note.authorName} 的画作纸条`, `${note.authorName}'s pinned sketch`)}
-                    </span>
-                    <span className="text-xs shrink-0" style={{ color: 'var(--ink-faint)' }}>
-                      {note.authorName}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-                {t(
-                  lang,
-                  `窗台已自然长出 ${unlockedStageCount}/${WINDOWSILL_MILESTONES.length} 件小物；在「一起玩」钉上画作或赢下五子棋奖牌后都会珍藏在这里。`,
-                  `${unlockedStageCount}/${WINDOWSILL_MILESTONES.length} sill keepsakes grown. Pinned sketches & Gomoku medals will appear right here.`
-                )}
-              </p>
-            )}
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setShowKeepsakes(true)}
-                className="min-h-[42px] px-3 rounded-xl text-xs font-semibold cursor-pointer"
-                style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}
-              >
-                {t(lang, '窗台标本馆', 'Sill Keepsakes')}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  handleSelectPlayActivity('free');
-                  handleSwitchTab('play');
-                }}
-                className="min-h-[42px] px-3 rounded-xl text-xs font-semibold cursor-pointer"
-                style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink)' }}
-              >
-                {t(
-                  lang,
-                  `全部纸条与奖牌（${snapshot.wallNotes.length}）`,
-                  `All Notes & Medals (${snapshot.wallNotes.length})`
-                )}
-              </button>
-            </div>
-          </section>
         </div>
         )}
         </div>

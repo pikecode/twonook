@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.14';
+export const APP_VERSION = 'v2.15';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,24 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.15',
+    date: '2026-12-17',
+    titleZh: '拍立得纪念墙 · 烟花流星初雪 · 夕阳月色窗景 · 冥想与自选运动',
+    titleEn: 'Polaroid Wall, Fireworks/Meteors/Snow, Sunset & Moon Views, Meditate & Custom Move',
+    itemsZh: [
+      '「记忆」Tab 新增拍立得纪念墙，直接展示五子棋获胜棋盘奖牌与涂鸦画作缩略图，轻点保存 3:4 奖状/拍立得；自由画板钉子墙只留今天新鲜画作，隔天自动归档至记忆墙。',
+      '默契 5 连测底部常驻已保存的往期记录，换套题随时回看每一轮完整 5 题答案。',
+      '「一起放烟花」提到窗台显眼位并新增「一起看流星」「一起看下雪」与单人预览；窗景扩至青山/夕阳/月色湖畔/流星雨/城市/海边，并新增每日窗台小花。',
+      '一起运动新增「一起冥想」与「自选运动（羽毛球/普拉提等）」，支持 10/15/20 分钟轻启动。',
+    ],
+    itemsEn: [
+      'Added a visual Polaroid Wall in Memory displaying Gomoku medal boards & drawings with 1-tap 3:4 export; the canvas Pin Wall stays fresh with today’s notes while older ones archive to Memory.',
+      'Saved 5-Q Sync rounds now remain accessible at all times so switching packs never hides past answers.',
+      'Promoted shared spectacles onto the main windowsill with Fireworks, Meteor Shower & First Snow (plus preview), expanded synced scenes to Hills, Sunset, Moon Lake, Meteors, City & Coast, and added a quiet daily sill bloom.',
+      'Added Meditate Together, Custom Activities (e.g. Badminton, Pilates) and shorter 10/15/20m durations.',
+    ],
+  },
   {
     version: 'v2.14',
     date: '2026-12-17',
