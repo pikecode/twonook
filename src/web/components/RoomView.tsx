@@ -65,6 +65,8 @@ import { NudgeStageOverlay } from './NudgeAnimations';
 import { QuietPresencePanel } from './QuietPresencePanel';
 import { SoloConnectCard } from './SoloConnectCard';
 import { SyncBurstOverlay } from './SyncBurstOverlay';
+import { SyncHoldOrb } from './SyncHoldOrb';
+import { DailyFortuneCard } from './DailyFortuneCard';
 import { WindowsillStage } from './WindowsillStage';
 
 const BlindPromptPanel = lazy(() =>
@@ -73,17 +75,11 @@ const BlindPromptPanel = lazy(() =>
 const DoodleWallPanel = lazy(() =>
   import('./DoodleWallPanel').then((m) => ({ default: m.DoodleWallPanel }))
 );
-const SyncHoldOrb = lazy(() =>
-  import('./SyncHoldOrb').then((m) => ({ default: m.SyncHoldOrb }))
-);
 const WellnessCompanionCard = lazy(() =>
   import('./WellnessCompanionCard').then((m) => ({ default: m.WellnessCompanionCard }))
 );
 const FocusTimerCard = lazy(() =>
   import('./FocusTimerCard').then((m) => ({ default: m.FocusTimerCard }))
-);
-const DailyFortuneCard = lazy(() =>
-  import('./DailyFortuneCard').then((m) => ({ default: m.DailyFortuneCard }))
 );
 const MemoryTimeline = lazy(() =>
   import('./MemoryTimeline').then(m => ({ default: m.MemoryTimeline }))
@@ -253,6 +249,13 @@ export function RoomView({
   const lastVisitRef = useRef<string | null>(null);
   const lastSavedProfileKeyRef = useRef<string | null>(null);
   const serverClockOffsetRef = useRef(0);
+  const localEchoRef = useRef<{
+    catPetAt: number;
+    nudgeId: NudgeId | null;
+    nudgeAt: number;
+    sillTarget: SillPokeEvent['target'] | null;
+    sillAt: number;
+  }>({ catPetAt: 0, nudgeId: null, nudgeAt: 0, sillTarget: null, sillAt: 0 });
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -326,14 +329,21 @@ export function RoomView({
   }, [activeTab]);
 
   const handleIncomingNudge = useCallback(
-    (event: NudgeEvent) => {
+    (event: NudgeEvent, isLocalOptimistic = false) => {
+      const isSelf = event.fromId === selfIdRef.current;
+      if (isSelf && !isLocalOptimistic) {
+        const echo = localEchoRef.current;
+        if (echo.nudgeId === event.nudgeId && Date.now() - echo.nudgeAt < 6000) {
+          markNudgeSeen(roomId, event.id);
+          return;
+        }
+      }
       const meta = NUDGES.find((n) => n.id === event.nudgeId);
       if (!meta) return;
-      markNudgeSeen(roomId, event.id);
+      if (!isLocalOptimistic) markNudgeSeen(roomId, event.id);
       triggerHaptic([16, 40, 16]);
       audioEngine.playGentleChime('nudge');
 
-      const isSelf = event.fromId === selfIdRef.current;
       if (!isSelf) {
         setPartnerLocalActiveAt(Date.now() + serverClockOffsetRef.current);
       }
@@ -360,9 +370,12 @@ export function RoomView({
   );
 
   const handleCatPetted = useCallback(
-    (info: { byId: string; byName: string }) => {
-      setCatWiggling(true);
+    (info: { byId: string; byName: string }, isLocalOptimistic = false) => {
       const isSelf = info.byId === selfIdRef.current;
+      if (isSelf && !isLocalOptimistic && Date.now() - localEchoRef.current.catPetAt < 6000) {
+        return;
+      }
+      setCatWiggling(true);
       if (!isSelf) {
         setPartnerLocalActiveAt(Date.now() + serverClockOffsetRef.current);
       }
@@ -384,8 +397,14 @@ export function RoomView({
   );
 
   const handleSillPoked = useCallback(
-    (event: SillPokeEvent) => {
+    (event: SillPokeEvent, isLocalOptimistic = false) => {
       const isSelf = event.byId === selfIdRef.current;
+      if (isSelf && !isLocalOptimistic) {
+        const echo = localEchoRef.current;
+        if (echo.sillTarget === event.target && Date.now() - echo.sillAt < 6000) {
+          return;
+        }
+      }
       if (!isSelf) {
         setPartnerLocalActiveAt(Date.now() + serverClockOffsetRef.current);
       }
@@ -981,16 +1000,29 @@ export function RoomView({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  // Gentle background prefetch of Play tab and high-frequency modals after Home settles
+  // Staggered background prefetch of all tabs & modals so switching never waits on high-RTT fetches
   useEffect(() => {
     if (!snapshot || !selfId) return;
-    const id = window.setTimeout(() => {
+    const t1 = window.setTimeout(() => {
       void import('./BlindPromptPanel');
+      void import('./DoodleWallPanel');
+      void import('./WellnessCompanionCard');
+      void import('./FocusTimerCard');
+      void import('./MemoryTimeline');
+      void import('./PolaroidGalleryWall');
+      void import('./BucketListCard');
+      void import('./TimeCapsuleCard');
+    }, 900);
+    const t2 = window.setTimeout(() => {
       void import('./RoomModals');
       void import('./InviteShareModal');
+      void import('./CatCompanionModal');
       void import('./NookVaultModal');
-    }, 1800);
-    return () => window.clearTimeout(id);
+    }, 2000);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
   }, [Boolean(snapshot && selfId)]);
 
   const handleToggleSound = (
@@ -1556,9 +1588,30 @@ export function RoomView({
             catBubbleText={catBubbleText}
             catCompanion={snapshot.catCompanion}
             copiedInvite={copiedInvite}
-            onPetCat={() => send({ type: 'pet_cat' })}
+            onPetCat={() => {
+              const now = Date.now();
+              localEchoRef.current.catPetAt = now;
+              handleCatPetted({ byId: selfId, byName: seated?.nickname ?? '' }, true);
+              send({ type: 'pet_cat' });
+            }}
             onOpenCatModal={() => setShowCatModal(true)}
-            onPokeSill={(target) => send({ type: 'poke_sill', target })}
+            onPokeSill={(target) => {
+              const now = Date.now();
+              localEchoRef.current.sillTarget = target;
+              localEchoRef.current.sillAt = now;
+              handleSillPoked(
+                {
+                  id: `local-${now}`,
+                  target,
+                  byId: selfId,
+                  byName: seated?.nickname ?? '',
+                  at: now,
+                  lampOn: target === 'lamp' ? !(snapshot.lampOn ?? true) : snapshot.lampOn,
+                },
+                true
+              );
+              send({ type: 'poke_sill', target });
+            }}
             onChangeWindowScene={(scene) => send({ type: 'set_window_scene', scene })}
             onToggleFestive={(festiveTheme) => send({ type: 'set_festive_theme', festiveTheme })}
             onOpenKeepsakes={() => setShowKeepsakes(true)}
@@ -1766,7 +1819,23 @@ export function RoomView({
             selfId={selfId}
             localVolume={localVolume}
             localMuted={localMuted}
-            onSendNudge={(nudgeId) => send({ type: 'send_nudge', nudgeId })}
+            onSendNudge={(nudgeId) => {
+              const now = Date.now();
+              localEchoRef.current.nudgeId = nudgeId;
+              localEchoRef.current.nudgeAt = now;
+              handleIncomingNudge(
+                {
+                  id: `local-nudge-${now}`,
+                  nudgeId,
+                  fromId: selfId,
+                  fromName: seated?.nickname ?? '',
+                  fromAvatar: seated?.avatar ?? 'cat',
+                  createdAt: now,
+                },
+                true
+              );
+              send({ type: 'send_nudge', nudgeId });
+            }}
             onSendWhisper={(text, requestId) => send({ type: 'send_whisper', text, requestId })}
             onDeleteWhisper={(whisperId) => send({ type: 'delete_whisper', whisperId })}
             onToggleWhisperLike={(whisperId) => send({ type: 'toggle_whisper_like', whisperId })}
@@ -1807,43 +1876,39 @@ export function RoomView({
 
           {/* Prominent Shared Spectacle (Fireworks / Meteor Shower / First Snow) — Always discoverable on Home! */}
           {snapshot.members.length >= 2 && (
-            <Suspense fallback={null}>
-              <div className="nook-card rounded-[20px] p-3.5 sm:p-4">
-                <SyncHoldOrb
-                  lang={lang}
-                  selfId={selfId}
-                  members={snapshot.members}
-                  syncHold={snapshot.syncHold ?? null}
-                  onSyncHold={(holding, burst, effect) =>
-                    send({ type: 'sync_hold', holding, burst, effect })
-                  }
-                  onSoloPreview={(effect) => {
-                    audioEngine.playGentleChime('jingle');
-                    audioEngine.playGentleChime('reveal');
-                    setSyncBurstState({
-                      count: (snapshot.syncHold?.burstCount ?? 0) + 1,
-                      effect,
-                      preview: true,
-                    });
-                    window.setTimeout(() => setSyncBurstState(null), 4200);
-                  }}
-                />
-              </div>
-            </Suspense>
+            <div className="nook-card rounded-[20px] p-3.5 sm:p-4">
+              <SyncHoldOrb
+                lang={lang}
+                selfId={selfId}
+                members={snapshot.members}
+                syncHold={snapshot.syncHold ?? null}
+                onSyncHold={(holding, burst, effect) =>
+                  send({ type: 'sync_hold', holding, burst, effect })
+                }
+                onSoloPreview={(effect) => {
+                  audioEngine.playGentleChime('jingle');
+                  audioEngine.playGentleChime('reveal');
+                  setSyncBurstState({
+                    count: (snapshot.syncHold?.burstCount ?? 0) + 1,
+                    effect,
+                    preview: true,
+                  });
+                  window.setTimeout(() => setSyncBurstState(null), 4200);
+                }}
+              />
+            </div>
           )}
 
           {/* Daily Sill Fortune belongs on the Home windowsill (only once both are seated!) */}
           {snapshot.members.length >= 2 && (
-            <Suspense fallback={null}>
-              <DailyFortuneCard
-                lang={lang}
-                roomId={snapshot.roomId}
-                selfId={selfId}
-                members={snapshot.members}
-                dailyFortune={snapshot.dailyFortune ?? null}
-                onDrawDailyFortune={() => send({ type: 'draw_daily_fortune' })}
-              />
-            </Suspense>
+            <DailyFortuneCard
+              lang={lang}
+              roomId={snapshot.roomId}
+              selfId={selfId}
+              members={snapshot.members}
+              dailyFortune={snapshot.dailyFortune ?? null}
+              onDrawDailyFortune={() => send({ type: 'draw_daily_fortune' })}
+            />
           )}
         </div>
 
