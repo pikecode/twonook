@@ -59,6 +59,7 @@ import type { RemoteCursorState } from './DoodleWallPanel';
 import { isSession } from '@shared/personalKey';
 import { JoinRoomView, type JoinIdentity } from './JoinRoomView';
 import { NextActionBanner } from './NextActionBanner';
+import { ModalLoadingFallback } from './ModalLoadingFallback';
 import { NookSwitcher } from './NookSwitcher';
 import { NudgeStageOverlay } from './NudgeAnimations';
 import { QuietPresencePanel } from './QuietPresencePanel';
@@ -970,12 +971,15 @@ export function RoomView({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  // Gentle background prefetch of Play tab after Home settles so switching feels instant
+  // Gentle background prefetch of Play tab and high-frequency modals after Home settles
   useEffect(() => {
     if (!snapshot || !selfId) return;
     const id = window.setTimeout(() => {
       void import('./BlindPromptPanel');
-    }, 2200);
+      void import('./RoomModals');
+      void import('./InviteShareModal');
+      void import('./NookVaultModal');
+    }, 1800);
     return () => window.clearTimeout(id);
   }, [Boolean(snapshot && selfId)]);
 
@@ -2169,7 +2173,7 @@ export function RoomView({
       </nav>
 
       {/* Accessible Modals (Lazy-loaded so initial room bundle stays lean on mobile!) */}
-      <Suspense fallback={null}>
+      <Suspense fallback={<ModalLoadingFallback />}>
         {showKeepsakes && (
           <KeepsakesModal
             lang={lang}

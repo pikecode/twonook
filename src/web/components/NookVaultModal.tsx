@@ -31,6 +31,7 @@ import {
 import { isSession, normalizeRecovery } from '@shared/personalKey';
 import { PersonalKeyModal } from './PersonalKeyModal';
 import { SeatReport } from './SeatReport';
+import { ModalLoadingFallback } from './ModalLoadingFallback';
 import { ModalDialog } from './ModalDialog';
 
 const PolaroidPreviewModal = lazy(() =>
@@ -589,7 +590,7 @@ function LegacyVault({
 
   if (backupCard) {
     return (
-      <Suspense fallback={null}>
+      <Suspense fallback={<ModalLoadingFallback />}>
         <PolaroidPreviewModal lang={lang} polaroid={backupCard} onClose={() => setBackupCard(null)} />
       </Suspense>
     );

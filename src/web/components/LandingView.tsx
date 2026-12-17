@@ -27,6 +27,7 @@ import {
   type RecentRoom,
 } from '@web/lib/storage';
 import { ArrowRight, Brush, Cloud, Dices, Globe, KeyRound, MessageSquareHeart, Moon, Pencil, Share2, Sparkles, Sun, Zap } from 'lucide-react';
+import { ModalLoadingFallback } from './ModalLoadingFallback';
 import { AvatarIcon } from './AvatarIcon';
 import { HallwaySection } from './HallwaySection';
 import { LandingWindowsillHero } from './LandingWindowsillHero';
@@ -96,6 +97,14 @@ export function LandingView({
     return () => {
       audioEngine.stop();
     };
+  }, []);
+
+  // Warm the personal key / cloud vault modal in idle time so tapping "Recover" opens instantly.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void import('./NookVaultModal');
+    }, 1400);
+    return () => window.clearTimeout(timer);
   }, []);
 
   const refreshRoomStatuses = useCallback(async (roomsToQuery: RecentRoom[]) => {
@@ -888,25 +897,25 @@ export function LandingView({
       </footer>
 
       {showChangelog && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<ModalLoadingFallback />}>
           <ChangelogModal lang={lang} onClose={() => setShowChangelog(false)} />
         </Suspense>
       )}
 
       {showFeedback && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<ModalLoadingFallback />}>
           <FeedbackModal lang={lang} page="home" onClose={() => setShowFeedback(false)} />
         </Suspense>
       )}
 
       {showShareSite && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<ModalLoadingFallback />}>
           <ShareSiteModal lang={lang} onClose={() => setShowShareSite(false)} />
         </Suspense>
       )}
 
       {showVault && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<ModalLoadingFallback />}>
           <NookVaultModal
             lang={lang}
             initialRestore={recovering}

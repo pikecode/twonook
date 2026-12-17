@@ -28,6 +28,7 @@ import {
 import { AvatarIcon } from './AvatarIcon';
 import { ChangelogModal } from './ChangelogModal';
 import { FeedbackModal } from './FeedbackModal';
+import { ModalLoadingFallback } from './ModalLoadingFallback';
 import { ModalDialog } from './ModalDialog';
 import type { ExportedPolaroid } from '@web/lib/polaroidExport';
 
@@ -260,7 +261,7 @@ export function SettingsModal({
 
   if (seatCard) {
     return (
-      <Suspense fallback={null}>
+      <Suspense fallback={<ModalLoadingFallback />}>
         <PolaroidPreviewModal lang={lang} polaroid={seatCard} onClose={() => setSeatCard(null)} />
       </Suspense>
     );

@@ -3,6 +3,7 @@ import { t } from '@shared/i18n';
 import type { HallwayIntent, HallwayWindow, Lang } from '@shared/protocol';
 import { loadRoomProfile } from '@web/lib/storage';
 import { ArrowRight, CloudRain, Lamp, Palette, RefreshCw, Sparkles, Wind } from 'lucide-react';
+import { ModalLoadingFallback } from './ModalLoadingFallback';
 import { AvatarIcon } from './AvatarIcon';
 
 const LightWindowModal = lazy(() =>
@@ -236,7 +237,7 @@ export function HallwaySection({ lang, onEnterRoom }: HallwaySectionProps) {
       )}
 
       {showLightModal && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<ModalLoadingFallback />}>
           <LightWindowModal
             lang={lang}
             onEnterRoom={onEnterRoom}

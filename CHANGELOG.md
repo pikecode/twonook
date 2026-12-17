@@ -4,8 +4,12 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
-## [v2.13.5] - 2026-12-17（已上线）
+## [v2.13.5] - 2026-12-17（待部署）
 
+- **点击响应与页面加载提速**：
+  - `vite.config.ts` 将 `lucide-react` 合并为独立 `vendor-icons` chunk，消除 15+ 个 0.3–0.5 KB 碎图标串行请求瀑布；
+  - 用即刻显形的 `ModalLoadingFallback` 替代全站弹窗的 `<Suspense fallback={null}>`（消灭点开设置/个人钥匙/分享时 1–2 秒「无任何反馈」的假死感），并在首页与房内空闲时静默预取高频弹窗与「一起玩」分包；
+  - `src/web/lib/useNookSocket.ts` 新增本地 0ms 乐观更新（Optimistic UI），覆盖开关台灯、切心情、换窗景/节日氛围、切背景音、点赞/删纸条、勾心愿、运动/饮食加油与画板模板切换，点击瞬时响应、服务端权威快照到达后自动对齐。
 - 修复发版后老页面 / iOS Safari 因 Service Worker 缓存污染导致的无限 loading 问题：
   - 将 `public/sw.js` 缓存升级为 `twonook-static-v2`（自动清理旧缓存），严禁缓存 `text/html` 回退内容到 `/assets/*`、不再缓存旧版 `index.html`；
   - `src/web/main.tsx` 新增 `vite:preloadError` 监听与 `AppErrorBoundary`，检测到旧版分包失效时自动清理缓存并单次刷新（带防循环保护），失败时展示一键刷新兜底卡片；

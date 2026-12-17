@@ -11,6 +11,7 @@ import {
   type RecentRoom,
 } from '@web/lib/storage';
 import { ChevronDown, Plus } from 'lucide-react';
+import { ModalLoadingFallback } from './ModalLoadingFallback';
 import { ModalDialog } from './ModalDialog';
 import { evaluateNook, NookListContent } from './NookListContent';
 
@@ -222,7 +223,7 @@ export function NookSwitcher({
       )}
 
       {showVault && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<ModalLoadingFallback />}>
           <NookVaultModal
             lang={lang}
             targetRoomId={currentRoomId}

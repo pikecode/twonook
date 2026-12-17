@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import type { Lang } from '@shared/protocol';
+import { ModalLoadingFallback } from './components/ModalLoadingFallback';
 import {
   loadLang,
   loadThemePref,
@@ -168,7 +169,7 @@ export function App() {
   return (
     <>
       {restoreCode && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<ModalLoadingFallback />}>
           <NookVaultModal key={restoreCode} lang={lang} initialCode={restoreCode} onClose={() => setRestoreCode(null)} />
         </Suspense>
       )}
