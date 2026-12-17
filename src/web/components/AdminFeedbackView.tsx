@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { getTodayKey } from '@shared/dailyContent';
 import type { DailyFunnelRow, FeedbackCategory, FeedbackItem } from '@shared/protocol';
 import { ArrowLeft, BarChart3, Check, Copy, KeyRound, LogOut, RefreshCw, Trash2 } from 'lucide-react';
 
@@ -209,9 +210,26 @@ export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
           </form>
         ) : (
           <>
-            {/* Privacy-first Anonymous Daily Funnel Dashboard */}
+            {/* Privacy-first Anonymous Daily Funnel Dashboard (UTC+8 calendar days, zero-filled) */}
             {(() => {
-              const recent7 = funnelDays.slice(0, 7);
+              const byDay = new Map(funnelDays.map((r) => [r.day, r]));
+              const nowMs = Date.now();
+              const calendar14 = Array.from({ length: 14 }, (_, offset) => {
+                const day = getTodayKey(nowMs - offset * 86_400_000);
+                const row = byDay.get(day);
+                return {
+                  day,
+                  created: row?.created ?? 0,
+                  inviteOpened: row?.inviteOpened ?? 0,
+                  secondJoined: row?.secondJoined ?? 0,
+                  bothInteracted: row?.bothInteracted ?? 0,
+                  nextDayReturn: row?.nextDayReturn ?? 0,
+                  // Rooms created within the last 48h haven't completed the 20–48h next-day window yet.
+                  observing: offset < 2,
+                };
+              });
+              const recent7 = calendar14.slice(0, 7);
+              const completed7 = recent7.filter((r) => !r.observing);
               const totals = recent7.reduce(
                 (acc, row) => ({
                   created: acc.created + row.created,
@@ -222,6 +240,13 @@ export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
                 }),
                 { created: 0, inviteOpened: 0, secondJoined: 0, bothInteracted: 0, nextDayReturn: 0 }
               );
+              const completedTotals = completed7.reduce(
+                (acc, row) => ({
+                  created: acc.created + row.created,
+                  nextDayReturn: acc.nextDayReturn + row.nextDayReturn,
+                }),
+                { created: 0, nextDayReturn: 0 }
+              );
               const pct = (num: number, den: number) => (den > 0 ? `${Math.round((num / den) * 100)}%` : '—');
               return (
                 <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3.5">
@@ -229,10 +254,10 @@ export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
                     <div>
                       <h2 className="font-serif-editorial text-lg font-semibold flex items-center gap-1.5">
                         <BarChart3 className="w-4 h-4" style={{ color: 'var(--sage)' }} />
-                        匿名漏斗看板（近 7 天按建房日聚合）
+                        匿名漏斗看板（近 7 个自然日 · UTC+8）
                       </h2>
                       <p className="text-[11px] mt-0.5" style={{ color: 'var(--ink-soft)' }}>
-                        仅统计按天聚合总数，零第三方 SDK，不记录正文、昵称、房号或 IP。
+                        口径自 2026-12-17（v2.15.1）起：排除分享爬虫，建房不重复计入，次日回访窗口为建房后 20–48 小时（次日回访率仅统计已满 48 小时日期）；零第三方 SDK，不记录正文/昵称/房号/IP。
                       </p>
                     </div>
                   </div>
@@ -243,7 +268,14 @@ export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
                       { label: '邀请打开', value: totals.inviteOpened, sub: pct(totals.inviteOpened, totals.created) },
                       { label: '第 2 人入座', value: totals.secondJoined, sub: pct(totals.secondJoined, totals.created) },
                       { label: '双人互动', value: totals.bothInteracted, sub: pct(totals.bothInteracted, totals.secondJoined) },
-                      { label: '次日回访', value: totals.nextDayReturn, sub: pct(totals.nextDayReturn, totals.created) },
+                      {
+                        label: '次日回访',
+                        value: completedTotals.nextDayReturn,
+                        sub:
+                          completedTotals.created > 0
+                            ? `${pct(completedTotals.nextDayReturn, completedTotals.created)}（已满 48h）`
+                            : '观察中',
+                      },
                     ].map((stat) => (
                       <div
                         key={stat.label}
@@ -261,34 +293,44 @@ export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
                     ))}
                   </div>
 
-                  {funnelDays.length > 0 && (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-xs tabular-nums">
-                        <thead>
-                          <tr className="text-left" style={{ color: 'var(--ink-faint)' }}>
-                            <th className="py-1.5 pr-2 font-medium">日期</th>
-                            <th className="py-1.5 px-1.5 text-right font-medium">建房</th>
-                            <th className="py-1.5 px-1.5 text-right font-medium">打开</th>
-                            <th className="py-1.5 px-1.5 text-right font-medium">入座</th>
-                            <th className="py-1.5 px-1.5 text-right font-medium">互动</th>
-                            <th className="py-1.5 pl-1.5 text-right font-medium">回访</th>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs tabular-nums">
+                      <thead>
+                        <tr className="text-left" style={{ color: 'var(--ink-faint)' }}>
+                          <th className="py-1.5 pr-2 font-medium">日期 (UTC+8)</th>
+                          <th className="py-1.5 px-1.5 text-right font-medium">建房</th>
+                          <th className="py-1.5 px-1.5 text-right font-medium">打开</th>
+                          <th className="py-1.5 px-1.5 text-right font-medium">入座</th>
+                          <th className="py-1.5 px-1.5 text-right font-medium">互动</th>
+                          <th className="py-1.5 pl-1.5 text-right font-medium">次日回访</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y" style={{ borderColor: 'var(--border-warm)' }}>
+                        {calendar14.map((row) => (
+                          <tr key={row.day}>
+                            <td className="py-1.5 pr-2 font-mono">
+                              {row.day}
+                              {row.observing && (
+                                <span
+                                  className="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-sans"
+                                  style={{ backgroundColor: 'var(--amber-soft)', color: 'var(--ink-soft)' }}
+                                >
+                                  观察中
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-1.5 px-1.5 text-right">{row.created}</td>
+                            <td className="py-1.5 px-1.5 text-right">{row.inviteOpened}</td>
+                            <td className="py-1.5 px-1.5 text-right">{row.secondJoined}</td>
+                            <td className="py-1.5 px-1.5 text-right">{row.bothInteracted}</td>
+                            <td className="py-1.5 pl-1.5 text-right">
+                              {row.observing && row.nextDayReturn === 0 ? '观察中' : row.nextDayReturn}
+                            </td>
                           </tr>
-                        </thead>
-                        <tbody className="divide-y" style={{ borderColor: 'var(--border-warm)' }}>
-                          {funnelDays.slice(0, 14).map((row) => (
-                            <tr key={row.day}>
-                              <td className="py-1.5 pr-2 font-mono">{row.day}</td>
-                              <td className="py-1.5 px-1.5 text-right">{row.created}</td>
-                              <td className="py-1.5 px-1.5 text-right">{row.inviteOpened}</td>
-                              <td className="py-1.5 px-1.5 text-right">{row.secondJoined}</td>
-                              <td className="py-1.5 px-1.5 text-right">{row.bothInteracted}</td>
-                              <td className="py-1.5 pl-1.5 text-right">{row.nextDayReturn}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </section>
               );
             })()}

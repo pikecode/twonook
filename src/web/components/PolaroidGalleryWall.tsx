@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { t } from '@shared/i18n';
 import type { Lang, RoomMember, WallNote } from '@shared/protocol';
 import {
@@ -6,16 +6,21 @@ import {
   generateGomokuTrophyPolaroid,
   type ExportedPolaroid,
 } from '@web/lib/polaroidExport';
-import { Award, Download } from 'lucide-react';
+import { Award, Download, Loader2, Trash2 } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
 
 interface PolaroidGalleryWallProps {
   lang: Lang;
   isDark: boolean;
+  roomId: string;
+  selfId: string;
+  seatToken?: string;
   wallNotes: WallNote[];
+  wallNoteTotalCount?: number;
   members: RoomMember[];
   unlockedStageCount: number;
   totalStageCount: number;
+  onDeleteNote?: (noteId: string) => void;
   onOpenPolaroid: (card: ExportedPolaroid) => void;
   onOpenKeepsakes: () => void;
   onOpenCanvas: () => void;
@@ -107,23 +112,103 @@ function MiniDoodleSvg({ note, isDark }: { note: WallNote; isDark: boolean }) {
 export function PolaroidGalleryWall({
   lang,
   isDark,
+  roomId,
+  selfId,
+  seatToken,
   wallNotes,
+  wallNoteTotalCount,
   members,
   unlockedStageCount,
   totalStageCount,
+  onDeleteNote,
   onOpenPolaroid,
   onOpenKeepsakes,
   onOpenCanvas,
 }: PolaroidGalleryWallProps) {
   const [filter, setFilter] = useState<'all' | 'trophy' | 'doodle'>('all');
-  const trophyCount = wallNotes.filter((n) => n.trophy?.kind === 'gomoku').length;
-  const doodleCount = wallNotes.length - trophyCount;
+  const [extraNotes, setExtraNotes] = useState<WallNote[]>([]);
+  const [deletedIds, setDeletedIds] = useState<Set<string>>(() => new Set());
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [serverHasMore, setServerHasMore] = useState<boolean | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const visible = wallNotes.filter((n) => {
+  useEffect(() => {
+    setExtraNotes([]);
+    setDeletedIds(new Set());
+    setServerHasMore(null);
+    setLoadError(false);
+  }, [roomId]);
+
+  const allNotes = useMemo(() => {
+    const byId = new Map<string, WallNote>();
+    for (const note of wallNotes) {
+      if (!deletedIds.has(note.id)) byId.set(note.id, note);
+    }
+    for (const note of extraNotes) {
+      if (!deletedIds.has(note.id) && !byId.has(note.id)) byId.set(note.id, note);
+    }
+    return Array.from(byId.values()).sort((a, b) =>
+      b.createdAt !== a.createdAt ? b.createdAt - a.createdAt : b.id.localeCompare(a.id)
+    );
+  }, [wallNotes, extraNotes, deletedIds]);
+
+  const totalSaved = Math.max(wallNoteTotalCount ?? allNotes.length, allNotes.length);
+  const remainingCount = Math.max(0, totalSaved - allNotes.length);
+  const hasMore = serverHasMore === false ? false : remainingCount > 0 || serverHasMore === true;
+
+  const trophyCount = allNotes.filter((n) => n.trophy?.kind === 'gomoku').length;
+  const doodleCount = allNotes.length - trophyCount;
+
+  const visible = allNotes.filter((n) => {
     if (filter === 'trophy') return n.trophy?.kind === 'gomoku';
     if (filter === 'doodle') return n.trophy?.kind !== 'gomoku';
     return true;
   });
+
+  const handleLoadMore = async () => {
+    if (loadingMore || !allNotes.length) return;
+    const oldest = allNotes[allNotes.length - 1];
+    setLoadingMore(true);
+    setLoadError(false);
+    try {
+      const qs = new URLSearchParams({
+        memberId: selfId,
+        limit: '20',
+        before: String(oldest.createdAt),
+        beforeId: oldest.id,
+      });
+      const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/wall-notes?${qs.toString()}`, {
+        headers: { 'X-Seat-Token': seatToken ?? '' },
+      });
+      if (!res.ok) throw new Error('Failed to load archive');
+      const data = (await res.json()) as { ok?: boolean; notes?: WallNote[]; hasMore?: boolean };
+      if (!data.ok || !Array.isArray(data.notes)) throw new Error('Invalid archive response');
+      setExtraNotes((prev) => {
+        const seen = new Set(prev.map((n) => n.id));
+        const next = [...prev];
+        for (const item of data.notes!) {
+          if (!seen.has(item.id)) {
+            seen.add(item.id);
+            next.push(item);
+          }
+        }
+        return next;
+      });
+      setServerHasMore(Boolean(data.hasMore));
+    } catch {
+      setLoadError(true);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const handleConfirmDelete = (noteId: string) => {
+    setDeletedIds((prev) => new Set([...prev, noteId]));
+    setExtraNotes((prev) => prev.filter((n) => n.id !== noteId));
+    setConfirmDeleteId(null);
+    onDeleteNote?.(noteId);
+  };
 
   const exportNote = (note: WallNote) => {
     if (note.trophy?.kind === 'gomoku') {
@@ -168,8 +253,8 @@ export function PolaroidGalleryWall({
             <p className="text-xs" style={{ color: 'var(--ink-soft)' }}>
               {t(
                 lang,
-                '五子棋奖状与钉子墙画作自动珍藏于此，点任意一张即可保存 3:4 高清拍立得',
-                'Gomoku medals & pinned drawings stay here — tap any card for a 3:4 Polaroid'
+                `共保留 ${totalSaved} 件五子棋奖牌与画作（随角落 90 天静默周期保存，点任意一张可导出 3:4 高清原图）`,
+                `${totalSaved} saved Gomoku medals & sketches (kept with your nook’s 90-day quiet window — tap any card to export 3:4 PNG)`
               )}
             </p>
           </div>
@@ -183,7 +268,7 @@ export function PolaroidGalleryWall({
         <div className="flex items-center gap-1.5 flex-wrap">
           {(
             [
-              { id: 'all', zh: `全部 (${wallNotes.length})`, en: `All (${wallNotes.length})` },
+              { id: 'all', zh: `全部 (${allNotes.length})`, en: `All (${allNotes.length})` },
               { id: 'trophy', zh: `🏅 五子棋奖牌 (${trophyCount})`, en: `🏅 Medals (${trophyCount})` },
               { id: 'doodle', zh: `🎨 涂鸦画作 (${doodleCount})`, en: `🎨 Sketches (${doodleCount})` },
             ] as const
@@ -258,15 +343,38 @@ export function PolaroidGalleryWall({
                       })}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => exportNote(note)}
-                    className="inline-flex items-center gap-1 min-h-[30px] px-2 rounded-lg text-[11px] font-semibold cursor-pointer shrink-0"
-                    style={{ backgroundColor: 'var(--bg-card)', color: 'var(--sage)' }}
-                  >
-                    <Download className="w-3 h-3" />
-                    <span>{t(lang, '拍立得', 'Card')}</span>
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {onDeleteNote &&
+                      (confirmDeleteId === note.id ? (
+                        <button
+                          type="button"
+                          onClick={() => handleConfirmDelete(note.id)}
+                          className="min-h-[30px] px-2 rounded-lg text-[11px] font-semibold cursor-pointer"
+                          style={{ backgroundColor: 'var(--terracotta)', color: '#fff' }}
+                        >
+                          {t(lang, '确认删', 'Delete')}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          aria-label={t(lang, '删除此纪念作品', 'Delete saved work')}
+                          onClick={() => setConfirmDeleteId(note.id)}
+                          className="inline-flex items-center justify-center w-[30px] h-[30px] rounded-lg cursor-pointer"
+                          style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-faint)' }}
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      ))}
+                    <button
+                      type="button"
+                      onClick={() => exportNote(note)}
+                      className="inline-flex items-center gap-1 min-h-[30px] px-2 rounded-lg text-[11px] font-semibold cursor-pointer shrink-0"
+                      style={{ backgroundColor: 'var(--bg-card)', color: 'var(--sage)' }}
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>{t(lang, '拍立得', 'Card')}</span>
+                    </button>
+                  </div>
                 </div>
               </article>
             );
@@ -280,6 +388,34 @@ export function PolaroidGalleryWall({
             `${unlockedStageCount}/${totalStageCount} sill keepsakes grown. Pinned drawings & Gomoku medals will automatically appear here as Polaroids.`
           )}
         </p>
+      )}
+
+      {hasMore && (
+        <div className="space-y-1.5">
+          <button
+            type="button"
+            disabled={loadingMore}
+            onClick={() => void handleLoadMore()}
+            className="w-full min-h-[42px] px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+            style={{
+              backgroundColor: 'var(--bg-muted)',
+              color: 'var(--ink)',
+              border: '1px solid var(--border-warm)',
+            }}
+          >
+            {loadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            {loadingMore
+              ? t(lang, '正在翻找更早的纪念作品…', 'Loading earlier keepsakes…')
+              : remainingCount > 0
+              ? t(lang, `加载更早的纪念作品（还有 ${remainingCount} 张）`, `Load earlier keepsakes (${remainingCount} more)`)
+              : t(lang, '加载更早的纪念作品', 'Load earlier keepsakes')}
+          </button>
+          {loadError && (
+            <p role="alert" className="text-[11px] text-center" style={{ color: 'var(--terracotta)' }}>
+              {t(lang, '加载历史作品失败，点击上方按钮可重试。', 'Could not load earlier works — tap above to retry.')}
+            </p>
+          )}
+        </div>
       )}
 
       <div className="grid grid-cols-2 gap-2 pt-1">

@@ -46,6 +46,29 @@
     <script>
       (function () {
         try {
+          // Canonicalize www.twonook.com -> twonook.com ONLY when this browser has no existing
+          // www localStorage records, preserving invite paths, query params, and #hash fragments.
+          if (location.hostname === 'www.twonook.com') {
+            var hasLocalData = Boolean(localStorage.getItem('twonook:vault-code:v1'));
+            if (!hasLocalData) {
+              var rr = localStorage.getItem('twonook:recent-rooms:v1');
+              if (rr && rr !== '[]') hasLocalData = true;
+            }
+            if (!hasLocalData) {
+              for (var i = 0; i < localStorage.length; i++) {
+                var k = localStorage.key(i);
+                if (k && k.indexOf('twonook:room-profile:v1:') === 0) {
+                  hasLocalData = true;
+                  break;
+                }
+              }
+            }
+            if (!hasLocalData) {
+              location.replace('https://twonook.com' + location.pathname + location.search + location.hash);
+              return;
+            }
+          }
+
           var pref = localStorage.getItem('twonook:theme:v1') || 'auto';
           var h = new Date().getHours();
           var dark = pref === 'dark' || (pref === 'auto' && (h >= 19 || h < 6));

@@ -4,6 +4,23 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.15.1] - 2026-12-17（已上线）
+
+- **P0-1 · 统一 `www.twonook.com` 访问并保护已有本机数据**（`src/worker/index.ts`、`index.html`、`App.tsx`）：
+  - 停止对 `www.twonook.com` 下 `/api/*` 与 `/ws/*` 返回 301（修复跨域重定向导致 `POST /api/vault/restore-alias` 等表单请求报 `Failed to fetch`）；
+  - 启动壳自动检测：若浏览器在 `www.twonook.com` 无历史本地记录，首帧无感跳转主域名 `twonook.com`（完整保留邀请路径、参数与 `#hash`）；若检测到本机已有旧记录，允许照常使用并在顶部温和提示先云端同步后切换主域名，绝不清空或要求清缓存、也不在 URL 传递凭据。
+- **P0-2 · 收紧旧座位（v2.11 以前）一次性迁发凭据的归属边界**（`src/worker/vault.ts`、`src/worker/NookRoom.ts`）：
+  - 移除 `/api/rooms/:id/join` 仅凭公开 `memberId + 昵称` 自动签发首个 `seatToken` 的路径；
+  - 仅对服务端已核验的 pre-v2.11 既有云端角落簿条目允许一次性签发，并增加 10 分钟同簿幂等防超时保护；任何轮换、关联或撤销操作均立即作废迁移声明。
+- **P0-3 · 拍立得纪念墙停止按 16 条删除历史作品，支持分页回看**（`NookRoom.ts`、`worker/index.ts`、`PolaroidGalleryWall.tsx`、`DoodleWallPanel.tsx`）：
+  - 移除写入涂鸦与五子棋奖牌时超出 16 条即删除旧记录的 SQL，完整保留房间 90 天静默周期内的全部纪念作品；
+  - 首屏快照仍仅携带最近 16 条保持轻快，新增鉴权游标分页接口 `GET /api/rooms/:id/wall-notes` 与记忆墙「加载更早的纪念作品」按钮（支持分页浏览、单张导出与主动删除）。
+- **P1-1 · 修正匿名漏斗统计口径与自然日看板**（`NookRoom.ts`、`worker/index.ts`、`AdminFeedbackView.tsx`）：
+  - 移除活跃续期中重复上报建房计数的缺陷；OG 链接预览爬虫调用 `/internal/meta?source=og` 不再计入「邀请打开」；次日回访收口至建房后 20–48 小时窗口；后台看板按 UTC+8 自然日补零并标注未满 48 小时的「观察中」日期。
+- **P1-2 & P1-3 · 弱网写入回滚重试、幂等防重与纯轮询一致性**（`useNookSocket.ts`、`RoomView.tsx`、`NookRoom.ts`、`protocol.ts`）：
+  - 为心愿单、餐食与运动记录补齐 `requestId` 幂等防重；HTTP 持久写入失败或超时时自动回滚至服务端已确认快照并展示轻量「重试」条；
+  - 修正纯 HTTP 轮询忽略复合版本 `rev` 变化的问题，确保对方上下线、专注到期、慢递信解锁在数字 `revision` 未变时也能及时同步。
+
 ## [v2.15] - 2026-12-17（已上线）
 
 - **记忆栏升级「拍立得纪念墙」& 钉子墙 24 小时自动归档**（`PolaroidGalleryWall.tsx`、`DoodleWallPanel.tsx`、`RoomView.tsx`）：

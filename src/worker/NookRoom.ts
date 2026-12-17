@@ -247,6 +247,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
 
   private issueToken(id: string, token: string): void {
     this.sql.exec('DELETE FROM kv WHERE key = ?', `access:${id}`);
+    this.sql.exec('DELETE FROM kv WHERE key = ?', `legacy_vault_claim:${id}`);
     this.setKV(`seat:${id}`, token);
     for (const ws of this.ctx.getWebSockets()) {
       const att = ws.deserializeAttachment() as WsAttachment | null;
@@ -620,10 +621,11 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     return Boolean(pic && pic.active && !pic.solved && pic.drawerId === memberId);
   }
 
-  private getWallNotes(): WallNote[] {
+  private getWallNotes(limit = 16): WallNote[] {
     const rows = [
       ...this.sql.exec<{ data: string }>(
-        'SELECT data FROM wall_notes ORDER BY created_at DESC LIMIT 16'
+        'SELECT data FROM wall_notes ORDER BY created_at DESC, id DESC LIMIT ?',
+        limit
       ),
     ];
     return rows
@@ -635,6 +637,58 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         }
       })
       .filter((x): x is WallNote => x !== null);
+  }
+
+  private getWallNoteCount(): number {
+    const rows = [...this.sql.exec<{ cnt: number }>('SELECT COUNT(*) as cnt FROM wall_notes')];
+    return Number(rows[0]?.cnt ?? 0);
+  }
+
+  private getWallNotesPage(
+    limit: number,
+    beforeCreatedAt?: number | null,
+    beforeId?: string | null
+  ): { notes: WallNote[]; total: number; hasMore: boolean } {
+    const safeLimit = Math.min(Math.max(Math.floor(limit) || 20, 1), 40);
+    const total = this.getWallNoteCount();
+    const fetchCount = safeLimit + 1;
+    const rows =
+      typeof beforeCreatedAt === 'number' && Number.isFinite(beforeCreatedAt)
+        ? beforeId
+          ? [
+              ...this.sql.exec<{ data: string }>(
+                'SELECT data FROM wall_notes WHERE created_at < ? OR (created_at = ? AND id < ?) ORDER BY created_at DESC, id DESC LIMIT ?',
+                beforeCreatedAt,
+                beforeCreatedAt,
+                beforeId,
+                fetchCount
+              ),
+            ]
+          : [
+              ...this.sql.exec<{ data: string }>(
+                'SELECT data FROM wall_notes WHERE created_at < ? ORDER BY created_at DESC, id DESC LIMIT ?',
+                beforeCreatedAt,
+                fetchCount
+              ),
+            ]
+        : [
+            ...this.sql.exec<{ data: string }>(
+              'SELECT data FROM wall_notes ORDER BY created_at DESC, id DESC LIMIT ?',
+              fetchCount
+            ),
+          ];
+    const hasMore = rows.length > safeLimit;
+    const notes = rows
+      .slice(0, safeLimit)
+      .map((r) => {
+        try {
+          return JSON.parse(r.data) as WallNote;
+        } catch {
+          return null;
+        }
+      })
+      .filter((x): x is WallNote => x !== null);
+    return { notes, total, hasMore };
   }
 
   private getWhispers(): WhisperNote[] {
@@ -869,7 +923,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       doodleStrokes: this.getDoodleStrokes(),
       pictionaryStrokes: this.getPictionaryStrokes(),
       doodleTemplate: this.getDoodleTemplate(),
-      wallNotes: this.getWallNotes(),
+      wallNotes: this.getWallNotes(16),
+      wallNoteTotalCount: this.getWallNoteCount(),
       whispers: this.getWhispers(),
       timeCapsules,
       lampOn: meta.lampOn ?? true,
@@ -950,7 +1005,6 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       meta.lastActivityAt = now;
       this.setKV('meta', meta);
       await this.ctx.storage.setAlarm(now + NINETY_DAYS_MS);
-      this.recordFunnelHit(now, 'created');
     }
   }
 
@@ -1029,6 +1083,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       if (access && access.devices[device] !== token) return reject();
       if (!access) {
         access = { grant, devices: { [device]: token } };
+        this.sql.exec('DELETE FROM kv WHERE key = ?', `legacy_vault_claim:${memberId}`);
         this.setKV(`seat:${memberId}`, 'linked');
         this.setKV(key, access);
       }
@@ -1385,11 +1440,12 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
 
     // Internal only. Checking a backup must not join, refresh presence or extend room lifetime.
     if (url.pathname === '/internal/seat/check' && request.method === 'POST') {
-      const { memberId, seatToken, tokens, migrateLegacy } = await request.json<{
+      const { memberId, seatToken, tokens, migrateLegacy, vaultClaimId } = await request.json<{
         memberId: string;
         seatToken?: string;
         tokens?: string[];
         migrateLegacy?: boolean;
+        vaultClaimId?: string;
       }>();
       const member = this.getMeta() && this.getMembers().find(m => m.id === memberId);
       const candidates = tokens ?? (seatToken ? [seatToken] : []);
@@ -1400,22 +1456,51 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           linked: this.getKV<string>(`seat:${memberId}`) === 'linked',
         });
       }
-      // One-time migration for pre-v2.11 seats that have never been issued a seatToken.
+      // One-time migration for pre-v2.11 seats backed by a server-verified legacy Cloud Nook Book.
+      // Idempotent for 10 minutes for the exact same vault DO in case a response/write drops mid-flight,
+      // and strictly invalidated by any token rotation, link, or revocation.
       if (
         migrateLegacy === true &&
+        typeof vaultClaimId === 'string' &&
+        vaultClaimId.length >= 16 &&
         member &&
-        candidates.length === 0 &&
-        this.getKV<string>(`seat:${memberId}`) === null
+        candidates.length === 0
       ) {
-        const migratedToken = crypto.randomUUID();
-        this.issueToken(memberId, migratedToken);
-        return Response.json({
-          verified: true,
-          index: -1,
-          migratedToken,
-          nickname: member.nickname,
-          linked: false,
-        });
+        const now = Date.now();
+        const existingSeat = this.getKV<string>(`seat:${memberId}`);
+        if (existingSeat === null) {
+          const migratedToken = crypto.randomUUID();
+          this.issueToken(memberId, migratedToken);
+          this.setKV(`legacy_vault_claim:${memberId}`, {
+            vaultClaimId,
+            token: migratedToken,
+            issuedAt: now,
+          });
+          return Response.json({
+            verified: true,
+            index: -1,
+            migratedToken,
+            nickname: member.nickname,
+            linked: false,
+          });
+        }
+        const claim = this.getKV<{ vaultClaimId: string; token: string; issuedAt: number }>(
+          `legacy_vault_claim:${memberId}`
+        );
+        if (
+          claim &&
+          claim.vaultClaimId === vaultClaimId &&
+          now - claim.issuedAt <= 10 * 60 * 1000 &&
+          this.verifies(memberId, claim.token)
+        ) {
+          return Response.json({
+            verified: true,
+            index: -1,
+            migratedToken: claim.token,
+            nickname: member.nickname,
+            linked: false,
+          });
+        }
       }
       return Response.json({ verified: false, index: -1 });
     }
@@ -1491,7 +1576,12 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
             const ns = this.env.NOOK_ROOMS!;
             const res = await ns.get(ns.idFromName(id)).fetch('https://nook.internal/internal/seat/check', {
               method: 'POST',
-              body: JSON.stringify({ memberId, tokens, migrateLegacy: options?.migrateLegacy }),
+              body: JSON.stringify({
+                memberId,
+                tokens,
+                migrateLegacy: options?.migrateLegacy,
+                ...(options?.migrateLegacy ? { vaultClaimId: this.ctx.id.toString() } : {}),
+              }),
               signal: AbortSignal.timeout(8000),
             });
             if (!res.ok) throw Error('Seat check unavailable');
@@ -1681,7 +1771,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       const onlineCount = members.filter((m) => m.online).length;
       const viewerId = clampText(url.searchParams.get('viewerId'), 48);
       const isMemberViewer = Boolean(viewerId && this.verifies(viewerId, request.headers.get('X-Seat-Token')) && members.some((m) => m.id === viewerId));
-      if (!isMemberViewer && !meta.closed && members.length === 1 && !meta.mInviteOpened) {
+      const isOgPreviewCrawler = url.searchParams.get('source') === 'og';
+      if (!isMemberViewer && !isOgPreviewCrawler && !meta.closed && members.length === 1 && !meta.mInviteOpened) {
         meta.mInviteOpened = true;
         this.setKV('meta', meta);
         this.recordFunnelHit(meta.createdAt, 'invite_opened');
@@ -1903,7 +1994,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       } catch {
         return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Invalid JSON' }, { status: 400 });
       }
-      const res = await this.validateAndJoin(meta, msg, true);
+      const res = await this.validateAndJoin(meta, msg);
       if (!res.ok) {
         return Response.json(res, { status: 403 });
       }
@@ -1914,8 +2005,31 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         ok: true,
         snapshot,
         selfId: res.memberId,
-        ...(res.migratedSeatToken ? { migratedSeatToken: res.migratedSeatToken } : {}),
       });
+    }
+
+    // Authenticated paginated Polaroid / Wall Notes history (keeps initial snapshot fast while preserving every saved work!)
+    if (url.pathname === '/internal/wall-notes' && request.method === 'GET') {
+      const meta = this.getMeta();
+      if (!meta) {
+        return Response.json({ ok: false, code: 'ROOM_NOT_FOUND', message: 'Room not found' }, { status: 404 });
+      }
+      const memberId = clampText(url.searchParams.get('memberId'), 48);
+      if (!memberId) {
+        return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Missing memberId' }, { status: 400 });
+      }
+      const exists =
+        this.verifies(memberId, request.headers.get('X-Seat-Token')) &&
+        this.getMembers().some((m) => m.id === memberId);
+      if (!exists) {
+        return Response.json({ ok: false, code: 'SEAT_REQUIRED', message: 'Not a member' }, { status: 403 });
+      }
+      const limit = Number(url.searchParams.get('limit') ?? '20');
+      const beforeRaw = url.searchParams.get('before');
+      const beforeCreatedAt = beforeRaw !== null && beforeRaw !== '' ? Number(beforeRaw) : null;
+      const beforeId = clampText(url.searchParams.get('beforeId'), 64) || null;
+      const page = this.getWallNotesPage(limit, beforeCreatedAt, beforeId);
+      return Response.json({ ok: true, ...page });
     }
 
     // HTTPS Fallback: Poll snapshot + heartbeat
@@ -2072,7 +2186,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           }
         }
       }
-      if (!meta.mNextDayReturn && now - meta.createdAt >= 20 * 3600 * 1000) {
+      const elapsed = now - meta.createdAt;
+      if (!meta.mNextDayReturn && elapsed >= 20 * 3600 * 1000 && elapsed < 48 * 3600 * 1000) {
         meta.mNextDayReturn = true;
         this.setKV('meta', meta);
         this.recordFunnelHit(meta.createdAt, 'next_day_return');
@@ -2560,9 +2675,6 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           note.id,
           JSON.stringify(note),
           now
-        );
-        this.sql.exec(
-          'DELETE FROM wall_notes WHERE id NOT IN (SELECT id FROM wall_notes ORDER BY created_at DESC LIMIT 16)'
         );
         this.addWarmth(WARMTH_REWARDS.note);
         this.broadcastSnapshots();
@@ -3084,9 +3196,6 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
               JSON.stringify(trophyNote),
               now
             );
-            this.sql.exec(
-              'DELETE FROM wall_notes WHERE id NOT IN (SELECT id FROM wall_notes ORDER BY created_at DESC LIMIT 16)'
-            );
           }
           this.addWarmth(WARMTH_REWARDS.prompt);
         } else if (game.moveCount >= GOMOKU_SIZE * GOMOKU_SIZE) {
@@ -3231,10 +3340,17 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         const text = clampText(msg.text, 60);
         if (!text) break;
         const list = this.getBucketList();
+        const itemId = validToken(msg.requestId)
+          ? `${memberId}:${msg.requestId}`
+          : crypto.randomUUID().slice(0, 10);
+        if (list.some((i) => i.id === itemId)) {
+          this.broadcastSnapshots();
+          break;
+        }
         if (list.length >= 30) break;
         const sender = this.getMembers().find((m) => m.id === memberId);
         const item: BucketItem = {
-          id: crypto.randomUUID().slice(0, 10),
+          id: itemId,
           text,
           createdBy: memberId,
           createdByName: sender?.nickname ?? 'Guest',
@@ -3325,8 +3441,16 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           } else {
             durMin = Math.min(Math.max(durMin, 5), 180);
           }
+          const logId = validToken(msg.requestId)
+            ? `${memberId}:${msg.requestId}`
+            : crypto.randomUUID().slice(0, 10);
+          const logs = this.getWorkoutLogs();
+          if (logs.some((l) => l.id === logId)) {
+            this.broadcastSnapshots();
+            break;
+          }
           const logItem: WorkoutLogItem = {
-            id: crypto.randomUUID().slice(0, 10),
+            id: logId,
             activity: finalAct,
             customLabel: finalCustomLabel,
             durationMin: durMin,
@@ -3337,7 +3461,6 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
             cheeredBy: [],
             createdAt: now,
           };
-          const logs = this.getWorkoutLogs();
           this.setKV('workout_logs', [logItem, ...logs].slice(0, 18));
           this.addWarmth(WARMTH_REWARDS.focus);
           this.broadcastSnapshots();
@@ -3368,8 +3491,16 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         if (!text) break;
         const mealType: MealTypeId = VALID_MEAL_TYPES.has(msg.mealType) ? msg.mealType : 'lunch';
         const tag: MealTagId = VALID_MEAL_TAGS.has(msg.tag) ? msg.tag : 'balanced';
+        const mealId = validToken(msg.requestId)
+          ? `${memberId}:${msg.requestId}`
+          : crypto.randomUUID().slice(0, 10);
+        const logs = this.getMealLogs();
+        if (logs.some((l) => l.id === mealId)) {
+          this.broadcastSnapshots();
+          break;
+        }
         const item: MealLogItem = {
-          id: crypto.randomUUID().slice(0, 10),
+          id: mealId,
           mealType,
           tag,
           text,
@@ -3379,7 +3510,6 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           cheers: {},
           createdAt: now,
         };
-        const logs = this.getMealLogs();
         this.setKV('meal_logs', [item, ...logs].slice(0, 24));
         this.addWarmth(WARMTH_REWARDS.note);
         this.broadcastSnapshots();
@@ -3434,10 +3564,9 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
 
   private async validateAndJoin(
     meta: RoomMetaStored,
-    msg: Extract<ClientMessage, { type: 'join' }>,
-    allowLegacyMigration = false
+    msg: Extract<ClientMessage, { type: 'join' }>
   ): Promise<
-    | { ok: true; memberId: string; migratedSeatToken?: string }
+    | { ok: true; memberId: string }
     | {
         ok: false;
         code:
@@ -3460,12 +3589,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     }
 
     const validSeatToken = validToken(msg.seatToken) ? msg.seatToken : null;
-    const canAttemptLegacy =
-      allowLegacyMigration &&
-      !msg.seatToken &&
-      !msg.newSeat &&
-      /^[a-z0-9]{8,48}$/i.test(memberId);
-    if ((!validSeatToken && !canAttemptLegacy) || !/^[a-z0-9]{8,48}$/i.test(memberId)) {
+    if (!validSeatToken || !/^[a-z0-9]{8,48}$/i.test(memberId)) {
       return { ok: false, code: 'SEAT_REQUIRED', message: 'Verify your personal seat code' };
     }
     // Read membership after awaiting crypto so concurrent HTTP and WS joins see the same seat.
@@ -3478,20 +3602,9 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     const existingMember = existingMembers.find((m) => m.id === memberId) ?? null;
     const isReturning = Boolean(existingMember);
 
-    let migratedSeatToken: string | undefined;
-    if (
-      canAttemptLegacy &&
-      existingMember &&
-      this.getKV<string>(`seat:${memberId}`) === null &&
-      existingMember.nickname.trim().toLowerCase() === nickname.trim().toLowerCase()
-    ) {
-      migratedSeatToken = crypto.randomUUID();
-      this.issueToken(memberId, migratedSeatToken);
-    }
-
     const mayJoin = isReturning
-      ? Boolean(migratedSeatToken) || this.verifies(memberId, validSeatToken)
-      : Boolean(validSeatToken) && msg.newSeat && !this.getKV<string>(`seat:${memberId}`);
+      ? this.verifies(memberId, validSeatToken)
+      : Boolean(msg.newSeat) && !this.getKV<string>(`seat:${memberId}`);
     if (!mayJoin) {
       return { ok: false, code: 'SEAT_REQUIRED', message: 'Verify your personal seat code' };
     }
@@ -3529,7 +3642,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     }
     const now = Date.now();
     if (isReturning) {
-      if (!meta.mNextDayReturn && now - meta.createdAt >= 20 * 3600 * 1000) {
+      const elapsed = now - meta.createdAt;
+      if (!meta.mNextDayReturn && elapsed >= 20 * 3600 * 1000 && elapsed < 48 * 3600 * 1000) {
         meta.mNextDayReturn = true;
         this.setKV('meta', meta);
         this.recordFunnelHit(meta.createdAt, 'next_day_return');
@@ -3576,7 +3690,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     }
 
     this.stateSeq++;
-    return { ok: true, memberId, migratedSeatToken };
+    return { ok: true, memberId };
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
