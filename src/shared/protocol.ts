@@ -73,6 +73,15 @@ export interface HallwayWindow {
   createdAt: number;
 }
 
+export interface DailyFunnelRow {
+  day: string;
+  created: number;
+  inviteOpened: number;
+  secondJoined: number;
+  bothInteracted: number;
+  nextDayReturn: number;
+}
+
 export interface FeedbackItem {
   id: string;
   category: FeedbackCategory;
@@ -438,6 +447,8 @@ export interface RoomSnapshot {
   serverNow?: number;
   hasPasscode: boolean;
   locked: boolean;
+  closed?: boolean;
+  closedAt?: number;
   isPublicHallway?: boolean;
   warmthPoints: number;
   members: RoomMember[];
@@ -494,6 +505,8 @@ export interface RoomMetaResponse {
   vibe?: RelationshipVibe;
   hasPasscode?: boolean;
   locked?: boolean;
+  closed?: boolean;
+  closedAt?: number;
   memberCount?: number;
   onlineCount?: number;
   partnerOnline?: boolean;
@@ -693,6 +706,9 @@ export type ClientMessage =
     }
   | {
       type: 'release_partner_seat';
+    }
+  | {
+      type: 'close_room';
     }
   | {
       type: 'start_quiz';

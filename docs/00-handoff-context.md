@@ -130,7 +130,9 @@
 
 ## 3. 当前状态与下一步计划
 
-**v2.13.5（已提交待发布）**。1）**点击性能与加载提速**：`vite.config.ts` 合并 `lucide-react` 为 `vendor-icons` 消除 15+ 碎图标请求，全站弹窗替换 `<Suspense fallback={null}>` 为即时 `ModalLoadingFallback` 并在首页/房内空闲预取高频弹窗，`useNookSocket.ts` 新增房内互动 0ms 乐观更新；2）**修复发版卡 loading**：升级 `sw.js` 至 `twonook-static-v2` 清理旧缓存并禁止缓存 HTML 回退页，`main.tsx` 增加 `vite:preloadError` 自动刷新与 `AppErrorBoundary`，补齐老座位引导重试与 `JoinRoomView.tsx` 12 秒加载超时。
+**v2.14 已于 2026-12-17 全量上线**。完成面向真实留存与转化的 4 项收口升级：1）`LandingView.tsx` 彻底分流老用户「欢迎回来」主舞台（优先展示在线/待回应/新纸条角落+列表）与新用户极简建房首屏；2）`MemoryTimeline.tsx` 升级真实故事短句+点击直达，`SyncQuizPanel.tsx` 战报顶部拎出最有趣的分歧/同频题并统一全站 30 秒承诺；3）新增 `close_room` 服务端真实关闭房间（「和平结束本次相遇」，双方温和结束页+7天自动清理）与破冰房一键转长期角落；4）在 `__feedback_inbox__` DO 新增 `daily_metrics` 匿名每日漏斗计数表（零 PII / 零迁移改动）并在 `/admin/feedback` 展示近 7 天转化率与 14 天趋势看板。已通过 `npm test` 全套 24 项回归验证。
+
+**v2.13.5 已于 2026-12-17 全量上线**。1）**点击性能与加载提速**：`vite.config.ts` 合并 `lucide-react` 为 `vendor-icons` 消除 15+ 碎图标请求，全站弹窗替换 `<Suspense fallback={null}>` 为即时 `ModalLoadingFallback` 并在首页/房内空闲预取高频弹窗，`useNookSocket.ts` 新增房内互动 0ms 乐观更新；2）**修复发版卡 loading**：升级 `sw.js` 至 `twonook-static-v2` 清理旧缓存并禁止缓存 HTML 回退页，`main.tsx` 增加 `vite:preloadError` 自动刷新与 `AppErrorBoundary`，补齐老座位引导重试与 `JoinRoomView.tsx` 12 秒加载超时。
 
 **v2.13.4 已于 2026-12-17 全量上线**。补齐 `v2.11` 之前存量老座位（`seat:${memberId}` 从未签发过）的一次性安全自动迁移：在旧版云端角落簿「重新检查座位 / 确认合并 / 立即同步 / 升级个人钥匙」及原设备直接进房时，服务端自动为未迁移老座位一次性签发首个 `seatToken` 并落盘，签发后立即进入 `v2.11+` 严格凭据模式，不影响任何 `v2.11+` 房间或已轮换座位；已通过 `npm run test:upgrade` 完整真 `v2.10` SQLite 升级演练与 24 项回归。
 

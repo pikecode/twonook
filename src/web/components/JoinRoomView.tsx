@@ -586,6 +586,27 @@ export function JoinRoomView({
                 {t(lang, '去留一个新角落', 'Create a new nook')}
               </button>
             </div>
+          ) : meta.closed ? (
+            <div className="py-6 text-center space-y-4">
+              <h2 className="font-serif-editorial text-2xl font-semibold">
+                {t(lang, '这次相遇已安静结束', 'This encounter has gently ended')}
+              </h2>
+              <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                {t(
+                  lang,
+                  '这个角落已被关闭，不再接收新的消息或互动。你可以随时回到首页点亮一扇新的窗台。',
+                  'This nook has been closed and no longer accepts new interactions. You can open a fresh nook anytime.'
+                )}
+              </p>
+              <button
+                type="button"
+                onClick={onBackHome}
+                className="min-h-[44px] px-6 rounded-full text-sm font-semibold cursor-pointer"
+                style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+              >
+                {t(lang, '返回首页', 'Back to Home')}
+              </button>
+            </div>
           ) : showReclaim ? (
             <div className="space-y-4">
               <h1 className="font-serif-editorial text-xl font-semibold">

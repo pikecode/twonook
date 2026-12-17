@@ -77,6 +77,19 @@ export function LandingView({
   const [createError, setCreateError] = useState<string | null>(null);
 
   const [cardMode, setCardMode] = useState<'create' | 'join' | 'reclaim'>('create');
+  const [returningFormOpen, setReturningFormOpen] = useState(false);
+  const [closedNotice, setClosedNotice] = useState<boolean>(() => {
+    try {
+      const flag = sessionStorage.getItem('twonook:closed-nook-notice');
+      if (flag) {
+        sessionStorage.removeItem('twonook:closed-nook-notice');
+        return true;
+      }
+    } catch {
+      // ignore
+    }
+    return false;
+  });
   const [singleRoom, setSingleRoom] = useState(false);
   const recovering = cardMode === 'reclaim';
   const [joinCode, setJoinCode] = useState('');
@@ -270,7 +283,63 @@ export function LandingView({
     setRecentRooms((prev) => prev.filter((r) => r.roomId !== roomId));
   };
 
-  const resume = recentRooms.find(r => roomStatuses[r.roomId]?.exists !== false);
+  const resume = (() => {
+    const alive = recentRooms.filter((r) => {
+      const st = roomStatuses[r.roomId];
+      return st?.exists !== false && !st?.closed;
+    });
+    if (alive.length === 0) return undefined;
+    const now = Date.now();
+    let best = alive[0];
+    let bestScore = -1;
+    for (const r of alive) {
+      const st = roomStatuses[r.roomId];
+      let score = 0;
+      if (st?.partnerOnline) score += 4;
+      if (st?.promptWaitingOnMe || st?.capsuleNeedsAttention) score += 3;
+      if (st?.latestWhisper && now - st.latestWhisper.createdAt < 48 * 3600 * 1000) score += 2;
+      if (score > bestScore) {
+        bestScore = score;
+        best = r;
+      }
+    }
+    return best;
+  })();
+
+  const resumeStatus = resume ? roomStatuses[resume.roomId] : undefined;
+  const resumePartnerName =
+    resume?.customLabel ||
+    resumeStatus?.partnerSummary?.nickname ||
+    resume?.partnerName ||
+    (resume ? `#${resume.roomId.toUpperCase()}` : '');
+  const resumeHook = (() => {
+    if (!resume) return '';
+    const st = resumeStatus;
+    if (st?.partnerOnline) {
+      return t(lang, '此刻在线 · 正在角落里等你', 'Online now · waiting in the nook');
+    }
+    if (st?.promptWaitingOnMe) {
+      return t(lang, 'TA 锁好了答案，等你来翻牌', 'Waiting for your answer to flip');
+    }
+    if (st?.capsuleNeedsAttention) {
+      return t(lang, '有一封慢递信等你查看', 'A slow letter is ready to open');
+    }
+    if (st?.latestWhisper?.text) {
+      const snippet = st.latestWhisper.text.slice(0, 22);
+      return t(lang, `留了纸条：「${snippet}」`, `Left a note: “${snippet}”`);
+    }
+    const lastSeen = st?.partnerSummary?.lastSeenAt ?? st?.lastActivityAt;
+    if (lastSeen) {
+      const mins = Math.max(0, Math.floor((Date.now() - lastSeen) / 60000));
+      if (mins < 3) return t(lang, '刚刚还来过', 'Was just here');
+      if (mins < 60) return t(lang, `${mins} 分钟前来过`, `Visited ${mins}m ago`);
+      const hrs = Math.floor(mins / 60);
+      if (hrs < 24) return t(lang, `${hrs} 小时前来过`, `Visited ${hrs}h ago`);
+    }
+    return t(lang, '窗台一切如常，随时可以推门回去', 'Everything is right where you left it');
+  })();
+  const isReturningUser = recentRooms.length > 0;
+  const showFormCard = !isReturningUser || returningFormOpen;
   const currentAvatarLabel = AVATARS.find((a) => a.id === avatar);
 
   return (
@@ -314,6 +383,29 @@ export function LandingView({
 
       {/* Main Editorial Two-Column Sanctuary (Single Column on Mobile, Above-the-Fold CTA on Both!) */}
       <main className="flex-1 w-full max-w-5xl mx-auto px-4 py-2.5 sm:py-6 space-y-6">
+        {closedNotice && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center gap-3 p-3 rounded-xl text-sm"
+            style={{ backgroundColor: 'var(--sage-soft)', border: '1px solid var(--border-warm)' }}
+          >
+            <span className="flex-1 text-xs leading-relaxed">
+              {t(
+                lang,
+                '已安静结束本次相遇并关闭角落，对方打开时会收到温和提示。',
+                'Encounter ended gently. This nook is now closed.'
+              )}
+            </span>
+            <button
+              type="button"
+              className="min-h-[40px] px-2 text-xs font-semibold cursor-pointer"
+              style={{ color: 'var(--sage)' }}
+              onClick={() => setClosedNotice(false)}
+            >
+              {t(lang, '知道了', 'Got it')}
+            </button>
+          </div>
+        )}
         {report && (
           <div role="status" className="flex flex-wrap items-center gap-3 p-3 rounded-xl text-sm" style={{backgroundColor:'var(--bg-card)'}}>
             <span className="flex-1">{report.state === 'failed'
@@ -389,47 +481,146 @@ export function LandingView({
             </dl>
           </section>
 
-          {/* Right Column: Compact 3-Second Create Form (Primary CTA squarely above the fold on 390x844!) */}
+          {/* Right Column: Returning-User Welcome Home OR New-User 3-Second Create Form */}
           <section className="lg:col-span-5 space-y-4">
-            {resume && (
-              <button type="button" onClick={() => { audioEngine.stop(); onEnterRoom(resume.roomId); }}
-                className="w-full flex items-center gap-3 text-left rounded-2xl px-4 py-3 cursor-pointer"
-                style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-xs">{t(lang, '回到上次的角落', 'Continue your last nook')}</span>
-                  <strong className="block truncate">{resume.customLabel || roomStatuses[resume.roomId]?.partnerSummary?.nickname || resume.partnerName || '#' + resume.roomId.toUpperCase()}</strong>
-                </span>
-                <ArrowRight aria-hidden="true" className="w-5 h-5" />
-              </button>
+            {isReturningUser && (
+              <div className="nook-stage rounded-[20px] p-4 sm:p-5 space-y-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 className="font-serif-editorial text-lg font-semibold truncate">
+                      {savedProfile?.nickname
+                        ? t(lang, `${savedProfile.nickname}，欢迎回来`, `Welcome back, ${savedProfile.nickname}`)
+                        : t(lang, '欢迎回到你的角落', 'Welcome back')}
+                    </h2>
+                    <p className="text-xs mt-0.5" style={{ color: 'var(--ink-soft)' }}>
+                      {t(lang, `本机保存了 ${recentRooms.length} 个角落`, `${recentRooms.length} saved ${recentRooms.length === 1 ? 'nook' : 'nooks'} here`)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowVault(true)}
+                    className="inline-flex items-center gap-1 min-h-[40px] px-2.5 rounded-full text-xs font-medium shrink-0 cursor-pointer"
+                    style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}
+                  >
+                    <Cloud size={14} aria-hidden="true" />
+                    <span className="max-w-[100px] truncate">
+                      {vaultCode
+                        ? isSession(vaultCode)
+                          ? t(lang, '个人钥匙', 'My key')
+                          : vaultAlias || t(lang, '云端已绑定', 'Linked')
+                        : t(lang, '备份/找回', 'Backup')}
+                    </span>
+                  </button>
+                </div>
+
+                {resume && (
+                  <div
+                    className="rounded-2xl p-3.5 space-y-3"
+                    style={{ backgroundColor: 'var(--bg-muted)', border: '1px solid var(--border-warm)' }}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 relative"
+                        style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-warm)' }}
+                      >
+                        <AvatarIcon
+                          avatar={resumeStatus?.partnerSummary?.avatar ?? avatar}
+                          size={30}
+                        />
+                        {resumeStatus?.partnerOnline && (
+                          <span
+                            aria-hidden="true"
+                            className="w-2.5 h-2.5 rounded-full absolute -top-0.5 -right-0.5 ring-2 ring-white"
+                            style={{ backgroundColor: 'var(--sage-fill)' }}
+                          />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-semibold truncate">
+                          {resume.customLabel
+                            ? resume.customLabel
+                            : resumeStatus?.partnerSummary?.nickname || resume.partnerName
+                            ? t(lang, `与 ${resumePartnerName} 的角落`, `Nook with ${resumePartnerName}`)
+                            : resumePartnerName}
+                        </div>
+                        <p className="text-xs truncate mt-0.5" style={{ color: 'var(--ink-soft)' }}>
+                          {resumeHook}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.stop();
+                        onEnterRoom(resume.roomId);
+                      }}
+                      className="w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold cursor-pointer transition-transform active:scale-[0.99]"
+                      style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                    >
+                      <span>{t(lang, '回到上次的角落', 'Continue your last nook')}</span>
+                      <ArrowRight aria-hidden="true" className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
+                <NookListContent
+                  lang={lang}
+                  rooms={recentRooms}
+                  statuses={roomStatuses}
+                  loading={refreshingStatuses}
+                  vaultCode={vaultCode}
+                  onOpenVault={() => setShowVault(true)}
+                  onSelectRoom={(id) => {
+                    audioEngine.stop();
+                    onEnterRoom(id);
+                  }}
+                  onRemoveRoom={handleForgetRoom}
+                  onRefresh={() => void refreshRoomStatuses(recentRooms)}
+                />
+              </div>
             )}
-            <div className="nook-stage rounded-[20px] p-4 sm:p-5 space-y-3">
+
+            <div className={`${isReturningUser ? 'nook-card' : 'nook-stage'} rounded-[20px] p-4 sm:p-5 space-y-3`}>
               <div
                 role="group"
                 aria-label={t(lang, '选择进入方式', 'Choose how to enter')}
                 className="grid grid-cols-3 gap-1 p-1 rounded-2xl"
                 style={{ backgroundColor: 'var(--bg-muted)' }}
               >
-                {(['create', 'join', 'reclaim'] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    aria-pressed={cardMode === mode}
-                    onClick={() => { setCardMode(mode); setJoinError(null); setSingleRoom(false); }}
-                    className="min-h-[40px] rounded-xl text-xs font-semibold cursor-pointer transition-colors"
-                    style={{
-                      backgroundColor: cardMode === mode ? 'var(--bg-card)' : 'transparent',
-                      color: cardMode === mode ? 'var(--ink)' : 'var(--ink-soft)',
-                      boxShadow: cardMode === mode ? '0 1px 4px rgba(0,0,0,0.08)' : 'none',
-                    }}
-                  >
-                    {mode === 'create' ? t(lang, '点亮新角落', 'Create')
-                      : mode === 'join' ? t(lang, '输房号进入', 'Join')
-                      : t(lang, '找回角落', 'Recover')}
-                  </button>
-                ))}
+                {(['create', 'join', 'reclaim'] as const).map((mode) => {
+                  const active = showFormCard && cardMode === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        if (isReturningUser && returningFormOpen && cardMode === mode) {
+                          setReturningFormOpen(false);
+                        } else {
+                          setCardMode(mode);
+                          setReturningFormOpen(true);
+                        }
+                        setJoinError(null);
+                        setSingleRoom(false);
+                      }}
+                      className="min-h-[40px] rounded-xl text-xs font-semibold cursor-pointer transition-colors"
+                      style={{
+                        backgroundColor: active ? 'var(--bg-card)' : 'transparent',
+                        color: active ? 'var(--ink)' : 'var(--ink-soft)',
+                        boxShadow: active ? '0 1px 4px rgba(0,0,0,0.08)' : 'none',
+                      }}
+                    >
+                      {mode === 'create' ? t(lang, '点亮新角落', 'Create')
+                        : mode === 'join' ? t(lang, '输房号进入', 'Join')
+                        : t(lang, '找回角落', 'Recover')}
+                    </button>
+                  );
+                })}
               </div>
 
-              {cardMode !== 'create' ? (
+              {showFormCard && (cardMode !== 'create' ? (
                 <form onSubmit={(e) => void handleJoinByCode(e)} className="space-y-3.5 pt-1">
                   {recovering && (<>
                     <p className="text-sm">{t(lang, '用专属名和个人密码，一次找回已关联的座位。', 'Recover linked seats with your personal name and password.')}</p>
@@ -768,29 +959,16 @@ export function LandingView({
                   }}
                 />
               )}
+              <p className="text-[11px] text-center leading-relaxed" style={{ color: 'var(--ink-faint)' }}>
+                {t(
+                  lang,
+                  '免下载免注册 · 默认保留 90 天，随时可安静关闭角落',
+                  'No app or signup · Kept for 90 quiet days, close anytime'
+                )}
+              </p>
                 </form>
-              )}
+              ))}
             </div>
-
-            {/* Recent 1-on-1 Nooks (Only rendered when the user actually has saved nooks — no duplicate Restore bar!) */}
-            {recentRooms.length > 0 && (
-              <div className="nook-card rounded-[20px] p-4">
-                <NookListContent
-                  lang={lang}
-                  rooms={recentRooms}
-                  statuses={roomStatuses}
-                  loading={refreshingStatuses}
-                  vaultCode={vaultCode}
-                  onOpenVault={() => setShowVault(true)}
-                  onSelectRoom={(id) => {
-                    audioEngine.stop();
-                    onEnterRoom(id);
-                  }}
-                  onRemoveRoom={handleForgetRoom}
-                  onRefresh={() => void refreshRoomStatuses(recentRooms)}
-                />
-              </div>
-            )}
           </section>
         </div>
 
