@@ -4,6 +4,13 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.13.5] - 2026-12-17（已上线）
+
+- 修复发版后老页面 / iOS Safari 因 Service Worker 缓存污染导致的无限 loading 问题：
+  - 将 `public/sw.js` 缓存升级为 `twonook-static-v2`（自动清理旧缓存），严禁缓存 `text/html` 回退内容到 `/assets/*`、不再缓存旧版 `index.html`；
+  - `src/web/main.tsx` 新增 `vite:preloadError` 监听与 `AppErrorBoundary`，检测到旧版分包失效时自动清理缓存并单次刷新（带防循环保护），失败时展示一键刷新兜底卡片；
+  - 补齐 `useNookSocket.ts` 无 `seatToken` 老座位 HTTP 引导失败自动重试，及 `JoinRoomView.tsx` 房间元数据请求 12 秒超时兜底。
+
 ## [v2.13.4] - 2026-12-17（已上线）
 
 - 新增 `v2.11` 之前存量老座位的一次性安全自动迁移：仅对服务端 SQLite 中存在对应成员且从未签发过 `seat:${memberId}` 的老房间生效。
