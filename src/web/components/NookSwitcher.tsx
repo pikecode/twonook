@@ -106,20 +106,28 @@ export function NookSwitcher({
     return () => window.removeEventListener('twonook:vault-updated', onVaultUpdated);
   }, [fetchStatuses, open]);
 
-  // Gentle background check every 25s when user has >= 2 nooks so other conversations never go unnoticed
+  // Gentle background check after room settles (4.5s delay, then every 30s) so multi-room status
+  // polling never competes with initial room join, WS upgrade, or tab prefetch on mobile networks.
   useEffect(() => {
     const recent = loadRecentRooms();
     setRooms(recent);
     if (recent.length < 2) return;
 
-    void fetchStatuses(false, true, true);
     let round = 0;
+    const initialTimer = window.setTimeout(() => {
+      if (!document.hidden) {
+        void fetchStatuses(false, true, false);
+      }
+    }, 4500);
     const timer = window.setInterval(() => {
       if (!document.hidden) {
         void fetchStatuses(false, true, ++round % 6 === 0);
       }
-    }, 25_000);
-    return () => window.clearInterval(timer);
+    }, 30_000);
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(timer);
+    };
   }, [currentRoomId, fetchStatuses]);
 
   const otherFollowUpCount = useMemo(() => {

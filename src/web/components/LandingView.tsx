@@ -166,6 +166,14 @@ export function LandingView({
     return () => window.removeEventListener('twonook:vault-updated', syncAndReload);
   }, [refreshRoomStatuses]);
 
+  // Warm up RoomView right after Landing paints so entering/creating a nook is instant
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void import('./RoomView');
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   useEffect(() => {
     if (recentRooms.length === 0) return;
     void refreshRoomStatuses(recentRooms);

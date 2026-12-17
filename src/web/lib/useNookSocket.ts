@@ -105,6 +105,7 @@ export function useNookSocket({
 
   const applySnapshot = useCallback((next: RoomSnapshot, viewerId: string, fromPoll = false) => {
     if (next.revision < revisionRef.current) return;
+    if (fromPoll && next.revision === revisionRef.current) return;
     revisionRef.current = next.revision;
     lastRevRef.current = next.rev ?? null;
     setSelfId(viewerId);
@@ -290,6 +291,208 @@ export function useNookSocket({
             ...(typeof msg.locked === 'boolean' ? { locked: msg.locked } : {}),
             ...(msg.vibe ? { vibe: msg.vibe } : {}),
           };
+        case 'gomoku_move': {
+          const idx = msg.index;
+          if (!Number.isInteger(idx) || idx < 0 || idx >= 121) return prev;
+          const existing = prev.gomoku;
+          const p1Id = existing?.player1Id ?? me;
+          const p2Id =
+            existing?.player2Id ??
+            (p1Id === me ? prev.members.find((m) => m.id !== me)?.id ?? null : me);
+          const myStone: 1 | 2 = p1Id === me ? 1 : 2;
+          const curBoard = existing?.board ? [...existing.board] : Array<number>(121).fill(0);
+          if (existing && (existing.winner !== 0 || existing.turn !== myStone)) return prev;
+          if (curBoard[idx] !== 0) return prev;
+          curBoard[idx] = myStone;
+          return {
+            ...prev,
+            gomoku: {
+              gameId: existing?.gameId ?? `opt-${Date.now()}`,
+              board: curBoard,
+              player1Id: p1Id,
+              player2Id: p2Id,
+              turn: myStone === 1 ? 2 : 1,
+              lastMove: idx,
+              winner: 0,
+              winningLine: [],
+              moveCount: (existing?.moveCount ?? 0) + 1,
+              scores: existing?.scores ?? {},
+              lastPrize: existing?.lastPrize,
+              updatedAt: Date.now(),
+            },
+          };
+        }
+        case 'gomoku_reset': {
+          const existing = prev.gomoku;
+          if (!existing) return prev;
+          const swap = Boolean(msg.swapFirst && existing.player2Id);
+          return {
+            ...prev,
+            gomoku: {
+              ...existing,
+              board: Array<number>(121).fill(0),
+              player1Id: swap && existing.player2Id ? existing.player2Id : existing.player1Id,
+              player2Id: swap && existing.player2Id ? existing.player1Id : existing.player2Id,
+              turn: 1,
+              lastMove: null,
+              winner: 0,
+              winningLine: [],
+              moveCount: 0,
+              updatedAt: Date.now(),
+            },
+          };
+        }
+        case 'set_focus': {
+          if (msg.action === 'start') {
+            const dur = Math.min(Math.max(Number(msg.durationSec) || 1500, 60), 7200);
+            const now = Date.now();
+            return {
+              ...prev,
+              focus: {
+                active: true,
+                durationSec: dur,
+                startedAt: now,
+                endsAt: now + dur * 1000,
+                startedBy: me,
+                label: msg.label ?? '',
+              },
+            };
+          }
+          return {
+            ...prev,
+            focus: {
+              ...prev.focus,
+              active: false,
+              startedAt: null,
+              endsAt: null,
+            },
+          };
+        }
+        case 'workout_action': {
+          if (msg.action === 'start') {
+            const dur = Math.min(Math.max(Number(msg.durationSec) || 900, 300), 5400);
+            const now = Date.now();
+            return {
+              ...prev,
+              workoutSession: {
+                active: true,
+                activity: msg.activity ?? 'run',
+                customLabel: msg.customLabel?.trim().slice(0, 24) || undefined,
+                durationSec: dur,
+                startedAt: now,
+                endsAt: now + dur * 1000,
+                startedBy: me,
+              },
+            };
+          }
+          if (msg.action === 'stop' || msg.action === 'complete') {
+            return {
+              ...prev,
+              workoutSession: prev.workoutSession
+                ? { ...prev.workoutSession, active: false, startedAt: null, endsAt: null }
+                : null,
+            };
+          }
+          return prev;
+        }
+        case 'doodle_undo': {
+          const isPic = msg.board === 'pictionary';
+          const list = isPic ? [...(prev.pictionaryStrokes ?? [])] : [...prev.doodleStrokes];
+          for (let i = list.length - 1; i >= 0; i--) {
+            if (list[i].authorId === me) {
+              list.splice(i, 1);
+              break;
+            }
+          }
+          return isPic ? { ...prev, pictionaryStrokes: list } : { ...prev, doodleStrokes: list };
+        }
+        case 'doodle_clear':
+          return msg.board === 'pictionary'
+            ? { ...prev, pictionaryStrokes: [] }
+            : { ...prev, doodleStrokes: [] };
+        case 'cat_interact': {
+          const selfName = prev.members.find((m) => m.id === me)?.nickname ?? '';
+          const cur = prev.catCompanion ?? { name: '橘团', accessory: 'none', treatCount: 0 };
+          return {
+            ...prev,
+            catCompanion: {
+              ...cur,
+              ...(msg.action === 'feed' ? { treatCount: cur.treatCount + 1 } : {}),
+              ...(msg.action === 'dress' && msg.accessory ? { accessory: msg.accessory } : {}),
+              ...(msg.action === 'rename' && msg.name?.trim() ? { name: msg.name.trim().slice(0, 14) } : {}),
+              lastAction: {
+                type: msg.action,
+                byId: me,
+                byName: selfName,
+                at: Date.now(),
+              },
+            },
+          };
+        }
+        case 'draw_daily_fortune': {
+          const cur = prev.dailyFortune;
+          if (!cur || cur.drawnByIds.includes(me)) return prev;
+          return {
+            ...prev,
+            dailyFortune: { ...cur, drawnByIds: [...cur.drawnByIds, me] },
+          };
+        }
+        case 'react_prompt': {
+          if (!prev.promptRound || prev.promptRound.roundId !== msg.roundId) return prev;
+          return {
+            ...prev,
+            promptRound: {
+              ...prev.promptRound,
+              reactions: {
+                ...prev.promptRound.reactions,
+                [`${me}:${msg.targetMemberId}`]: msg.reaction,
+              },
+            },
+          };
+        }
+        case 'pictionary_stop':
+          return { ...prev, pictionary: null };
+        case 'bucket_add': {
+          const clean = msg.text.trim();
+          if (!clean) return prev;
+          const selfName = prev.members.find((m) => m.id === me)?.nickname ?? '';
+          return {
+            ...prev,
+            bucketList: [
+              {
+                id: `opt-bucket-${Date.now()}`,
+                text: clean,
+                createdBy: me,
+                createdByName: selfName,
+                createdAt: Date.now(),
+                done: false,
+              },
+              ...(prev.bucketList ?? []),
+            ],
+          };
+        }
+        case 'meal_add': {
+          const clean = msg.text.trim();
+          if (!clean) return prev;
+          const selfMember = prev.members.find((m) => m.id === me);
+          return {
+            ...prev,
+            mealLogs: [
+              {
+                id: `opt-meal-${Date.now()}`,
+                authorId: me,
+                authorName: selfMember?.nickname ?? '',
+                authorAvatar: selfMember?.avatar ?? 'cat',
+                mealType: msg.mealType,
+                tag: msg.tag,
+                text: clean,
+                createdAt: Date.now(),
+                cheers: {},
+              },
+              ...(prev.mealLogs ?? []),
+            ],
+          };
+        }
         default:
           return prev;
       }
