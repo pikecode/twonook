@@ -58,7 +58,7 @@ export type SillPokeTarget = 'lamp' | 'tea' | 'chime' | 'aroma' | 'vinyl' | 'tre
 
 export type ReactionId = 'heart' | 'leaf' | 'sparkle' | 'laugh';
 
-export type FeedbackCategory = 'idea' | 'bug' | 'love';
+export type FeedbackCategory = 'idea' | 'bug' | 'love' | 'report';
 
 export type HallwayIntent = 'prompt' | 'rain' | 'doodle' | 'quiet';
 
@@ -91,11 +91,19 @@ export interface VaultRoomEntry {
   vibe?: string;
   lastVisitedAt: number;
   memberId?: string;
+  seatToken?: string;
   nickname?: string;
   avatar?: AvatarId;
 }
 
+export type VaultSeatStatus = 'conflict' | 'missing' | 'needs_key' | 'expired' | 'verified' | 'unchecked';
+
 export interface VaultSyncResponse {
+  credentialCount?: number;
+  targetSeat?: VaultSeatStatus;
+  seatStates?: Record<string, VaultSeatStatus>;
+  linkedElsewhere?: string[];
+  count?: number;
   ok: boolean;
   code?: string;
   alias?: string;
@@ -103,6 +111,7 @@ export interface VaultSyncResponse {
   updatedAt?: number;
   error?: string;
   errorCode?:
+    | 'LOCAL_STORAGE'
     | 'VAULT_NOT_FOUND'
     | 'INVALID_CODE'
     | 'INVALID_ALIAS'
@@ -110,6 +119,7 @@ export interface VaultSyncResponse {
     | 'ALIAS_TAKEN'
     | 'ALIAS_NOT_FOUND'
     | 'PIN_INVALID'
+    | 'PIN_UNCHANGED'
     | 'RATE_LIMITED';
 }
 
@@ -423,6 +433,8 @@ export interface RoomSnapshot {
   vibe: RelationshipVibe;
   createdAt: number;
   rev?: string;
+  revision: number;
+  canReleaseSeat: boolean;
   serverNow?: number;
   hasPasscode: boolean;
   locked: boolean;
@@ -471,6 +483,7 @@ export interface CreateRoomRequest {
 }
 
 export interface CreateRoomResponse {
+  seatToken: string;
   roomId: string;
   memberId: string;
 }
@@ -532,6 +545,8 @@ export interface RoomMetaResponse {
 export type ClientMessage =
   | {
       type: 'join';
+      seatToken?: string;
+      newSeat?: boolean;
       memberId: string;
       nickname: string;
       avatar: AvatarId;
@@ -643,6 +658,7 @@ export type ClientMessage =
     }
   | {
       type: 'send_whisper';
+      requestId?: string;
       text: string;
     }
   | {
@@ -781,6 +797,7 @@ export type ServerMessage =
       code:
         | 'PASSCODE_REQUIRED'
         | 'PASSCODE_INVALID'
+        | 'SEAT_REQUIRED'
         | 'ROOM_LOCKED'
         | 'ROOM_FULL'
         | 'ROOM_NOT_FOUND'

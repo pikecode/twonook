@@ -33,7 +33,8 @@ export default defineConfig({
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:8787',
-        changeOrigin: true,
+        // Preserve the browser origin for WebAuthn in local development.
+        changeOrigin: false,
       },
       '/ws': {
         target: 'ws://127.0.0.1:8787',

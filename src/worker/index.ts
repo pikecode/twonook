@@ -9,6 +9,7 @@ import type {
   SoundTrackId,
 } from '../shared/protocol';
 import { checkHallwayTextSafety } from '../shared/safety';
+import { handleKeyRequest } from './personalKey';
 import { NookRoom } from './NookRoom';
 
 export { NookRoom };
@@ -128,6 +129,10 @@ export default {
       return Response.redirect(canonical.toString(), 301);
     }
 
+    if (url.pathname.startsWith('/api/key/')) {
+      return handleKeyRequest(request, env.NOOK_ROOMS, detectDeviceHint(request.headers.get('User-Agent') ?? ''));
+    }
+
     // Health check
     if (url.pathname === '/api/health') {
       return Response.json({ ok: true, service: 'twonook' });
@@ -165,14 +170,18 @@ export default {
         code?: string;
         rooms?: unknown[];
         removedRoomIds?: string[];
-        createIfMissing?: boolean;
+        preview?: boolean;
+        targetRoomId?: string;
+        checkSeats?: boolean;
       };
       try {
         body = (await request.json()) as {
           code?: string;
           rooms?: unknown[];
           removedRoomIds?: string[];
-          createIfMissing?: boolean;
+          preview?: boolean;
+          targetRoomId?: string;
+          checkSeats?: boolean;
         };
       } catch {
         return Response.json({ ok: false, errorCode: 'INVALID_CODE', error: 'Invalid JSON' }, { status: 400 });
@@ -192,7 +201,10 @@ export default {
         body: JSON.stringify({
           rooms: Array.isArray(body.rooms) ? body.rooms : [],
           removedRoomIds: Array.isArray(body.removedRoomIds) ? body.removedRoomIds : [],
-          createIfMissing: Boolean(body.createIfMissing),
+          createIfMissing: false,
+          preview: body.preview === true,
+          targetRoomId: body.targetRoomId,
+          checkSeats: body.checkSeats === true,
         }),
       });
       const data = (await res.json()) as Record<string, unknown>;
@@ -203,7 +215,8 @@ export default {
     }
 
     // Cloud Nook Book: bind a memorable alias + 4-6 digit PIN (creates or links to recovery code)
-    if (url.pathname === '/api/vault/bind-alias' && request.method === 'POST') {
+    if ((url.pathname === '/api/vault/bind-alias' || url.pathname === '/api/vault/change-pin') && request.method === 'POST') {
+      const changeOnly = url.pathname === '/api/vault/change-pin';
       let body: { alias?: string; pin?: string; code?: string; rooms?: unknown[] };
       try {
         body = (await request.json()) as { alias?: string; pin?: string; code?: string; rooms?: unknown[] };
@@ -224,8 +237,11 @@ export default {
           { status: 400 }
         );
       }
-      const candidateCode =
-        (typeof body.code === 'string' && normalizeVaultCode(body.code)) || generateVaultCode();
+      const linkedCode = typeof body.code === 'string' ? normalizeVaultCode(body.code) : null;
+      if (changeOnly && !linkedCode) {
+        return Response.json({ok:false, errorCode:'INVALID_CODE'}, {status:400});
+      }
+      const candidateCode = linkedCode || generateVaultCode();
       const aliasHash = await sha256Hex(`twonook-vault-alias:${alias.toLowerCase()}`);
       const aliasStub = env.NOOK_ROOMS.get(
         env.NOOK_ROOMS.idFromName(`__vault_alias_${aliasHash.slice(0, 24)}`)
@@ -233,7 +249,7 @@ export default {
       const bindRes = await aliasStub.fetch('https://nook.internal/internal/vault-alias/bind', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ alias, pin, recoveryCode: candidateCode }),
+        body: JSON.stringify({ alias, pin, recoveryCode: candidateCode, changeOnly }),
       });
       const bindData = (await bindRes.json()) as {
         ok?: boolean;
@@ -242,6 +258,11 @@ export default {
         errorCode?: string;
         error?: string;
       };
+      // A PIN-only change must neither create a book nor upload any device data.
+      if (changeOnly) {
+        return Response.json({ok: bindRes.ok && !!bindData.ok, errorCode:bindData.errorCode},
+          {status:bindRes.status, headers:{'Cache-Control':'no-store'}});
+      }
       if (!bindRes.ok || !bindData.ok || !bindData.recoveryCode) {
         return Response.json(bindData, {
           status: bindRes.status,
@@ -268,11 +289,11 @@ export default {
       );
     }
 
-    // Cloud Nook Book: restore & merge using memorable alias + 4-6 digit PIN
+    // Cloud Nook Book: preview recovery using memorable alias + 4-6 digit PIN
     if (url.pathname === '/api/vault/restore-alias' && request.method === 'POST') {
-      let body: { alias?: string; pin?: string; rooms?: unknown[] };
+      let body: { alias?: string; pin?: string; preview?: boolean; targetRoomId?: string };
       try {
-        body = (await request.json()) as { alias?: string; pin?: string; rooms?: unknown[] };
+        body = (await request.json()) as { alias?: string; pin?: string; preview?: boolean; targetRoomId?: string };
       } catch {
         return Response.json({ ok: false, errorCode: 'INVALID_ALIAS', error: 'Invalid JSON' }, { status: 400 });
       }
@@ -321,8 +342,9 @@ export default {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          rooms: Array.isArray(body.rooms) ? body.rooms : [],
-          createIfMissing: true,
+          preview: true,
+          targetRoomId: body.targetRoomId,
+          createIfMissing: false,
         }),
       });
       const syncData = (await syncRes.json()) as Record<string, unknown>;
@@ -376,6 +398,7 @@ export default {
       }
 
       const roomId = generateRoomId(8);
+      const seatToken = crypto.randomUUID();
       const memberId = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
       const intent: HallwayIntent = body.intent ?? 'quiet';
       const vibe = intent === 'rain' ? 'study' : 'icebreaker';
@@ -387,6 +410,7 @@ export default {
         body: JSON.stringify({
           roomId,
           memberId,
+          seatToken,
           nickname,
           avatar: body.avatar ?? 'cat',
           vibe,
@@ -420,8 +444,8 @@ export default {
         body: JSON.stringify(hallPayload),
       });
 
-      const response: CreateRoomResponse = { roomId, memberId };
-      return Response.json(response, { status: 201 });
+      const response: CreateRoomResponse = { roomId, memberId, seatToken };
+      return Response.json(response, { status: 201, headers: { 'Cache-Control': 'no-store' } });
     }
 
     // Submit user feedback (public, zero external dependencies)
@@ -496,6 +520,7 @@ export default {
       }
 
       const roomId = generateRoomId(8);
+      const seatToken = crypto.randomUUID();
       const memberId = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
 
       const id = env.NOOK_ROOMS.idFromName(roomId);
@@ -507,6 +532,7 @@ export default {
         body: JSON.stringify({
           roomId,
           memberId,
+          seatToken,
           nickname,
           avatar: body.avatar ?? 'cat',
           vibe: body.vibe ?? 'justus',
@@ -519,15 +545,15 @@ export default {
         return Response.json({ error: 'Failed to create room' }, { status: 500 });
       }
 
-      const payload: CreateRoomResponse = { roomId, memberId };
-      return Response.json(payload, { status: 201 });
+      const payload: CreateRoomResponse = { roomId, memberId, seatToken };
+      return Response.json(payload, { status: 201, headers: { 'Cache-Control': 'no-store' } });
     }
 
     // Batch room status lookup for multi-nook switcher & homepage badges
     if (url.pathname === '/api/rooms/status' && request.method === 'POST') {
-      let body: { roomIds?: string[]; memberIds?: Record<string, string> };
+      let body: { roomIds?: string[]; memberIds?: Record<string, string>; seatTokens?: Record<string, string> };
       try {
-        body = (await request.json()) as { roomIds?: string[]; memberIds?: Record<string, string> };
+        body = (await request.json()) as { roomIds?: string[]; memberIds?: Record<string, string>; seatTokens?: Record<string, string> };
       } catch {
         return Response.json({ error: 'Invalid JSON body' }, { status: 400 });
       }
@@ -548,22 +574,23 @@ export default {
             const stub = env.NOOK_ROOMS.get(id);
             const viewerId = typeof memberMap[roomId] === 'string' ? memberMap[roomId] : '';
             const res = await stub.fetch(
-              `https://nook.internal/internal/meta?roomId=${encodeURIComponent(roomId)}&viewerId=${encodeURIComponent(viewerId)}`
+              `https://nook.internal/internal/meta?roomId=${encodeURIComponent(roomId)}&viewerId=${encodeURIComponent(viewerId)}`,
+              { headers: { 'X-Seat-Token': body.seatTokens?.[roomId] ?? '' } }
             );
             return (await res.json()) as RoomMetaResponse;
           } catch {
-            return { exists: false, roomId } satisfies RoomMetaResponse;
+            return null;
           }
         })
       );
 
       return Response.json(
-        { rooms: results },
+        { rooms: results.filter(Boolean) },
         { headers: { 'Cache-Control': 'no-store' } }
       );
     }
 
-    // Reclaim an existing seat (by choosing nickname + optional 4-digit passcode)
+    // Reclaim an existing seat (personal seat code + optional room passcode)
     const reclaimMatch = url.pathname.match(/^\/api\/rooms\/([a-z0-9]{6,12})\/reclaim$/i);
     if (reclaimMatch && request.method === 'POST') {
       const roomId = reclaimMatch[1].toLowerCase();
@@ -606,7 +633,8 @@ export default {
       const id = env.NOOK_ROOMS.idFromName(roomId);
       const stub = env.NOOK_ROOMS.get(id);
       const res = await stub.fetch(
-        `https://nook.internal/internal/snapshot?memberId=${encodeURIComponent(memberId)}&since=${encodeURIComponent(since)}`
+        `https://nook.internal/internal/snapshot?memberId=${encodeURIComponent(memberId)}&since=${encodeURIComponent(since)}`,
+        { headers: { 'X-Seat-Token': request.headers.get('X-Seat-Token') ?? '' } }
       );
       return new Response(res.body, {
         status: res.status,
@@ -622,7 +650,7 @@ export default {
       const stub = env.NOOK_ROOMS.get(id);
       const res = await stub.fetch('https://nook.internal/internal/action', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Seat-Token': request.headers.get('X-Seat-Token') ?? '' },
         body: await request.text(),
       });
       return new Response(res.body, {

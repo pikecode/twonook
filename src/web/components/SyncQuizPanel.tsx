@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useMemo, useState } from 'react';
 import { t } from '@shared/i18n';
 import type {
   AvatarId,
@@ -75,6 +75,9 @@ export function SyncQuizPanel({
   onInvitePartner,
   onDrawFollowupPrompt,
 }: SyncQuizPanelProps) {
+  const advancing = useRef<number | null>(null);
+  const [submitPending, setSubmitPending] = useState(false);
+  const [retrySubmit, setRetrySubmit] = useState(false);
   const [stepIdx, setStepIdx] = useState(0);
   const [localPicks, setLocalPicks] = useState<string[]>([]);
   const [copiedCall, setCopiedCall] = useState(false);
@@ -133,7 +136,22 @@ export function SyncQuizPanel({
     setLocalPicks([]);
     setViewingHistoryId(null);
     setPendingOverwriteId(null);
+    setSubmitPending(false);
+    setRetrySubmit(false);
+    return () => {
+      if (advancing.current !== null) window.clearTimeout(advancing.current);
+      advancing.current = null;
+    };
   }, [quizRound?.roundId]);
+
+  useEffect(() => {
+    if (!submitPending || selfSubmitted) return;
+    const timer = window.setTimeout(() => {
+      setSubmitPending(false);
+      setRetrySubmit(true);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [submitPending, selfSubmitted]);
 
   const requestStartPack = (packId: string) => {
     if (hasActiveProgress && pendingOverwriteId !== packId) {
@@ -161,15 +179,25 @@ export function SyncQuizPanel({
   };
 
   const handlePickOption = (optionId: string) => {
-    if (!quizRound || !activePack || selfSubmitted) return;
+    if (!quizRound || !activePack || selfSubmitted || advancing.current !== null || submitPending) return;
     triggerHaptic(10);
     const next = [...localPicks];
     next[stepIdx] = optionId;
     setLocalPicks(next);
 
     if (stepIdx < activePack.questions.length - 1) {
-      window.setTimeout(() => setStepIdx((i) => Math.min(activePack.questions.length - 1, i + 1)), 150);
+      advancing.current = window.setTimeout(() => {
+        advancing.current = null;
+        setStepIdx(stepIdx + 1);
+      }, 150);
     } else {
+      const missing = activePack.questions.findIndex((question, i) => !question.options.some(o => o.id === next[i]));
+      if (missing >= 0) {
+        setStepIdx(missing);
+        return;
+      }
+      setRetrySubmit(false);
+      setSubmitPending(true);
       onSubmitQuiz(quizRound.roundId, next);
     }
   };
@@ -351,61 +379,6 @@ export function SyncQuizPanel({
           </p>
         </div>
 
-        <div className="space-y-2">
-          {pack.questions.map((q, idx) => {
-            const optA = q.options.find((o) => o.id === picksA[idx]);
-            const optB = q.options.find((o) => o.id === picksB[idx]);
-            const matched = Boolean(picksA[idx] && picksA[idx] === picksB[idx]);
-            return (
-              <div
-                key={q.id}
-                className="rounded-2xl p-3 space-y-2"
-                style={{
-                  backgroundColor: matched ? 'var(--sage-soft)' : 'var(--bg-muted)',
-                  border: `1px solid ${matched ? 'var(--sage)' : 'var(--border-warm)'}`,
-                }}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <p className="text-xs font-semibold leading-snug">
-                    {idx + 1}. {t(lang, q.zh, q.en)}
-                  </p>
-                  <span
-                    className="text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0"
-                    style={{
-                      backgroundColor: matched ? 'var(--sage-fill)' : 'var(--bg-card)',
-                      color: matched ? 'var(--on-sage)' : 'var(--ink-soft)',
-                    }}
-                  >
-                    {matched ? t(lang, '✨ 同频', '✨ Match') : t(lang, '各有想法', 'Different')}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    { m: memberAInfo, opt: optA, accent: 'var(--sage)' },
-                    { m: memberBInfo, opt: optB, accent: 'var(--terracotta)' },
-                  ].map(({ m, opt, accent }, mi) => (
-                    <div
-                      key={mi}
-                      className="rounded-xl px-2.5 py-2 space-y-1"
-                      style={{ backgroundColor: 'var(--bg-card)' }}
-                    >
-                      <div className="flex items-center gap-1.5">
-                        {m && <AvatarIcon avatar={m.avatar} size={18} />}
-                        <span className="text-[11px] font-semibold truncate" style={{ color: accent }}>
-                          {m?.nickname ?? '—'}
-                        </span>
-                      </div>
-                      <p className="text-xs leading-snug" style={{ color: 'var(--ink)' }}>
-                        {opt ? t(lang, opt.zh, opt.en) : '—'}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
         {/* Anti-Awkward Conversation Bridge: Auto-generates a natural follow-up hook from the quiz answers! */}
         {(() => {
           if (!memberAInfo || !memberBInfo) return null;
@@ -511,6 +484,61 @@ export function SyncQuizPanel({
             </div>
           );
         })()}
+
+        <div className="space-y-2">
+          {pack.questions.map((q, idx) => {
+            const optA = q.options.find((o) => o.id === picksA[idx]);
+            const optB = q.options.find((o) => o.id === picksB[idx]);
+            const matched = Boolean(picksA[idx] && picksA[idx] === picksB[idx]);
+            return (
+              <div
+                key={q.id}
+                className="rounded-2xl p-3 space-y-2"
+                style={{
+                  backgroundColor: matched ? 'var(--sage-soft)' : 'var(--bg-muted)',
+                  border: `1px solid ${matched ? 'var(--sage)' : 'var(--border-warm)'}`,
+                }}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-xs font-semibold leading-snug">
+                    {idx + 1}. {t(lang, q.zh, q.en)}
+                  </p>
+                  <span
+                    className="text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0"
+                    style={{
+                      backgroundColor: matched ? 'var(--sage-fill)' : 'var(--bg-card)',
+                      color: matched ? 'var(--on-sage)' : 'var(--ink-soft)',
+                    }}
+                  >
+                    {matched ? t(lang, '✨ 同频', '✨ Match') : t(lang, '各有想法', 'Different')}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { m: memberAInfo, opt: optA, accent: 'var(--sage)' },
+                    { m: memberBInfo, opt: optB, accent: 'var(--terracotta)' },
+                  ].map(({ m, opt, accent }, mi) => (
+                    <div
+                      key={mi}
+                      className="rounded-xl px-2.5 py-2 space-y-1"
+                      style={{ backgroundColor: 'var(--bg-card)' }}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        {m && <AvatarIcon avatar={m.avatar} size={18} />}
+                        <span className="text-[11px] font-semibold truncate" style={{ color: accent }}>
+                          {m?.nickname ?? '—'}
+                        </span>
+                      </div>
+                      <p className="text-xs leading-snug" style={{ color: 'var(--ink)' }}>
+                        {opt ? t(lang, opt.zh, opt.en) : '—'}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
           {memberAInfo && memberBInfo && (
@@ -746,6 +774,7 @@ export function SyncQuizPanel({
                               <button
                                 key={opt.id}
                                 type="button"
+                                disabled={submitPending}
                                 onClick={() => handlePickOption(opt.id)}
                                 className="w-full min-h-[50px] px-4 py-3 rounded-2xl text-left text-sm font-medium transition-all cursor-pointer active:scale-[0.98]"
                                 style={{
@@ -760,10 +789,13 @@ export function SyncQuizPanel({
                           })}
                         </div>
 
+                        {submitPending && <p role="status">{t(lang, '正在封存答案…', 'Saving your choices…')}</p>}
+                        {retrySubmit && <p role="alert">{t(lang, '未确认保存，请再点一次选项。', 'Not confirmed. Tap your choice again.')}</p>}
                         {stepIdx > 0 && (
                           <button
                             type="button"
-                            onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
+                            disabled={submitPending}
+                            onClick={() => advancing.current === null && setStepIdx((i) => Math.max(0, i - 1))}
                             className="inline-flex items-center gap-1 text-xs font-medium cursor-pointer"
                             style={{ color: 'var(--ink-soft)' }}
                           >
@@ -851,8 +883,8 @@ export function SyncQuizPanel({
               <p className="text-xs mt-0.5" style={{ color: 'var(--ink-soft)' }}>
                 {t(
                   lang,
-                  '每做完一套都会永久归档，换下一套题也不会丢失前面的 5 题答案',
-                  'Every completed set is archived automatically — switching packs never loses past answers'
+                  '保留最近 36 份战报。角落静默 90 天后会清理，喜欢的战报可以存成图片。',
+                  'Last 36 reports kept. Save favorites as images before 90 days of inactivity.'
                 )}
               </p>
             </div>

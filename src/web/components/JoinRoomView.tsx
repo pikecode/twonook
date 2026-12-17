@@ -1,7 +1,10 @@
+import { randomAlias } from '@web/lib/aliases';
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AVATARS, t, VIBES } from '@shared/i18n';
-import type { AvatarId, Lang, RoomMetaResponse } from '@shared/protocol';
-import { createMemberId, loadGlobalProfile, loadRoomProfile } from '@web/lib/storage';
+import type { AvatarId, Lang, RoomMetaResponse, VaultSeatStatus, VaultSyncResponse } from '@shared/protocol';
+import { SeatReport } from './SeatReport';
+import { isSession } from '@shared/personalKey';
+import { loadVaultCode, syncCloudVault, createMemberId, createPrivateId, loadGlobalProfile, loadRoomProfile } from '@web/lib/storage';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -24,50 +27,39 @@ const NookVaultModal = lazy(() =>
   import('./NookVaultModal').then((m) => ({ default: m.NookVaultModal }))
 );
 
+export interface JoinIdentity {
+  memberId: string;
+  seatToken?: string;
+  newSeat?: boolean;
+  nickname: string;
+  avatar: AvatarId;
+  passcode?: string;
+  reclaim?: boolean;
+  recovery?: { via: 'key' | 'book'; count?: number };
+  allowDuplicateName?: boolean;
+}
+
 interface JoinRoomViewProps {
   roomId: string;
   lang: Lang;
   isDark: boolean;
   initialError?: string | null;
+  manualSeatCode?: boolean;
+  skipAutomaticCheck?: boolean;
   initialShowReclaim?: boolean;
   onToggleLang: () => void;
   onToggleTheme: () => void;
   onBackHome: () => void;
-  onConfirmJoin: (identity: {
-    memberId: string;
-    nickname: string;
-    avatar: AvatarId;
-    passcode?: string;
-    reclaim?: boolean;
-    allowDuplicateName?: boolean;
-  }) => void;
+  onConfirmJoin: (identity: JoinIdentity) => void;
 }
-
-const RANDOM_ALIASES_ZH: { name: string; avatar: AvatarId }[] = [
-  { name: '晚风橘猫', avatar: 'cat' },
-  { name: '半糖小兔', avatar: 'rabbit' },
-  { name: '路过的拿铁', avatar: 'teacup' },
-  { name: '云朵吐司', avatar: 'cloud' },
-  { name: '窗边小熊', avatar: 'bear' },
-  { name: '星光碎碎冰', avatar: 'star' },
-  { name: '热茶微风', avatar: 'teacup' },
-  { name: '发呆小云', avatar: 'cloud' },
-];
-
-const RANDOM_ALIASES_EN: { name: string; avatar: AvatarId }[] = [
-  { name: 'Cozy Cat', avatar: 'cat' },
-  { name: 'Oolong Bunny', avatar: 'rabbit' },
-  { name: 'Latte Bear', avatar: 'bear' },
-  { name: 'Cloud Drift', avatar: 'cloud' },
-  { name: 'Starry Tea', avatar: 'star' },
-  { name: 'Warm Mug', avatar: 'teacup' },
-];
 
 export function JoinRoomView({
   roomId,
   lang,
   isDark,
   initialError,
+  manualSeatCode = false,
+  skipAutomaticCheck = false,
   initialShowReclaim = false,
   onToggleLang,
   onToggleTheme,
@@ -76,6 +68,8 @@ export function JoinRoomView({
 }: JoinRoomViewProps) {
   const saved = useMemo(() => loadGlobalProfile(), []);
   const [meta, setMeta] = useState<RoomMetaResponse | null>(null);
+  const [retry, setRetry] = useState(0);
+  const [networkError, setNetworkError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [nickname, setNickname] = useState(saved?.nickname ?? '');
   const [avatar, setAvatar] = useState<AvatarId>(saved?.avatar ?? 'rabbit');
@@ -90,6 +84,11 @@ export function JoinRoomView({
   const [reclaimPasscode, setReclaimPasscode] = useState('');
   const [reclaiming, setReclaiming] = useState(false);
   const [reclaimError, setReclaimError] = useState<string | null>(null);
+  const [restoredBook, setRestoredBook] = useState<{ count: number; status: VaultSeatStatus; states?: VaultSyncResponse['seatStates'] } | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState('');
+  const [emergency, setEmergency] = useState(manualSeatCode);
+  const checkId = useRef(0);
   const [showVaultModal, setShowVaultModal] = useState(false);
 
   const nicknameInputRef = useRef<HTMLInputElement | null>(null);
@@ -97,6 +96,9 @@ export function JoinRoomView({
   const passcodeId = useId();
   const reclaimPassId = useId();
   const seatCodeId = useId();
+  useEffect(() => {
+    if (emergency && !manualSeatCode) document.getElementById(seatCodeId)?.focus();
+  }, [emergency, manualSeatCode, seatCodeId]);
 
   useEffect(() => {
     setFormError(initialError ?? null);
@@ -105,6 +107,7 @@ export function JoinRoomView({
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setNetworkError(false);
     const win = window as unknown as {
       __TWONOOK_PRELOAD__?: {
         kind: 'meta' | 'join';
@@ -123,7 +126,12 @@ export function JoinRoomView({
       reqPromise = fetch(`/api/rooms/${encodeURIComponent(roomId)}`);
     }
     reqPromise
-      .then((r) => r.json() as Promise<RoomMetaResponse>)
+      .then(async (r) => {
+        if (!r.ok && r.status !== 404) throw new Error('Room lookup failed');
+        const data = await r.json() as RoomMetaResponse;
+        if (typeof data.exists !== 'boolean') throw new Error('Invalid room metadata');
+        return data;
+      })
       .then((data) => {
         if (!active) return;
         setMeta(data);
@@ -143,14 +151,14 @@ export function JoinRoomView({
       })
       .catch(() => {
         if (active) {
-          setMeta({ exists: false, roomId });
+          setNetworkError(true);
           setLoading(false);
         }
       });
     return () => {
       active = false;
     };
-  }, [roomId, saved?.nickname]);
+  }, [roomId, saved?.nickname, retry]);
 
   const hostName = meta?.memberNames?.[0] ?? '';
 
@@ -180,6 +188,8 @@ export function JoinRoomView({
     // Always generate a fresh per-room memberId so identities never bleed across rooms
     onConfirmJoin({
       memberId: createMemberId(),
+      seatToken: createPrivateId(),
+      newSeat: true,
       nickname: clean,
       avatar,
       passcode: passcode.trim() || undefined,
@@ -218,25 +228,26 @@ export function JoinRoomView({
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         memberId?: string;
+        seatToken?: string;
         nickname?: string;
         avatar?: AvatarId;
         code?: string;
       };
-      if (!res.ok || !data.ok || !data.memberId || !data.nickname) {
+      if (!res.ok || !data.ok || !data.memberId || !data.seatToken || !data.nickname) {
         setReclaimError(
           data.code === 'PASSCODE_INVALID'
             ? t(lang, '4 位角落口令不正确，请再确认一下', 'Incorrect 4-digit room passcode')
             : data.code === 'RATE_LIMITED'
             ? t(
                 lang,
-                '连续输错次数较多，为防陌生人猜测已锁定 15 分钟（可用下方「云端角落簿」或原浏览器专属回归链接立即进入）',
-                'Too many failed attempts — locked for 15 minutes (use Cloud Nook Book or your personal return link)'
+                '连续输错次数较多，请 15 分钟后再试，或恢复已备份的角落簿。',
+                'Too many failed attempts — locked for 15 minutes (or restore a current backup)'
               )
             : data.code === 'SEAT_CODE_INVALID'
             ? t(
                 lang,
-                '4 位个人座位码不匹配（可在原浏览器「右上角设置 → 我的座位码」查看）',
-                'Personal 4-digit seat code did not match (check Settings → My seat code in your original browser)'
+                '4 位个人座位码不匹配（可在已入座设备的「设置 → 我的与外观」查看）',
+                'Personal 4-digit seat code did not match (check Settings → Me & Display in your original browser)'
               )
             : t(lang, '验证未通过，请确认座位码后重试', 'Verification failed — please check your seat code')
         );
@@ -244,10 +255,12 @@ export function JoinRoomView({
       }
       onConfirmJoin({
         memberId: data.memberId,
+        seatToken: data.seatToken,
         nickname: data.nickname,
         avatar: data.avatar ?? 'cat',
         passcode: reclaimPasscode.trim() || undefined,
         reclaim: true,
+        recovery: { via: 'key', count: restoredBook?.count },
       });
     } catch {
       setReclaimError(t(lang, '网络有点慢，请稍后再试', 'Network error — please try again'));
@@ -256,27 +269,63 @@ export function JoinRoomView({
     }
   };
 
-  const handleVaultSynced = () => {
+  const handleVaultSynced = (result: VaultSyncResponse, status?: VaultSeatStatus) => {
+    setShowVaultModal(false);
+    setReclaimError(null);
+    const count = result.count ?? result.rooms?.length ?? 0;
+    const target = result.rooms?.find((entry) => entry.roomId === roomId);
     const restored = loadRoomProfile(roomId);
-    if (restored?.memberId && restored?.nickname) {
-      setShowVaultModal(false);
+    // A merged list can contain this device’s own records, including a different seat.
+    if ((!status || status === 'verified') &&
+        target?.seatToken && restored?.seatToken === target.seatToken && restored.memberId === target.memberId) {
       onConfirmJoin({
         memberId: restored.memberId,
+        seatToken: restored.seatToken,
         nickname: restored.nickname,
         avatar: restored.avatar,
         reclaim: true,
+        recovery: { via: 'book', count },
       });
-    } else {
-      setShowVaultModal(false);
-      setReclaimError(
-        t(
-          lang,
-          '你的云端角落簿已恢复，但该角落未包含在备份记录中——请输入本房间的 4 位个人座位码或从原浏览器打开专属回归链接。',
-          'Cloud Nook Book restored, but this specific room wasn’t in it yet — use your 4-digit seat code or personal return link.'
-        )
-      );
+      return;
+    }
+    const conflict = target && restored && target.memberId && restored.memberId !== target.memberId;
+    setRestoredBook({ count, states: result.seatStates, status: conflict ? 'conflict' : status ?? 'unchecked' });
+    setEmergency(false);
+  };
+
+  const checkSeat = async () => {
+    const code = loadVaultCode();
+    if (!code) return;
+    const attempt = ++checkId.current;
+    setChecking(true);
+    setCheckError('');
+    setEmergency(false);
+    try {
+      if (isSession(code)) {
+        const {syncPersonal} = await import('@web/lib/personalSync');
+        const data = await syncPersonal(code, {restore:true,check:roomId});
+        if (checkId.current !== attempt || loadVaultCode() !== code) return;
+        handleVaultSynced(data, data.conflicts?.includes(roomId) ? 'conflict' :
+          !data.ids?.includes(roomId) ? 'missing' : data.failed?.includes(roomId) ? 'unchecked' : 'verified');
+      } else {
+        const result = await syncCloudVault(code, {checkSeats:true, targetRoomId:roomId});
+        if (checkId.current !== attempt || loadVaultCode() !== code) return;
+        if (!result.ok || !result.seatStates) throw Error('RETRY');
+        handleVaultSynced(result, result.seatStates[roomId] ?? 'missing');
+      }
+    } catch (error) {
+      if (checkId.current === attempt) setCheckError(error instanceof Error && error.message === 'SESSION'
+        ? t(lang,'本机授权已失效，请用个人钥匙重新找回。','This device was signed out. Recover with your personal key.')
+        : t(lang,'暂时无法检查座位，请稍后重试。','Unable to check your seat. Please retry.'));
+    } finally {
+      if (checkId.current === attempt) setChecking(false);
     }
   };
+
+  useEffect(() => {
+    if (showReclaim && !loading && meta?.exists && !manualSeatCode && !skipAutomaticCheck && loadVaultCode()) void checkSeat();
+    return () => { checkId.current++; };
+  }, [showReclaim, loading, meta?.exists, roomId, manualSeatCode, skipAutomaticCheck]);
 
   const vibeMeta = meta?.vibe ? VIBES.find((v) => v.id === meta.vibe) : null;
   const currentAvatarLabel = AVATARS.find((a) => a.id === avatar);
@@ -293,49 +342,76 @@ export function JoinRoomView({
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold flex items-center gap-1.5">
           <ShieldCheck className="w-3.5 h-3.5" style={{ color: 'var(--sage)' }} />
-          {t(lang, '验证本人身份回到原座位', 'Verify identity to return')}
+          {t(lang, '房号', 'Room code')}
+          <span className="font-mono tracking-wider text-sm">{roomId.toUpperCase()}</span>
         </span>
         <button
           type="button"
           onClick={() => {
+            setChecking(false);
+            setEmergency(false);
+            setCheckError('');
             setShowReclaim(false);
+            setRestoredBook(null);
+            setSeatCodeInput('');
+            setReclaimPasscode('');
             setReclaimError(null);
           }}
-          className="text-[11px] font-medium cursor-pointer"
+          className="text-xs min-h-[40px] px-2 font-medium cursor-pointer"
           style={{ color: 'var(--ink-soft)' }}
         >
-          {t(lang, '收起', 'Close')}
+          {t(lang, '取消', 'Cancel')}
         </button>
       </div>
 
-      {/* Method 1 (Primary & Most Memorable): Cloud Nook Book (Name + PIN or 8-Char Code) */}
-      <div className="space-y-2">
-        <div className="text-xs font-semibold" style={{ color: 'var(--ink)' }}>
-          {t(lang, '方式 1：用云端角落簿恢复（推荐）', 'Option 1: Cloud Nook Book (Recommended)')}
+      {restoredBook && (
+        <div role="status" className="rounded-xl px-3 py-2 text-sm leading-relaxed" style={{ backgroundColor: 'var(--sage-soft)' }}>
+          {restoredBook.states
+            ? <SeatReport lang={lang} states={restoredBook.states} current={roomId}/>
+            : <p className="font-semibold">{t(lang, `已关联 ${restoredBook.count} 个角落。`, `${restoredBook.count} nooks linked.`)}</p>}
+          <p>{restoredBook.status === 'conflict'
+            ? t(lang, '本机是另一个成员，已保留本机座位。', 'This device belongs to a different member. Its seat was kept.')
+            : restoredBook.status === 'missing'
+            ? t(lang, '备份里没有这个角落。请核对房号或使用原设备关联。', 'This nook is missing. Check its code or link it on the original device.')
+            : restoredBook.status === 'expired'
+            ? t(lang, '原座位凭据已失效。请在仍能入座的设备上打开首页，再重新检查。', 'The saved seat expired. Open Home on a device that still has access, then check again.')
+            : restoredBook.status === 'needs_key'
+            ? t(lang, '这个角落只备份了房间记录。请用绑定同一本角落簿的原设备打开首页，再重新检查座位。', 'Only the room was backed up. Open Home on the original device linked to this book, then check again.')
+            : t(lang, '暂时未能核验这个座位，请重试。', 'Unable to verify this seat. Please try again.')}</p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowVaultModal(true)}
-          className="w-full min-h-[44px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          style={{
-            backgroundColor: 'var(--sage-fill)',
-            color: 'var(--on-sage)',
-          }}
-        >
-          <Cloud className="w-4 h-4" />
-          {t(lang, '输入专属名 + 密码一键找回', 'Restore with Name + PIN')}
-        </button>
-      </div>
-
-      {/* Method 2: Personal 4-Digit Room Seat Key */}
+      )}
+      {checkError && <p role="alert" className="text-xs">{checkError}</p>}
+      {!checking && !restoredBook && !checkError && initialError && initialShowReclaim &&
+        <p role="status" className="text-sm leading-relaxed">{initialError}</p>}
+      {loadVaultCode() && !emergency &&
+        <button type="button" disabled={checking} onClick={()=>void checkSeat()}
+          className="w-full min-h-11 rounded-xl text-sm font-semibold disabled:opacity-60"
+          style={{backgroundColor:'var(--sage-fill)',color:'var(--on-sage)'}}>
+          {checking ? t(lang,'正在检查座位…','Checking seat…') : t(lang,'重新检查座位','Check seat again')}
+        </button>}
+      {!checking && <>
+      <button type="button" onClick={() => { setCheckError(''); setShowVaultModal(true); }}
+        className="w-full min-h-[44px] px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+        style={{ color: 'var(--sage)', backgroundColor: 'var(--bg-card)' }}>
+        <Cloud aria-hidden="true" size={16} />
+        {t(lang, '用个人钥匙找回所有角落', 'Recover all my nooks')}
+      </button>
+      {!emergency ?
+        <button type="button" onClick={()=>setEmergency(true)} className="w-full min-h-11 text-xs font-semibold">
+          {t(lang,'单房应急验证','Verify just this seat')}
+        </button> : <>
+      <p className="text-xs leading-relaxed">
+        {t(lang, '用座位码回座后，之前的设备需要重新验证。', 'Using your key will sign your previous devices out of this nook.')}
+      </p>
       <form onSubmit={handleReclaimSubmit} className="pt-3 space-y-2.5" style={{ borderTop: '1px solid var(--border-warm)' }}>
         <div className="space-y-1.5">
           <label htmlFor={seatCodeId} className="text-xs font-semibold block" style={{ color: 'var(--ink-soft)' }}>
-            {t(lang, '方式 2：输入本房 4 位个人钥匙', 'Option 2: 4-digit personal room key')}
+            {t(lang, '本房的 4 位座位码', 'Your 4-digit seat code')}
           </label>
           <input
             id={seatCodeId}
             type="text"
+            autoComplete="off"
             inputMode="numeric"
             maxLength={4}
             value={seatCodeInput}
@@ -353,11 +429,11 @@ export function JoinRoomView({
               border: '1px solid var(--border-warm)',
             }}
           />
-          <p className="text-[11px] leading-relaxed" style={{ color: 'var(--ink-faint)' }}>
+          <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
             {t(
               lang,
-              '原浏览器「右上角设置 → 我的个人钥匙」可查看；连错 5 次将自动锁定防猜测。',
-              'Shown under Settings → My room key in your original browser. Rate-limited after 5 fails.'
+              '查看单房恢复卡，或在仍能进房的设备上打开「设置 → 我的与外观」。连错 5 次需等 15 分钟。',
+              'Check your recovery card or Settings → Me & Display on a signed-in device. Five failed attempts lock recovery for 15 minutes.'
             )}
           </p>
         </div>
@@ -375,6 +451,7 @@ export function JoinRoomView({
             <input
               id={reclaimPassId}
               type="text"
+              autoComplete="off"
               inputMode="numeric"
               maxLength={4}
               value={reclaimPasscode}
@@ -403,15 +480,17 @@ export function JoinRoomView({
 
         <button
           type="submit"
-          disabled={reclaiming || seatCodeInput.trim().length !== 4}
+          disabled={reclaiming || seatCodeInput.trim().length !== 4 || Boolean(meta?.hasPasscode && reclaimPasscode.length !== 4)}
           className="w-full min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-45"
           style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
         >
           {reclaiming
-            ? t(lang, '正在验证钥匙…', 'Verifying key...')
-            : t(lang, '凭 4 位个人钥匙回到座位', 'Reclaim seat with key')}
+            ? t(lang, '正在验证座位码…', 'Verifying key...')
+            : t(lang, '凭 4 位座位码回到座位', 'Reclaim seat with key')}
         </button>
       </form>
+      </>}
+      </>}
     </div>
   );
 
@@ -464,6 +543,13 @@ export function JoinRoomView({
             <div className="py-10 text-center text-sm" style={{ color: 'var(--ink-soft)' }}>
               {t(lang, '正在推开窗台的门…', 'Opening the nook door...')}
             </div>
+          ) : networkError ? (
+            <div className="space-y-4 py-6 text-center">
+              <p role="alert">{t(lang, '暂时连不上角落，请检查网络再试一次。', 'Cannot connect yet. Check your network and try again.')}</p>
+              <button type="button" className="rounded-full min-h-[44px] px-6 text-sm font-semibold"
+                style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                onClick={() => setRetry(n => n + 1)}>{t(lang, '重新连接', 'Retry')}</button>
+            </div>
           ) : !meta?.exists ? (
             <div className="py-6 text-center space-y-4">
               <h2 className="font-serif-editorial text-2xl font-semibold">
@@ -484,6 +570,13 @@ export function JoinRoomView({
               >
                 {t(lang, '去留一个新角落', 'Create a new nook')}
               </button>
+            </div>
+          ) : showReclaim ? (
+            <div className="space-y-4">
+              <h1 className="font-serif-editorial text-xl font-semibold">
+                {t(lang, '回到原来的座位', 'Return to your seat')}
+              </h1>
+              {renderVerifiedReclaimForm()}
             </div>
           ) : meta.locked || (meta.memberCount ?? 0) >= 2 ? (
             <div className="py-4 text-center space-y-4">
@@ -507,49 +600,25 @@ export function JoinRoomView({
               </p>
 
               <div className="pt-1">
-                {!showReclaim ? (
-                  <button
-                    type="button"
-                    onClick={() => setShowReclaim(true)}
-                    className="w-full min-h-[44px] px-4 rounded-2xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                    style={{
-                      backgroundColor: 'var(--bg-muted)',
-                      color: 'var(--ink)',
-                      border: '1px solid var(--border-warm)',
-                    }}
-                  >
-                    <UserCheck className="w-4 h-4" style={{ color: 'var(--sage)' }} />
-                    {t(lang, '我是房间里的成员，验证找回座位', 'I’m a member — verify & reclaim seat')}
-                  </button>
-                ) : (
-                  renderVerifiedReclaimForm()
-                )}
+                <button
+                  type="button"
+                  onClick={() => setShowReclaim(true)}
+                  className="w-full min-h-[46px] px-4 rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                >
+                  <UserCheck className="w-4 h-4" />
+                  {t(lang, '我是房间里的成员，验证找回座位', 'I’m a member — verify & reclaim seat')}
+                </button>
               </div>
 
               <button
                 type="button"
                 onClick={onBackHome}
                 className="w-full min-h-[46px] px-6 rounded-2xl text-sm font-semibold cursor-pointer"
-                style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
               >
                 {t(lang, '留一个属于我们的新角落', 'Create your own nook')}
               </button>
-            </div>
-          ) : showReclaim ? (
-            <div className="space-y-4">
-              <div className="space-y-1">
-                <h1 className="font-serif-editorial text-xl font-semibold">
-                  {t(lang, `验证找回房主「${hostName}」的原座位`, `Verify host seat (${hostName})`)}
-                </h1>
-                <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-                  {t(
-                    lang,
-                    '凭个人座位码或云端角落簿直接回到原座位，不会白白占掉留给朋友的第 2 个位置。',
-                    'Verify with your personal code or Cloud Nook Book so Seat 2 stays open for your friend.'
-                  )}
-                </p>
-              </div>
-              {renderVerifiedReclaimForm()}
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
@@ -607,13 +676,13 @@ export function JoinRoomView({
                     {meta.vibe === 'icebreaker'
                       ? t(
                           lang,
-                          `✨ ${hostName || '对方'} 已封存好 5 道破冰题，填个代号 20 秒就能当场揭晓合拍度与 TA 的选择！`,
-                          `✨ ${hostName || 'They'} sealed 5 icebreaker picks — jump in with any alias to unlock your match score in 20s!`
+                          `✨ ${hostName || '对方'} 已封存好 5 道破冰题，选完就能看到彼此的答案。`,
+                          `✨ ${hostName || 'They'} sealed 5 icebreaker picks — jump in with any alias to unlock your match score!`
                         )
                       : t(
                           lang,
-                          `⚡ ${hostName || '对方'} 已答好 5 道默契题，填个昵称 20 秒马上解锁你们的合拍分！`,
-                          `⚡ ${hostName || 'Your friend'} already sealed a 5-Q sync quiz — jump in to unlock your score in 20s!`
+                          `⚡ ${hostName || '对方'} 已答好 5 道默契题，选完就能看到彼此的答案。`,
+                          `⚡ ${hostName || 'Your friend'} already sealed a 5-Q sync quiz — jump in to unlock your score!`
                         )}
                   </div>
                 ) : meta.activeChallenge === 'pictionary' ? (
@@ -729,18 +798,13 @@ export function JoinRoomView({
                   <button
                     type="button"
                     onClick={() => {
-                      const pool = (lang === 'zh' ? RANDOM_ALIASES_ZH : RANDOM_ALIASES_EN).filter(
-                        (item) =>
-                          item.name.toLowerCase() !== nickname.trim().toLowerCase() &&
-                          item.name.toLowerCase() !== hostName.trim().toLowerCase()
-                      );
-                      const pick = pool[Math.floor(Math.random() * pool.length)] ?? RANDOM_ALIASES_ZH[0];
+                      const pick = randomAlias(lang, nickname, hostName);
                       setNickname(pick.name);
                       setAvatar(pick.avatar);
                       setFormError(null);
                       setDuplicateHostGuard(false);
                     }}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold cursor-pointer transition-transform active:scale-95 shrink-0"
+                    className="inline-flex items-center gap-1 px-3 min-h-[40px] rounded-full text-xs font-semibold cursor-pointer transition-transform active:scale-95 shrink-0"
                     style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}
                   >
                     <Dices className="w-3 h-3" />
@@ -873,7 +937,7 @@ export function JoinRoomView({
               >
                 <span>
                   {meta.vibe === 'icebreaker' && meta.activeChallenge === 'quiz'
-                    ? t(lang, '20 秒揭晓合拍度', 'Unlock Match Score (20s)')
+                    ? t(lang, '答 5 题，看我们的选择', 'Answer 5 & compare')
                     : meta.vibe === 'icebreaker'
                     ? t(lang, '推门开始破冰', 'Start Icebreaker')
                     : t(lang, '推门进入角落', 'Enter the Nook')}
@@ -917,7 +981,9 @@ export function JoinRoomView({
         <Suspense fallback={null}>
           <NookVaultModal
             lang={lang}
-            onSynced={handleVaultSynced}
+            initialRestore
+            targetRoomId={roomId}
+            onRestored={handleVaultSynced}
             onClose={() => setShowVaultModal(false)}
           />
         </Suspense>

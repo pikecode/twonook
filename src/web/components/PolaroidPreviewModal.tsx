@@ -21,7 +21,7 @@ export function PolaroidPreviewModal({ lang, polaroid, onClose }: PolaroidPrevie
   }, []);
 
   const canNativeShare = useMemo(() => {
-    if (isWeChat || typeof navigator === 'undefined') return false;
+    if (polaroid.privateSaveOnly || isWeChat || typeof navigator === 'undefined') return false;
     if (typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') {
       return false;
     }
@@ -31,7 +31,7 @@ export function PolaroidPreviewModal({ lang, polaroid, onClose }: PolaroidPrevie
     } catch {
       return false;
     }
-  }, [isWeChat]);
+  }, [isWeChat, polaroid.privateSaveOnly]);
 
   const handleDownload = () => {
     const a = document.createElement('a');
@@ -45,6 +45,7 @@ export function PolaroidPreviewModal({ lang, polaroid, onClose }: PolaroidPrevie
   };
 
   const handleNativeShare = async () => {
+    if (polaroid.privateSaveOnly) return;
     setSharing(true);
     try {
       const res = await fetch(polaroid.dataUrl);
@@ -67,7 +68,9 @@ export function PolaroidPreviewModal({ lang, polaroid, onClose }: PolaroidPrevie
       lang={lang}
       title={polaroid.title}
       subtitle={
-        isWeChat
+        polaroid.privateSaveOnly
+          ? t(lang, '这张卡能用来找回座位。请长按图片保存到私人相册，切勿转发。', 'This card can restore access. Long-press to save it privately. Do not share it.')
+          : isWeChat
           ? t(lang, '长按下方拍立得即可保存到相册，或直接转发微信好友', 'Long-press the image below to save to Photos or forward in WeChat')
           : t(lang, '手机可直接长按图片保存，或点击下方按钮保存分享', 'Long-press on mobile or use the buttons below to save & share')
       }
@@ -90,7 +93,7 @@ export function PolaroidPreviewModal({ lang, polaroid, onClose }: PolaroidPrevie
           className="rounded-2xl px-4 py-3 text-center text-xs font-semibold"
           style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}
         >
-          {t(lang, '↑ 长按上方图片「保存到手机」或「发送给朋友」', '↑ Long-press the image above to save or forward')}
+          {polaroid.privateSaveOnly ? t(lang, '长按图片，选择「保存到手机」', 'Long-press and choose Save Image') : t(lang, '↑ 长按上方图片「保存到手机」或「发送给朋友」', '↑ Long-press the image above to save or forward')}
         </div>
       ) : (
         <div className="flex items-center gap-2.5">
@@ -113,7 +116,7 @@ export function PolaroidPreviewModal({ lang, polaroid, onClose }: PolaroidPrevie
             style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
           >
             {downloaded ? <Check className="w-4 h-4" /> : <Download className="w-4 h-4" />}
-            {downloaded ? t(lang, '已保存 ✓', 'Saved ✓') : t(lang, '保存原图', 'Save image')}
+            {downloaded ? t(lang, '已请求下载', 'Download requested') : t(lang, '保存原图', 'Save image')}
           </button>
         </div>
       )}

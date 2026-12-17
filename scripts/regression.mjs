@@ -1,0 +1,1076 @@
+import {
+  credentials,
+  enterCredentials,
+  verifyPersonalKey,
+  verifyKeyMigration,
+} from './personal-key.mjs';
+import assert from 'node:assert/strict';
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdtemp, rm, mkdir, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createServer } from 'node:net';
+import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
+import { chromium } from 'playwright-core';
+import { summarizeRooms } from './cohort.mjs';
+
+assert.deepEqual(
+  summarizeRooms([
+    { age: 200, arrival: 1, paired: 2, actions: [[3], [4]], visits: [[28], [171]] },
+    { age: 200, arrival: 2, paired: 3, actions: [[5], [27]], visits: [[60], [195]] },
+    { age: 30, arrival: 4, paired: 8 },
+    { age: 48, arrival: 24 },
+    { age: 1, arrival: 0.5 },
+  ]),
+  {
+    arrival24h: { success: 3, eligible: 4 },
+    paired24h: { success: 3, eligible: 4 },
+    bothActive24h: { success: 1, eligible: 2 },
+    bothBackDays2to7: { success: 1, eligible: 2 },
+  }
+);
+console.log('✓ offline room cohorts and incomplete observation windows');
+
+// Only contact the local Worker. Never reuse the developer's rooms or browser profile.
+const probe = createServer().listen(0, '127.0.0.1');
+await once(probe, 'listening');
+const { port } = probe.address();
+await new Promise((resolve) => probe.close(resolve));
+const root = 'http://127.0.0.1:' + port;
+const state = await mkdtemp(join(tmpdir(), 'twonook-test-'));
+let server;
+async function start(cwd) {
+  server = spawn(
+    process.execPath,
+    [
+      'node_modules/wrangler/bin/wrangler.js',
+      'dev',
+      '--local',
+      '--infer-origin-from-routes=false',
+      '--ip',
+      '127.0.0.1',
+      '--port',
+      String(port),
+      '--persist-to',
+      join(state, 'db'),
+    ],
+    {
+      cwd,
+      env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
+      stdio: ['ignore', 'ignore', 'inherit'],
+    }
+  );
+  for (let n = 0; n < 100; n++) {
+    if (server.exitCode !== null) throw Error('Local Worker exited');
+    if (
+      await fetch(root + '/api/health')
+        .then((r) => r.ok)
+        .catch(() => false)
+    )
+      return;
+    await delay(150);
+  }
+  throw Error('Local Worker startup timed out');
+}
+async function stop() {
+  if (!server || server.exitCode !== null || server.signalCode) return;
+  server.kill('SIGTERM');
+  await once(server, 'exit');
+}
+let browser;
+const errors = [];
+async function capture(p, name) {
+  if (!process.env.TWONOOK_SHOTS) return;
+  await p.waitForTimeout(450);
+  await p.screenshot({ path: join(process.env.TWONOOK_SHOTS, name + '.png') });
+}
+async function page(noSocket = false) {
+  const p = await browser.newPage({
+    locale: 'zh-CN',
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  p.setDefaultTimeout(9000);
+  p.on('pageerror', (e) => errors.push(e.message));
+  if (noSocket) await p.routeWebSocket(/\/ws\//, (route) => route.close());
+  return p;
+}
+const tap = (p, text) => p.getByText(text, { exact: true }).filter({ visible: true }).first().tap();
+const submit = (p) => p.locator('form button[type=submit]:visible').first().tap();
+async function create(p, quiz = false) {
+  await p.goto(root);
+  await p.getByText('随个代号').waitFor();
+  await capture(p, 'home');
+  await tap(p, '随个代号');
+  assert.ok(await p.locator('form input').first().inputValue());
+  await p.locator('form input').first().fill('小满');
+  if (quiz) {
+    await p
+      .getByText(/初见破冰/)
+      .first()
+      .tap();
+    await tap(p, '先测 5 题');
+  } else await submit(p);
+  await p.waitForURL('**/r/*');
+  await p.getByText('一起玩', { exact: true }).filter({ visible: true }).first().waitFor();
+  return p.url();
+}
+async function enter(p) {
+  await tap(p, '随个代号');
+  await submit(p);
+  await p.getByText('一起玩', { exact: true }).filter({ visible: true }).first().waitFor();
+}
+async function note(p, text) {
+  const input = p.getByPlaceholder('给 TA 留一句话…');
+  if (!(await input.isVisible())) await p.getByText(/给不在场/).tap();
+  await input.fill(text);
+  await tap(p, '留纸条');
+  return input;
+}
+async function post(path, body, headers = {}) {
+  return fetch(root + '/api/' + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  });
+}
+async function verifySeats() {
+  const host = await (await post('rooms', { nickname: '甲' })).json();
+  const base = 'rooms/' + host.roomId;
+  const guest = {
+    nickname: '乙',
+    memberId: 'abcdef9876543210',
+    seatToken: crypto.randomUUID(),
+    newSeat: true,
+  };
+  const a = { ...host, nickname: '甲' };
+  const room = await (await post(base + '/join', a)).json();
+  const { snapshot } = await (await post(base + '/join', guest)).json();
+  assert.equal(snapshot.members.length, 2);
+  assert.ok(!snapshot.members[0].seatCode && snapshot.members[1].seatCode);
+  assert.ok(!JSON.stringify(snapshot).includes(a.seatToken));
+  assert.equal((await post(base + '/join', { ...a, seatToken: undefined })).status, 403);
+  const action = (message) =>
+    post(base + '/action', { memberId: a.memberId, message }, { 'X-Seat-Token': a.seatToken });
+  const message = { type: 'send_whisper', text: '仅在此房间', requestId: crypto.randomUUID() };
+  await action(message);
+  const repeat = await (await action(message)).json();
+  assert.equal(repeat.snapshot.whispers.length, 1);
+  assert.equal(repeat.snapshot.canReleaseSeat, false);
+  const statuses = async (seatTokens) =>
+    (
+      await (
+        await post('rooms/status', {
+          roomIds: [a.roomId],
+          memberIds: { [a.roomId]: a.memberId },
+          seatTokens,
+        })
+      ).json()
+    ).rooms[0];
+  assert.equal((await statuses({})).latestWhisper, null);
+  assert.equal((await statuses({ [a.roomId]: a.seatToken })).latestWhisper.text, message.text);
+  const prompt = await (
+    await action({ type: 'draw_prompt', packId: 'custom', customQuestion: '今天听到了什么？' })
+  ).json();
+  await action({
+    type: 'submit_prompt',
+    roundId: prompt.snapshot.promptRound.roundId,
+    answer: '窗外的雨声',
+  });
+  await action({
+    type: 'create_capsule',
+    title: '慢递信',
+    letter: '尚未解锁',
+    unlockAt: Date.now() + 86400000,
+  });
+  const guestSnapshot = await (await post(base + '/join', guest)).json();
+  assert.deepEqual(guestSnapshot.snapshot.promptRound.answers, {});
+  assert.equal(guestSnapshot.snapshot.timeCapsules[0].unlocked, false);
+  assert.deepEqual(guestSnapshot.snapshot.timeCapsules[0].letters, {});
+  const renewed = await (
+    await post(base + '/reclaim', { seatCode: room.snapshot.members[0].seatCode })
+  ).json();
+  assert.equal(renewed.memberId, a.memberId);
+  assert.equal((await action(message)).status, 403);
+  assert.equal((await post(base + '/join', renewed)).status, 200);
+  console.log('✓ seat verification, rotation, private summaries and note deduplication');
+}
+async function verifyAlias() {
+  const source = { alias: '本地测试', pin: '8246' };
+  const seed = { ...source, rooms: [{ roomId: 'testroom', lastVisitedAt: Date.now() }] };
+  const { code } = await (await post('vault/bind-alias', seed)).json();
+  assert.ok(code);
+  assert.equal((await post('vault/bind-alias', source)).status, 409);
+  const result = await (await post('vault/restore-alias', source)).json();
+  assert.equal(result.count, 1);
+  assert.equal(result.code, code);
+  assert.equal(result.rooms, undefined);
+  console.log('✓ existing alias requires preview, no seat data returned');
+}
+async function measureJoin(notes) {
+  const host = await (await post('rooms', { nickname: '窗边' })).json();
+  const base = 'rooms/' + host.roomId;
+  for (let i = 0; i < notes; i++) {
+    const message = { type: 'send_whisper', text: '纸条'.repeat(80), requestId: crypto.randomUUID() };
+    const res = await post(
+      base + '/action',
+      { memberId: host.memberId, message },
+      { 'X-Seat-Token': host.seatToken }
+    );
+    assert.ok(res.ok);
+    await res.body.cancel();
+  }
+  const p = await page();
+  const start = performance.now();
+  await p.goto(root + '/r/' + host.roomId);
+  await p.getByText('随个代号').waitFor();
+  const ready = performance.now() - start;
+  await tap(p, '随个代号');
+  const response = p.waitForResponse((r) => r.url().endsWith('/join'));
+  const send = performance.now();
+  await submit(p);
+  await p.getByText('一起玩', { exact: true }).filter({ visible: true }).first().waitFor();
+  const elapsed = performance.now() - send;
+  const body = await (await response).body();
+  assert.equal(JSON.parse(body).snapshot.whispers.length, notes);
+  console.log(
+    `Local Chrome, ${notes} notes | form ${Math.round(ready)} ms | enter ${Math.round(elapsed)} ms | join JSON ${body.length} bytes`
+  );
+  await p.context().close();
+}
+async function paths() {
+  const a = await page(),
+    b = await page(true);
+  const url = await create(a);
+  const id = url.split('/').pop();
+  let gets = 0;
+  await b.route('**/api/rooms/' + id, (route) => {
+    gets++;
+    return gets === 1 ? route.abort() : route.continue();
+  });
+  await b.goto(root);
+  await tap(b, '输房号进入');
+  await b.locator('form input').first().fill(id);
+  await submit(b);
+  await tap(b, '重新连接');
+  await enter(b);
+  assert.equal(gets, 2);
+  await note(b, '第一张');
+  await a.getByText('第一张', { exact: true }).first().waitFor();
+  await b.route('**/action', (route) => route.abort(), { times: 1 });
+  const input = await note(b, '第二张');
+  await b.getByText(/还没确认送达/).waitFor();
+  await capture(b, 'retry');
+  const hint = await b.getByText(/还没确认送达/).boundingBox();
+  assert.ok(hint.y + hint.height < 778, 'Delivery hint must clear the mobile tab bar');
+  assert.equal(await input.inputValue(), '第二张');
+  await tap(b, '重试');
+  await a.getByText('第二张', { exact: true }).first().waitFor();
+  await b.waitForFunction(() => document.querySelector('input[placeholder*="留一句话"]')?.value === '');
+  await b.reload();
+  await b.getByText('第二张', { exact: true }).first().waitFor();
+  await a.goto(root);
+  const resume = a.getByText('回到上次的角落');
+  await resume.waitFor();
+  await capture(a, 'return');
+  assert.ok((await resume.boundingBox()).y < 800);
+  await resume.tap();
+  await a.getByText('第二张', { exact: true }).first().waitFor();
+  await a.getByRole('button', { name: '角落设置与语言主题' }).tap();
+  await tap(a, '单房应急座位码');
+  const seatCode = await a
+    .getByRole('dialog')
+    .getByText(/^\d{4}$/)
+    .innerText();
+  await a.keyboard.press('Escape');
+  assert.ok((await post('rooms/' + id + '/reclaim', { seatCode })).ok);
+  await a.getByText('单房应急验证', { exact: true }).waitFor();
+  console.log('✓ existing WebSocket session closes after verified return');
+  console.log('✓ one lookup per attempt, HTTP fallback, recovery, return visit');
+  await a.context().close();
+  await b.context().close();
+}
+async function ordering() {
+  const a = await page(),
+    b = await page();
+  const url = await create(a);
+  let release, ready;
+  const gate = new Promise((r) => (release = r));
+  const captured = new Promise((r) => (ready = r));
+  await b.route('**/join', async (route) => {
+    const response = await route.fetch();
+    ready();
+    await gate;
+    await route.fulfill({ response });
+  });
+  await b.goto(url);
+  await enter(b);
+  await captured;
+  await note(a, '次序测试');
+  const text = b.getByText('次序测试', { exact: true }).first();
+  await text.waitFor();
+  const done = b.waitForResponse((r) => r.url().endsWith('/join'));
+  release();
+  await done;
+  await delay(350);
+  assert.ok(await text.isVisible());
+  console.log('✓ late HTTP snapshot does not roll back WebSocket state');
+  await a.context().close();
+  await b.context().close();
+}
+async function quizFlow() {
+  const a = await page(),
+    b = await page();
+  const url = await create(a, true);
+  for (const p of [a, b]) {
+    if (p === b) {
+      await b.goto(url);
+      await enter(b);
+    }
+    const option = p.locator('button[class*="min-h-[50px]"]:visible').first();
+    await option.waitFor();
+    for (let i = 1; i <= 5; i++) {
+      await p.getByText(i + ' / 5', { exact: true }).waitFor();
+      const box = await option.boundingBox();
+      await p.touchscreen.tap(box.x + 25, box.y + 25);
+      if (i === 1) await p.touchscreen.tap(box.x + 25, box.y + 25);
+      await delay(240);
+    }
+    if (p === a) await a.getByText('复制悬念邀请发给 TA').filter({ visible: true }).waitFor();
+  }
+  for (const p of [a, b]) {
+    const follow = p.getByText('复制追问发给 TA');
+    await follow.waitFor();
+    assert.ok((await follow.boundingBox()).y < 760);
+  }
+  await capture(a, 'quiz');
+  await tap(a, '记忆');
+  await a.getByText('我们的时光').waitFor();
+  await capture(a, 'memory');
+  await tap(a, '预览时光卡');
+  const card = a.getByRole('dialog').locator('img');
+  await card.waitFor();
+  await capture(a, 'card');
+  assert.deepEqual(
+    await card.evaluate(async (img) => {
+      await img.decode();
+      return [img.naturalWidth, img.naturalHeight];
+    }),
+    [1080, 1440]
+  );
+  console.log('✓ private memory card preview 1080×1440');
+  console.log('✓ double tap guard, both reports and above-fold follow-up');
+  await a.context().close();
+  await b.context().close();
+}
+async function reportFlow() {
+  const p = await page();
+  await create(p);
+  await p.route('**/api/feedback', (route) => route.fulfill({ status: 503, body: 'unavailable' }), {
+    times: 1,
+  });
+  await p.getByRole('button', { name: '角落设置与语言主题' }).tap();
+  await tap(p, '角落与隐私');
+  await tap(p, '遇到骚扰或不当内容？举报并离开');
+  await tap(p, '确认举报并离开');
+  await tap(p, '重试举报');
+  await p.getByText('已离开角落，举报已送达。').waitFor();
+  assert.equal(await p.getByText('回到上次的角落').count(), 0);
+  await p.context().close();
+  console.log('✓ immediate exit and retry after report service failure');
+}
+async function personalRecovery() {
+  const host = await page(),
+    friend = await page(),
+    fresh = await page();
+  await host.addInitScript(() => {
+    Object.defineProperty(navigator, 'canShare', { value: () => true });
+    Object.defineProperty(navigator, 'share', {
+      value: () => {
+        throw Error('Unexpected share');
+      },
+    });
+  });
+  const url = await create(host);
+  const roomId = url.split('/').pop();
+  assert.equal(await host.getByRole('dialog').count(), 0);
+  assert.equal(await host.getByText('查看个人钥匙').count(), 0);
+  await friend.goto(url);
+  await enter(friend);
+  await note(friend, '先打个招呼');
+  await tap(friend, '稍后再说');
+  await friend.reload();
+  await friend.getByText('先打个招呼', { exact: true }).first().waitFor();
+  assert.equal(await friend.getByText('查看个人钥匙').count(), 0);
+  await note(host, '下次还在这里见');
+  const view = host.getByText('查看个人钥匙', { exact: true });
+  await view.scrollIntoViewIfNeeded();
+  await capture(host, 'reminder');
+  await view.tap();
+  const dialog = host.getByRole('dialog');
+  await tap(host, '单房应急座位码');
+  const key = dialog.getByText(/^\d{4}$/);
+  const code = await key.innerText();
+  assert.ok((await key.boundingBox()).y < 600);
+  await capture(host, 'seat-settings');
+  const local = await host.evaluate(
+    (id) => JSON.parse(localStorage.getItem('twonook:room-profile:v1:' + id)),
+    roomId
+  );
+  assert.equal(local.seatCode, undefined);
+  await tap(host, '生成单房恢复卡');
+  const card = dialog.locator('img');
+  await card.waitFor();
+  assert.equal(await dialog.count(), 1);
+  assert.equal(await dialog.getByText('分享图片').count(), 0);
+  assert.deepEqual(
+    await card.evaluate(async (img) => {
+      await img.decode();
+      return [img.naturalWidth, img.naturalHeight];
+    }),
+    [1080, 1440]
+  );
+  await capture(host, 'seat-card');
+  const pending = host.waitForEvent('download');
+  await tap(host, '保存原图');
+  assert.equal((await pending).suggestedFilename(), 'twonook-private-seat.png');
+  await host.keyboard.press('Escape');
+  await tap(host, '设置个人钥匙');
+  await host.getByText('开启个人钥匙', { exact: true }).waitFor();
+  assert.equal(await host.evaluate(() => localStorage.getItem('twonook:vault-code:v1')), null);
+  const login = credentials();
+  await enterCredentials(host, login);
+  await tap(host, '开启个人钥匙');
+  await tap(host, '备用找回方式');
+  await tap(host, '生成恢复卡');
+  await host.locator('[autocomplete=current-password]').fill(login.password);
+  await tap(host, '确认');
+  await tap(host, '保存个人恢复卡');
+  await dialog.locator('img').waitFor();
+  await dialog.locator('img').evaluate((img) => img.decode());
+  assert.deepEqual(
+    await dialog.locator('img').evaluate((img) => [img.naturalWidth, img.naturalHeight]),
+    [1080, 1440]
+  );
+  await capture(host, 'key-card');
+  assert.equal(await dialog.getByText('分享图片').count(), 0);
+  await host.context().close();
+  await friend.context().close();
+
+  await fresh.goto(root);
+  await tap(fresh, '找回角落');
+  await capture(fresh, 'recover');
+  await tap(fresh, '找回我的所有角落');
+  await tap(fresh, '其他找回方式');
+  await tap(fresh, '用旧版专属名或 8 位恢复码找回');
+  await fresh.getByText('预览角落簿', { exact: true }).waitFor();
+  await fresh.keyboard.press('Escape');
+  await tap(fresh, '仅找回一个角落');
+  await fresh.locator('form input').first().fill(roomId.toUpperCase());
+  await tap(fresh, '下一步，验证座位码');
+  const field = fresh.getByPlaceholder(/输入 4 位数字/);
+  await field.waitFor();
+  await capture(fresh, 'verify');
+  await field.fill(code);
+  await tap(fresh, '凭 4 位座位码回到座位');
+  await fresh.getByText('下次还在这里见', { exact: true }).first().waitFor();
+  const restored = await fresh.evaluate(
+    (id) => JSON.parse(localStorage.getItem('twonook:room-profile:v1:' + id)),
+    roomId
+  );
+  assert.equal(restored.memberId, local.memberId);
+  assert.notEqual(restored.seatToken, local.seatToken);
+  await fresh.context().close();
+  console.log(
+    '✓ seat reminder, snooze, private downloads, opt-in backup and cross-browser return via Home'
+  );
+}
+
+async function protectedRecovery() {
+  const host = await (await post('rooms', { nickname: '小雨', passcode: '3210' })).json();
+  const { snapshot } = await (
+    await post('rooms/' + host.roomId + '/join', { ...host, nickname: '小雨' })
+  ).json();
+  const p = await page();
+  await p.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: 'Mobile MicroMessenger/8.0' });
+  });
+  await p.setViewportSize({ width: 360, height: 740 });
+  await p.goto(root);
+  await tap(p, '找回角落');
+  await tap(p, '仅找回一个角落');
+  await p
+    .locator('form input')
+    .first()
+    .fill(root + '/r/' + host.roomId + '#reclaim=verify');
+  await submit(p);
+  const seat = p.getByPlaceholder(/输入 4 位数字/),
+    passcode = p.getByPlaceholder('输入 4 位角落口令');
+  await seat.waitFor();
+  await capture(p, 'protected');
+  await seat.fill(snapshot.members[0].seatCode);
+  assert.ok(await p.getByText('凭 4 位座位码回到座位').isDisabled());
+  await passcode.fill('3210');
+  await submit(p);
+  await p.getByRole('button', { name: '角落设置与语言主题' }).tap();
+  await tap(p, '单房应急座位码');
+  await tap(p, '生成单房恢复卡');
+  await p.getByText('长按图片，选择「保存到手机」').waitFor();
+  assert.equal(await p.getByText('保存原图').count(), 0);
+  await capture(p, 'wechat');
+  await p.keyboard.press('Escape');
+  await tap(p, '语言：中文 → EN');
+  if (!(await p.getByText('Create a private recovery card').isVisible()))
+    await tap(p, 'Emergency seat code for this nook');
+  await tap(p, 'Create a private recovery card');
+  await p.getByText('Long-press and choose Save Image').waitFor();
+  await capture(p, 'seat-en');
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await p.context().close();
+  console.log('✓ separate room passcode, bilingual recovery and simulated WeChat save-only preview');
+}
+async function legacySeat() {
+  const p = await page();
+  const url = await create(p);
+  const key = 'twonook:room-profile:v1:' + url.split('/').pop();
+  await p.getByRole('button', { name: '角落设置与语言主题' }).tap();
+  await tap(p, '单房应急座位码');
+  const code = await p
+    .getByRole('dialog')
+    .getByText(/^\d{4}$/)
+    .innerText();
+  await p.goto(root);
+  await p.evaluate((k) => {
+    const entry = JSON.parse(localStorage.getItem(k));
+    delete entry.seatToken;
+    localStorage.setItem(k, JSON.stringify(entry));
+  }, key);
+  await p.goto(url);
+  await tap(p, '单房应急验证');
+  await p.getByPlaceholder(/输入 4 位数字/).fill(code);
+  await p.locator('form button[type=submit]:visible').first().tap();
+  await p.getByText('复制链接发给 TA', { exact: true }).waitFor();
+  assert.ok(await p.evaluate((k) => Boolean(JSON.parse(localStorage.getItem(k)).seatToken), key));
+  await p.context().close();
+  console.log('✓ old device without token returns via personal seat code');
+}
+async function unifiedRecovery() {
+  const alias = credentials().name;
+  const pin = '0341',
+    next = '050679';
+  const target = await (await post('rooms', { nickname: '测试窗台' })).json();
+  const { code } = await (
+    await post('vault/bind-alias', {
+      alias,
+      pin,
+      rooms: [{ ...target, nickname: '测试窗台', lastVisitedAt: Date.now() }],
+    })
+  ).json();
+  assert.ok(code);
+  const unrelated = (await (await post('vault/create', {})).json()).code;
+  const change = async (args) => (await post('vault/change-pin', { alias, pin: next, ...args })).json();
+  assert.equal((await change({})).ok, false);
+  assert.equal((await change({ code: unrelated })).ok, false);
+  assert.equal((await change({ code, alias: credentials().name })).ok, false);
+  const p = await page();
+  await p.setViewportSize({ width: 360, height: 740 });
+  const actions = [];
+  p.on('request', (r) => {
+    const u = new URL(r.url());
+    if (/^\/api\/(vault|key)\//.test(u.pathname)) actions.push(u.pathname);
+  });
+  const localCode = () => p.evaluate(() => localStorage.getItem('twonook:vault-code:v1'));
+  const dialog = p.getByRole('dialog');
+  await p.goto(root);
+  await tap(p, '找回角落');
+  await tap(p, '找回我的所有角落');
+  await enterCredentials(p, { name: alias, password: pin }, true);
+  await capture(p, 'unified-pin');
+  assert.deepEqual(actions, []);
+  await tap(p, '预览旧角落簿');
+  await dialog.getByText('确认合并角落簿').waitFor();
+  assert.deepEqual(actions, ['/api/vault/restore-alias']);
+  assert.equal(await localCode(), null);
+  await tap(p, '取消，不做更改');
+  assert.equal(await localCode(), null);
+  await tap(p, '找回我的所有角落');
+  await enterCredentials(p, { name: alias, password: pin }, true);
+  await tap(p, '预览旧角落簿');
+  await tap(p, '修改旧版数字密码');
+  const fields = dialog.locator('input[autocomplete=new-password]');
+  await fields.first().waitFor();
+  await capture(p, 'legacy-pin-edit');
+  await fields.first().fill(next);
+  await fields.last().fill(pin);
+  await tap(p, '保存新密码');
+  await dialog.getByText(/两次输入不一致/).waitFor();
+  assert.equal(actions.length, 2);
+  await fields.first().fill(pin);
+  await tap(p, '保存新密码');
+  await dialog.getByText(/与原密码不同/).waitFor();
+  await fields.first().fill(next);
+  await fields.last().fill(next);
+  const saved = p.waitForResponse('**/api/vault/change-pin');
+  await tap(p, '保存新密码');
+  const res = await saved;
+  assert.deepEqual(Object.keys(res.request().postDataJSON()).sort(), ['alias', 'code', 'pin']);
+  assert.deepEqual(await res.json(), { ok: true });
+  await dialog.getByText(/数字密码已修改/).waitFor();
+  assert.equal(await localCode(), null);
+  assert.ok(!actions.includes('/api/vault/sync'));
+  await tap(p, '关闭，暂不合并');
+  await tap(p, '找回我的所有角落');
+  await enterCredentials(p, { name: alias, password: pin }, true);
+  await tap(p, '预览旧角落簿');
+  await dialog.getByText(/请核对旧版专属名/).waitFor();
+  assert.equal(await localCode(), null);
+  await dialog.locator('[autocomplete=current-password]').fill('1234567');
+  const previous = actions.length;
+  await tap(p, '找回所有角落');
+  await dialog.getByText(/请输入 4–6 位旧版/).waitFor();
+  assert.equal(actions.length, previous);
+  assert.ok(!actions.some((s) => s.includes('/key/')));
+  await p.context().close();
+  const q = await page();
+  await q.goto(root + '/r/' + target.roomId + '#reclaim=check');
+  await tap(q, '用个人钥匙找回所有角落');
+  await enterCredentials(q, { name: alias, password: next }, true);
+  const preview = q.waitForRequest('**/api/vault/restore-alias');
+  await tap(q, '预览旧角落簿');
+  assert.equal((await preview).postDataJSON().targetRoomId, target.roomId);
+  await q.getByText(/座位已验证，可以直接回座/).waitFor();
+  await tap(q, '确认合并并绑定');
+  await q.getByText('已合并 1 个角落，已回到原座位。').waitFor();
+  assert.equal(await q.evaluate(() => localStorage.getItem('twonook:vault-code:v1')), code);
+  await q.getByRole('button', { name: '角落设置与语言主题' }).tap();
+  await q
+    .getByText(/云端角落簿已绑定/)
+    .first()
+    .tap();
+  await tap(q, '修改旧版数字密码');
+  await q.getByRole('dialog').last().getByText('保存新密码').waitFor();
+  await q.context().close();
+  for (let i = 0; i < 5; i++) {
+    const wrong = await (await post('vault/restore-alias', { alias, pin })).json();
+    assert.equal(wrong.errorCode, i === 4 ? 'RATE_LIMITED' : 'PIN_INVALID');
+  }
+  const locked = await (await post('vault/restore-alias', { alias, pin: next })).json();
+  assert.equal(locked.errorCode, 'RATE_LIMITED');
+  console.log(
+    '✓ direct legacy PIN recovery, preview-only cancel, change with no binding or room upload, old PIN invalid, new PIN returns to original seat, throttling'
+  );
+}
+
+async function recoverBackup() {
+  const nickname = '本机测试';
+  const host = await (await post('rooms', { nickname })).json();
+  const base = 'rooms/' + host.roomId;
+  const { snapshot } = await (await post(base + '/join', { ...host, nickname })).json();
+  const seatCode = snapshot.members[0].seatCode;
+  const alias = '恢复测试',
+    pin = '7346';
+  const entry = {
+    roomId: host.roomId,
+    memberId: host.memberId,
+    nickname,
+    avatar: 'cat',
+    lastVisitedAt: Date.now(),
+  };
+  const { code } = await (await post('vault/bind-alias', { alias, pin, rooms: [entry] })).json();
+  const preview = async () =>
+    (await post('vault/sync', { code, preview: true, targetRoomId: host.roomId })).json();
+  const before = await preview();
+  assert.equal(before.targetSeat, 'needs_key');
+  assert.equal(before.credentialCount, 0);
+  assert.deepEqual(Object.keys(before).sort(), ['code', 'count', 'credentialCount', 'ok', 'targetSeat']);
+  async function openBook(id, hint) {
+    const p = await page(true);
+    await p.goto(root + '/r/' + id + '#reclaim=verify');
+    await tap(p, '用个人钥匙找回所有角落');
+    await tap(p, '其他找回方式');
+    await tap(p, '用旧版专属名或 8 位恢复码找回');
+    const modal = p.getByRole('dialog');
+    await modal.locator('input').first().fill(alias);
+    await modal.locator('input').last().fill(pin);
+    const req = p.waitForRequest('**/api/vault/restore-alias');
+    await tap(p, '预览角落簿');
+    assert.deepEqual(Object.keys((await req).postDataJSON()).sort(), [
+      'alias',
+      'pin',
+      'preview',
+      'targetRoomId',
+    ]);
+    await modal.getByText(hint).waitFor();
+    return p;
+  }
+
+  const other = await (await post('rooms', { nickname })).json();
+  const missing = await openBook(other.roomId, /没有收录当前角落/);
+  await missing.route('**/api/vault/sync', (route) => route.abort(), { times: 1 });
+  await tap(missing, '确认合并并绑定');
+  await missing.getByText(/未确认合并/).waitFor();
+  assert.equal(await missing.evaluate(() => localStorage.getItem('twonook:vault-code:v1')), null);
+  await tap(missing, '确认合并并绑定');
+  await missing.getByText(/备份里没有这个角落/).waitFor();
+  await missing.context().close();
+
+  const old = await openBook(host.roomId, /合并时会检查本机/);
+  await capture(old, 'old-book');
+  const gate = Promise.withResolvers();
+  await old.route(
+    '**/api/vault/sync',
+    async (route) => {
+      await gate.promise;
+      await route.continue();
+    },
+    { times: 1 }
+  );
+  await tap(old, '确认合并并绑定');
+  await old.getByText('正在合并角落簿…').waitFor();
+  await old.keyboard.press('Escape');
+  assert.ok(await old.getByRole('button', { name: '正在合并角落簿…' }).isDisabled());
+  await capture(old, 'merging-book');
+  gate.resolve();
+  await old.getByText(/这个角落只备份了房间记录/).waitFor();
+  await old.getByText('共 1 个角落，已验证 0 个座位。').waitFor();
+  const key = old.getByPlaceholder(/输入 4 位数字/);
+  assert.equal(await key.count(), 0);
+  await capture(old, 'verify-book');
+  await tap(old, '单房应急验证');
+  await key.waitFor();
+  await old.route('**/api/vault/sync', (route) => route.abort(), { times: 1 });
+  await key.fill(seatCode);
+  await tap(old, '凭 4 位座位码回到座位');
+  await old.getByText(/云端备份尚未确认/).waitFor();
+  assert.equal((await preview()).targetSeat, 'needs_key');
+  await capture(old, 'retry-book');
+  await tap(old, '重试备份');
+  await old.getByText('已回到原座位，云端备份已更新。').waitFor();
+  const after = await preview();
+  assert.equal(after.targetSeat, 'verified');
+  assert.equal(after.credentialCount, 1);
+  assert.deepEqual(Object.keys(after).sort(), Object.keys(before).sort());
+  await old.context().close();
+
+  const fresh = await openBook(host.roomId, /座位已验证，可以直接回座/);
+  await fresh.route('**/join', async (route) => {
+    await delay(650);
+    await route.continue();
+  });
+  await tap(fresh, '确认合并并绑定');
+  await fresh.getByText(/正在验证你的座位/).waitFor();
+  await fresh.getByText('已合并 1 个角落，已回到原座位。').waitFor();
+  await fresh.getByRole('button', { name: '角落设置与语言主题' }).tap();
+  await fresh
+    .getByText(/云端角落簿已绑定/)
+    .first()
+    .tap();
+  await fresh.getByText(/座位已验证，可以直接回座/).waitFor();
+  await capture(fresh, 'checked-book');
+  await fresh.context().close();
+  assert.equal((await post(base + '/reclaim', { seatCode })).status, 200);
+  assert.equal((await preview()).targetSeat, 'expired');
+  const stale = await openBook(host.roomId, /座位凭据已失效/);
+  await tap(stale, '确认合并并绑定');
+  await stale.getByText(/原座位凭据已失效。请在仍能入座/).waitFor();
+  await stale.context().close();
+  console.log(
+    '✓ room-specific preview, merge progress, key recovery, backup retry, direct return and expired seat'
+  );
+}
+
+async function verifyLegacyRepair() {
+  const entries = await Promise.all(
+    Array.from({ length: 11 }, async (_, i) => {
+      const nickname = '回座' + i;
+      const room = await (await post('rooms', { nickname })).json();
+      return { ...room, nickname, avatar: 'cat', lastVisitedAt: Date.now() - 5000 };
+    })
+  );
+  const [a, b] = entries;
+  const missing = entries.map((r) => ({ ...r, seatToken: undefined, lastVisitedAt: Date.now() }));
+  const { code } = await (await post('vault/create', { rooms: missing })).json();
+  const sync = async (rooms = [], checkSeats = true) =>
+    (await post('vault/sync', { code, rooms, checkSeats })).json();
+  const newPhone = await page();
+  const open = async (p, entry) => {
+    await p.goto(root + '/r/' + entry.roomId + '#reclaim=verify');
+    await tap(p, '用个人钥匙找回所有角落');
+    await tap(p, '其他找回方式');
+    await tap(p, '用旧版专属名或 8 位恢复码找回');
+    await tap(p, '8 位恢复码');
+    await p.getByRole('dialog').locator('input').last().fill(code);
+    await tap(p, '预览');
+    await p.getByText(/合并时会检查本机/).waitFor();
+  };
+  await open(newPhone, a);
+  await tap(newPhone, '确认合并并绑定');
+  await newPhone.getByText('共 11 个角落，已验证 0 个座位。').waitFor();
+  assert.equal(await newPhone.getByPlaceholder(/输入 4 位数字/).count(), 0);
+  await capture(newPhone, 'book-11');
+  await newPhone.route('**/api/vault/sync', (r) => r.abort(), { times: 1 });
+  await tap(newPhone, '重新检查座位');
+  await newPhone.getByRole('alert').waitFor();
+  assert.equal(await newPhone.getByPlaceholder(/输入 4 位数字/).count(), 0);
+  // An upgrade attempted on a fresh phone must leave the old binding intact until seats arrive.
+  const upgrading = await page();
+  await upgrading.goto(root + '/#sync=' + code);
+  await tap(upgrading, '预览');
+  await tap(upgrading, '确认合并并绑定');
+  await tap(upgrading, '升级为一把个人钥匙');
+  const login = credentials();
+  await enterCredentials(upgrading, login);
+  let setups = 0;
+  upgrading.on('request', (r) => {
+    if (r.url().endsWith('/key/setup')) setups++;
+  });
+  await tap(upgrading, '开启个人钥匙');
+  await upgrading.getByText(/暂时没有可关联的座位/).waitFor();
+  assert.equal(setups, 0);
+  assert.equal(await upgrading.evaluate(() => localStorage.getItem('twonook:vault-code:v1')), code);
+  const raced = await page();
+  await open(raced, b);
+  // A room profile may outlive its entry in the recent list. Check the exact room only.
+  const orphan = await page();
+  await open(orphan, entries[2]);
+  await orphan.evaluate(
+    (r) => localStorage.setItem('twonook:room-profile:v1:' + r.roomId, JSON.stringify(r)),
+    entries[2]
+  );
+  await tap(orphan, '确认合并并绑定');
+  await orphan.getByText('已合并 11 个角落，已回到原座位。').waitFor();
+  await orphan.context().close();
+  const original = await page();
+  await original.goto(root);
+  await original.evaluate(
+    ({ code, entries }) => {
+      localStorage.setItem('twonook:vault-code:v1', code);
+      localStorage.setItem(
+        'twonook:recent-rooms:v1',
+        JSON.stringify(entries.map(({ roomId, lastVisitedAt }) => ({ roomId, lastVisitedAt })))
+      );
+      for (const r of entries)
+        localStorage.setItem('twonook:room-profile:v1:' + r.roomId, JSON.stringify(r));
+    },
+    { code, entries }
+  );
+  const auto = original.waitForResponse('**/api/vault/sync');
+  await original.reload();
+  assert.equal((await (await auto).json()).rooms.filter((r) => r.seatToken).length, 11);
+  await original.context().close();
+  const checked = await sync();
+  assert.equal(Object.values(checked.seatStates).filter((x) => x === 'verified').length, 11);
+  const stale = await sync([
+    { ...a, seatToken: crypto.randomUUID(), lastVisitedAt: Date.now() + 10000 },
+  ]);
+  assert.equal(stale.rooms.find((r) => r.roomId === a.roomId).seatToken, a.seatToken);
+  const other = {
+    ...a,
+    memberId: 'anothermember',
+    nickname: '另一位',
+    seatToken: crypto.randomUUID(),
+    newSeat: true,
+  };
+  assert.equal((await post('rooms/' + a.roomId + '/join', other)).status, 200);
+  const conflict = await sync([other]);
+  assert.equal(conflict.seatStates[a.roomId], 'conflict');
+  assert.equal(conflict.rooms.find((r) => r.roomId === a.roomId).memberId, a.memberId);
+  await tap(raced, '确认合并并绑定');
+  await raced.getByText('已合并 11 个角落，已回到原座位。').waitFor();
+  await raced.context().close();
+  await tap(newPhone, '重新检查座位');
+  await newPhone.getByText('已合并 11 个角落，已回到原座位。').waitFor();
+  const local = await newPhone.evaluate(
+    (id) => JSON.parse(localStorage.getItem('twonook:room-profile:v1:' + id)),
+    a.roomId
+  );
+  assert.equal(local.memberId, a.memberId);
+  assert.equal(local.seatToken, a.seatToken);
+  await newPhone.context().close();
+  await tap(upgrading, '开启个人钥匙');
+  await upgrading.getByText('已关联 11 个角落。', { exact: true }).waitFor();
+  assert.equal(setups, 1);
+  await upgrading.context().close();
+  const restored = await page();
+  await restored.goto(root + '/r/' + a.roomId + '#reclaim=check');
+  await tap(restored, '用个人钥匙找回所有角落');
+  await enterCredentials(restored, login, true);
+  await tap(restored, '找回所有角落');
+  await restored.getByText('已合并 11 个角落，已回到原座位。').waitFor();
+  const identity = await restored.evaluate(
+    (id) => JSON.parse(localStorage.getItem('twonook:room-profile:v1:' + id)),
+    a.roomId
+  );
+  assert.equal(identity.memberId, a.memberId);
+  assert.notEqual(identity.seatToken, a.seatToken);
+  await restored.context().close();
+  console.log(
+    '✓ empty upgrade retained original binding, one-step upgrade and subsequent password-only return'
+  );
+  console.log(
+    '✓ 11 seats repaired on original device, interrupted retry, preview race, mismatched member and stale token protected'
+  );
+}
+
+async function vaultFlow() {
+  const p = await page();
+  await create(p);
+  const { code } = await (await post('vault/create', { rooms: [] })).json();
+  const requests = [];
+  p.on('request', (r) => {
+    if (r.url().endsWith('/vault/sync')) requests.push(r.postDataJSON());
+  });
+  await p.goto(root + '/?sync=' + code);
+  await tap(p, '预览');
+  await capture(p, 'merge');
+  await tap(p, '取消，不做更改');
+  assert.equal(requests.length, 1);
+  assert.ok(requests[0].preview && !requests[0].rooms);
+  assert.equal(await p.evaluate(() => localStorage.getItem('twonook:vault-code:v1')), null);
+  await p.goto(root + '/#sync=' + code);
+  await tap(p, '预览');
+  await tap(p, '确认合并并绑定');
+  await p.getByText('已合并并绑定角落簿。').waitFor();
+  assert.ok(requests.some((r) => r.rooms?.length === 1));
+  const other = await page();
+  await other.goto(root + '/#sync=' + code);
+  await tap(other, '预览');
+  await tap(other, '确认合并并绑定');
+  await other.getByText('已合并并绑定角落簿。').waitFor();
+  await other.keyboard.press('Escape');
+  await tap(other, '回到上次的角落');
+  await other.getByText('复制链接发给 TA', { exact: true }).waitFor();
+  await other.goto(root);
+  const removal = other.getByRole('button', { name: /^从列表移除/ }).first();
+  await removal.tap();
+  await tap(other, '仅移除本机列表项');
+  await other.reload();
+  await other.getByText('随个代号').waitFor();
+  const count = async () => (await (await post('vault/sync', { code, preview: true })).json()).count;
+  assert.equal(await count(), 1);
+  assert.equal(await other.getByText('回到上次的角落').count(), 0);
+  await p.goto(root);
+  await p
+    .getByRole('button', { name: /^从列表移除/ })
+    .first()
+    .tap();
+  await tap(p, '同时移除云端备份');
+  await p.getByText('回到上次的角落').waitFor({ state: 'hidden' });
+  assert.equal(await count(), 0);
+  const stale = requests.find((r) => r.rooms?.length === 1);
+  assert.deepEqual((await (await post('vault/sync', stale)).json()).rooms, []);
+  console.log('✓ local removal, explicit cloud removal and stale device sync');
+  await other.context().close();
+  console.log('✓ restore preview, cancel and explicit merge');
+  await p.context().close();
+}
+// Optional rehearsal against the actual v2.10 sources, with a notice-only backport.
+async function seedLegacyRoom() {
+  const cwd = join(state, 'legacy');
+  await mkdir(cwd);
+  const archive = execFileSync(
+    'git',
+    [
+      'archive',
+      'a22c68a0333cfdd93f555675dfd5e1eb002dcfac',
+      'src',
+      'public',
+      'index.html',
+      'package.json',
+      'vite.config.ts',
+      'tsconfig.web.json',
+      'tsconfig.worker.json',
+      'wrangler.jsonc',
+    ],
+    { maxBuffer: 64 * 1024 * 1024 }
+  );
+  execFileSync('tar', ['-xf', '-'], { cwd, input: archive });
+  execFileSync('git', ['apply', join(process.cwd(), 'scripts/v2.10-seat-notice.patch')], { cwd });
+  await symlink(join(process.cwd(), 'node_modules'), join(cwd, 'node_modules'), 'dir');
+  execFileSync('npm', ['run', 'build'], { cwd, stdio: 'inherit' });
+  await start(cwd);
+  const host = await (await post('rooms', { nickname: '云朵', passcode: '2468' })).json();
+  const base = 'rooms/' + host.roomId;
+  const profile = { nickname: '云朵', avatar: 'cloud', memberId: host.memberId };
+  const legacy = await (await post(base + '/join', profile)).json();
+  assert.ok(legacy.snapshot);
+  const message = { type: 'send_whisper', text: '升级前留下的纸条' };
+  assert.ok((await post(base + '/action', { memberId: host.memberId, message })).ok);
+  const { code } = await (
+    await post('vault/create', {
+      rooms: [{ ...profile, roomId: host.roomId, lastVisitedAt: Date.now() }],
+    })
+  ).json();
+  const p = await page();
+  await p.goto(root);
+  await p.evaluate(
+    ({ id, profile }) => localStorage.setItem('twonook:room-profile:v1:' + id, JSON.stringify(profile)),
+    { id: host.roomId, profile }
+  );
+  await p.goto(root + '/r/' + host.roomId);
+  await p.getByText(/升级后，回到这个角落/).tap();
+  const seatCode = await p
+    .getByRole('dialog')
+    .getByText(/^\d{4}$/)
+    .innerText();
+  assert.equal(seatCode, legacy.snapshot.members[0].seatCode);
+  await p.context().close();
+  await stop();
+  return { host, profile, seatCode, code };
+}
+
+async function verifyUpgrade({ host, profile, seatCode, code }) {
+  const base = 'rooms/' + host.roomId;
+  const backup = await (await post('vault/sync', { code })).json();
+  assert.equal(backup.rooms[0].roomId, host.roomId);
+  assert.equal(backup.rooms[0].seatToken, undefined);
+  const check = async () =>
+    (await post('vault/sync', { code, preview: true, targetRoomId: host.roomId })).json();
+  assert.equal((await check()).targetSeat, 'needs_key');
+  assert.equal((await post(base + '/join', profile)).status, 403);
+  const renewed = await (await post(base + '/reclaim', { seatCode, passcode: '2468' })).json();
+  const { snapshot } = await (await post(base + '/join', renewed)).json();
+  assert.equal(snapshot.members[0].id, host.memberId);
+  assert.equal(snapshot.whispers[0].text, '升级前留下的纸条');
+  const update = { ...backup.rooms[0], seatToken: renewed.seatToken, lastVisitedAt: Date.now() };
+  await post('vault/sync', { code, rooms: [update] });
+  const restored = await (await post('vault/sync', { code })).json();
+  assert.equal(restored.rooms[0].seatToken, renewed.seatToken);
+  assert.equal((await check()).targetSeat, 'verified');
+  console.log(
+    '✓ v2.10 notice, protected SQLite room, old backup, verified return and re-backup on v2.11'
+  );
+}
+
+try {
+  browser = await chromium.launch(
+    process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }
+  );
+  const legacy = process.argv.includes('--upgrade') ? await seedLegacyRoom() : null;
+  await start(process.cwd());
+  if (legacy) await verifyUpgrade(legacy);
+  await verifySeats();
+  await verifyAlias();
+  await verifyPersonalKey({ page, tap, post, root, capture });
+  await verifyKeyMigration({ page, tap, post, root, capture });
+  await unifiedRecovery();
+  await recoverBackup();
+  await verifyLegacyRepair();
+  await personalRecovery();
+  await protectedRecovery();
+  await measureJoin(0);
+  await measureJoin(12);
+  await paths();
+  await ordering();
+  await quizFlow();
+  await vaultFlow();
+  await legacySeat();
+  await reportFlow();
+  assert.deepEqual(errors, []);
+} finally {
+  await browser?.close();
+  await stop();
+  await rm(state, { recursive: true, force: true });
+}

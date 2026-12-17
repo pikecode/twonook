@@ -1,6 +1,6 @@
 # TwoNook 换机冷启动指南 & 与 AI 纯文档协作模板
 
-> 适用版本：`v2.10`｜最后更新：2026-12-17
+> 适用版本为 `v2.13.2`｜最后更新：2026-12-17
 > 换一台全新电脑后，无需翻找任何历史聊天记录，按本指南 **5 分钟即可拉起完整开发与发布环境**，并直接用文档与新窗口 AI 无缝继续迭代。
 
 ---
@@ -49,6 +49,10 @@ npm run dev           # 打开 http://localhost:5173 即可双窗口联调
 > **若换机后忘记线上的 `FEEDBACK_ADMIN_KEY`**：随时执行 `npx wrangler secret put FEEDBACK_ADMIN_KEY` 重置一个新密钥即可，不影响线上任何房间和历史反馈数据。
 
 ---
+
+### 换机后验证候选版本
+
+安装 Node 22 与 Chrome，运行 `npm ci` 和 `npm test`。使用其他 Chromium 时可设置 `CHROME_PATH`。脚本启用临时 Wrangler 存储和独立 Chrome 会话，结束时清理。需要截图时先创建目录并设置 `TWONOOK_SHOTS=.impeccable`。所有测试均使用合成房间，请勿把真实座位码写入脚本。
 
 ## 3. 只用文档与新窗口 AI 沟通的黄金模板
 
@@ -104,3 +108,13 @@ git push origin main
 ```
 确认终端显示 `Everything up-to-date`（把最新代码与完整文档全部推上 GitHub），之后在任何新电脑上 `git clone` 都是 100% 完整的最新状态。
 > **部署小贴士**：在新 macOS 电脑上如果开启系统代理导致 `npx wrangler deploy` 报 `ECONNRESET`，加上 `NODE_OPTIONS="--dns-result-order=ipv4first" npx wrangler deploy` 即可稳定发布。
+
+## 个人钥匙验证
+
+使用 Node.js 22、项目锁文件和 Chrome。运行 `npm run test:upgrade` 可在独立临时目录完成 v2.10 旧库升级，并通过 Chrome 虚拟验证器检查 v2.12 多设备找回。启动本地页面时使用 localhost。同一台机器上的开发环境和正式站使用不同的通行密钥。
+
+v2.13 的同一套测试还覆盖个人密码设置、旧身份补设、修改密码、错误限流、跨设备找回、冲突保护与中断恢复。测试使用本地临时密钥和房间。不要将真实用户凭据写入测试数据、截图或日志。
+
+v2.13.1 在 `scripts/regression.mjs` 中加入 `verifyLegacyRepair`。它用独立浏览器和 11 个临时角落检查旧簿自动补齐、空凭证升级保护、网络重试与密码回座。使用 `TWONOOK_SHOTS=.impeccable npm run test:upgrade` 可在本地查看测试界面。截图可能包含临时恢复码，禁止提交。
+
+v2.13.2 的 `unifiedRecovery` 回归使用隔离的旧簿和临时凭据。测试覆盖主入口分流、取消合并、修改前后凭据、原座位和失败限流。线上冒烟验证使用浏览器内模拟响应检查改密表单，禁止向真实用户的旧簿发送测试改密请求。

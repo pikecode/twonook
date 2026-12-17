@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.10';
+export const APP_VERSION = 'v2.13.2';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,112 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.13.2',
+    date: '2026-12-17',
+    titleZh: '旧版数字密码也能直接找回',
+    titleEn: 'One recovery form for passwords and PINs',
+    itemsZh: [
+      '在「找回我的所有角落」填写专属名和原来的 4–6 位数字密码，就能预览旧角落簿。确认后才会合并。',
+      '预览和管理旧角落簿时都能修改数字密码。单房座位码仍在「仅找回一个角落」里使用。',
+    ],
+    itemsEn: [
+      'Enter your personal name and previous 4–6 digit PIN in Recover my nooks. Preview your book before merging.',
+      'Change your PIN while previewing or managing your previous book. Use Recover just one nook for a seat code.',
+    ],
+  },
+  {
+    version: 'v2.13.1',
+    date: '2026-12-17',
+    titleZh: '旧角落簿也能自动找回座位',
+    titleEn: 'Recover seats from your previous Nook Book',
+    itemsZh: [
+      '合并或升级旧角落簿时，自动核对本机和云端的座位。当前座位验证通过后直接回到角落。',
+      '可以查看哪些角落还需要处理。原设备打开首页同步后，在新设备点「重新检查座位」即可再试。',
+      '单房应急验证默认收起，需要时仍能用原来的四位座位码。',
+    ],
+    itemsEn: [
+      'Merging or upgrading a previous book checks seats on this device and in the cloud. Verified seats let you return directly.',
+      'See which nooks still need attention. Open Home on your original device, then check again here.',
+      'Single-seat verification stays available when you need your four-digit code.',
+    ],
+  },
+  {
+    version: 'v2.13',
+    date: '2026-12-17',
+    titleZh: '记住一组专属名和密码',
+    titleEn: 'One name and password for your nooks',
+    itemsZh: [
+      '开启个人钥匙后，换设备输入专属名和个人密码，就能找回所有已关联的有效座位。',
+      '通行密钥和恢复卡改为可选。已有个人钥匙可在设置中补设密码，原来的找回方式继续有效。',
+      '只想回到一个角落？在首页「找回角落」里选择「仅找回一个角落」，使用原来的 4 位座位码。',
+    ],
+    itemsEn: [
+      'Set up a personal name and password to recover all valid linked seats on another device.',
+      'Passkeys and recovery cards are optional. Add a password to your existing key in Settings and keep your previous recovery options.',
+      'To return to one nook with its four-digit seat code, choose Recover, then Recover just one nook.',
+    ],
+  },
+  {
+    version: 'v2.12',
+    date: '2026-12-17',
+    titleZh: '一把钥匙，找回我的角落',
+    titleEn: 'One key for your nooks',
+    itemsZh: [
+      '在设置里开启个人钥匙，私密保存一张恢复卡。以后新加入的角落会自动关联，无需逐个记住座位码。',
+      '换设备时，从首页「找回角落」使用通行密钥或备用恢复码，一次找回已关联的有效座位。',
+      '可以查看和退出其他设备，也可以更换恢复卡。旧角落簿可主动升级，4 位座位码仍可单独找回一个角落。',
+    ],
+    itemsEn: [
+      'Set up your key in Settings and save a private recovery card. New nooks link automatically.',
+      'Choose Recover on a new device. A passkey or backup code restores your linked seats together.',
+      'Sign out other devices or replace a card. Upgrade an older book or use a four-digit seat code for just one nook.',
+    ],
+  },
+  {
+    version: 'v2.11.2',
+    date: '2026-12-17',
+    titleZh: '换设备前，先看看座位备份',
+    titleEn: 'Check your seat before switching devices',
+    itemsZh: [
+      '打开房间里的云端角落簿，就能检查座位能否直接恢复。找回时，合并前也能看到是否需要个人钥匙。',
+      '合并和回座时都有进度提示。用个人钥匙回座后，已绑定的角落簿会更新备份。如果断网，可以留在角落里重试。',
+    ],
+    itemsEn: [
+      'Open Nook Book in your nook to check your seat backup. Before merging, see whether you’ll need your personal key.',
+      'Follow the merge and return steps. Using your key updates your linked backup. If the connection drops, retry from inside your nook.',
+    ],
+  },
+  {
+    version: 'v2.11.1',
+    date: '2026-12-17',
+    titleZh: '给自己留一把钥匙',
+    titleEn: 'Keep a key for your next visit',
+    itemsZh: [
+      '在窗台上相处一会儿后，你会看到一条可以稍后再看的提醒。打开设置就能找到个人钥匙，也可以开启免注册云端备份。',
+      '在设置里生成个人恢复卡，私下保存房号和钥匙。换设备时从首页「找回角落」回到自己的座位。',
+    ],
+    itemsEn: [
+      'After you settle in, a gentle reminder points to your personal key at the top of Settings. You can also opt in to cloud backup without signing up.',
+      'Save a private recovery card with your room code and key. Choose Recover on the homepage to return on a new device.',
+    ],
+  },
+  {
+    version: 'v2.11',
+    date: '2026-12-17',
+    titleZh: '更安心地回到角落，回看我们的时光',
+    titleEn: 'Come back safely and look back on your time together',
+    itemsZh: [
+      '首页可以直接回到上次的角落。创建和加入时都可以随个代号，五连测揭晓后就能接着聊。',
+      '回座凭据已更新。旧设备可能需要输入个人座位码，请妥善保存。恢复角落簿时，先看数量，再决定是否合并。',
+      '纸条送达前会保留草稿。现在还可以在「记忆」里回看共同经历，保存一张只记录日期与事件类型的时光卡。',
+    ],
+    itemsEn: [
+      'Return to your last nook from Home, pick a random name when hosting or joining, and keep talking after a quiz.',
+      'Older devices may need your personal seat code. Keep it safe. You can review the size of a backup before merging it.',
+      'Notes keep their drafts until delivery is confirmed. Memories now includes a timeline and a card with dates and event types only.',
+    ],
+  },
   {
     version: 'v2.10',
     date: '2026-12-17',

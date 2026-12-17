@@ -55,11 +55,11 @@
           var m = location.pathname.match(/^\/r\/([a-z0-9]{6,12})\/?$/i);
           if (!m) return;
           var rid = m[1].toLowerCase();
-          if (new URLSearchParams(location.search).get('reclaim')) return;
+          if (new URLSearchParams(location.search).has('reclaim') || location.hash.startsWith('#reclaim=')) return;
           var raw = localStorage.getItem('twonook:room-profile:v1:' + rid);
           if (raw) {
             var p = JSON.parse(raw);
-            if (p && p.memberId && p.nickname) {
+            if (p && p.memberId && p.seatToken && p.nickname) {
               window.__TWONOOK_PRELOAD__ = {
                 kind: 'join',
                 roomId: rid,
@@ -70,10 +70,11 @@
                   body: JSON.stringify({
                     type: 'join',
                     memberId: p.memberId,
+                    seatToken: p.seatToken,
                     nickname: p.nickname,
                     avatar: p.avatar || 'cat',
                   }),
-                }),
+                }).catch(function () { return Response.error(); }),
               };
               return;
             }
@@ -81,7 +82,7 @@
           window.__TWONOOK_PRELOAD__ = {
             kind: 'meta',
             roomId: rid,
-            promise: fetch('/api/rooms/' + encodeURIComponent(rid)),
+            promise: fetch('/api/rooms/' + encodeURIComponent(rid)).catch(function () { return Response.error(); }),
           };
         } catch (e) {}
       })();

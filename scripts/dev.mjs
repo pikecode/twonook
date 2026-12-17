@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 
 const children = [
-  spawn('npx', ['wrangler', 'dev', '--port', '8787', '--local'], {
+  spawn('npx', ['wrangler', 'dev', '--port', '8787', '--local', '--infer-origin-from-routes=false'], {
     stdio: 'inherit',
     shell: process.platform === 'win32',
   }),

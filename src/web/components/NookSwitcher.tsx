@@ -4,6 +4,7 @@ import type { Lang, RoomMetaResponse } from '@shared/protocol';
 import {
   loadRecentRooms,
   loadRoomMemberIdMap,
+  loadSeatTokens,
   loadVaultCode,
   removeRecentRoom,
   syncCloudVault,
@@ -44,20 +45,25 @@ export function NookSwitcher({
   const [statuses, setStatuses] = useState<Record<string, RoomMetaResponse>>({});
   const [loading, setLoading] = useState(false);
 
-  const fetchStatuses = useCallback(async (showSpinner = true) => {
+  const fetchStatuses = useCallback(async (showSpinner = true, background = false, includeOlder = false) => {
     const recent = loadRecentRooms();
     setRooms(recent);
     if (recent.length === 0) return;
 
     if (showSpinner) setLoading(true);
     try {
-      const roomIds = recent.map((r) => r.roomId);
+      const roomIds = recent
+        .filter(r => !background || r.roomId !== currentRoomId)
+        .slice(0, background && !includeOlder ? 5 : 30)
+        .map(r => r.roomId);
+      if (!roomIds.length) return;
       const res = await fetch('/api/rooms/status', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           roomIds,
           memberIds: loadRoomMemberIdMap(roomIds),
+          seatTokens: loadSeatTokens(roomIds),
         }),
       });
       const data = (await res.json()) as { rooms?: RoomMetaResponse[] };
@@ -66,14 +72,14 @@ export function NookSwitcher({
         for (const item of data.rooms) {
           map[item.roomId] = item;
         }
-        setStatuses(map);
+        setStatuses(prev => ({ ...prev, ...map }));
       }
     } catch {
       // ignore transient network errors
     } finally {
       if (showSpinner) setLoading(false);
     }
-  }, []);
+  }, [currentRoomId]);
 
   // Refresh immediately whenever modal opens (and silently pull Cloud Nook Book if linked)
   useEffect(() => {
@@ -81,9 +87,9 @@ export function NookSwitcher({
       setVaultCode(loadVaultCode());
       const linked = loadVaultCode();
       if (linked) {
-        void syncCloudVault(linked, { createIfMissing: true })
-          .catch(() => {})
-          .finally(() => void fetchStatuses(true));
+        void syncCloudVault(linked)
+          .then(result => { if (!result.ok) void fetchStatuses(true); })
+          .catch(() => void fetchStatuses(true));
       } else {
         void fetchStatuses(true);
       }
@@ -93,11 +99,11 @@ export function NookSwitcher({
   useEffect(() => {
     const onVaultUpdated = () => {
       setVaultCode(loadVaultCode());
-      void fetchStatuses(false);
+      void fetchStatuses(false, !open);
     };
     window.addEventListener('twonook:vault-updated', onVaultUpdated);
     return () => window.removeEventListener('twonook:vault-updated', onVaultUpdated);
-  }, [fetchStatuses]);
+  }, [fetchStatuses, open]);
 
   // Gentle background check every 25s when user has >= 2 nooks so other conversations never go unnoticed
   useEffect(() => {
@@ -105,10 +111,11 @@ export function NookSwitcher({
     setRooms(recent);
     if (recent.length < 2) return;
 
-    void fetchStatuses(false);
+    void fetchStatuses(false, true, true);
+    let round = 0;
     const timer = window.setInterval(() => {
       if (!document.hidden) {
-        void fetchStatuses(false);
+        void fetchStatuses(false, true, ++round % 6 === 0);
       }
     }, 25_000);
     return () => window.clearInterval(timer);
@@ -218,6 +225,7 @@ export function NookSwitcher({
         <Suspense fallback={null}>
           <NookVaultModal
             lang={lang}
+            targetRoomId={currentRoomId}
             onSynced={() => {
               setVaultCode(loadVaultCode());
               void fetchStatuses(true);

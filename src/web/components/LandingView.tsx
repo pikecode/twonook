@@ -1,3 +1,6 @@
+import { isSession } from '@shared/personalKey';
+import { dismissReport, reportRoom, useReport } from '@web/lib/report';
+import { randomAlias } from '@web/lib/aliases';
 import { lazy, Suspense, useCallback, useEffect, useId, useState } from 'react';
 import { APP_VERSION } from '@shared/changelog';
 import { AVATARS, t, VIBES } from '@shared/i18n';
@@ -14,6 +17,7 @@ import {
   loadGlobalProfile,
   loadRecentRooms,
   loadRoomMemberIdMap,
+  loadSeatTokens,
   loadVaultAlias,
   loadVaultCode,
   recordRecentRoom,
@@ -22,7 +26,7 @@ import {
   syncCloudVault,
   type RecentRoom,
 } from '@web/lib/storage';
-import { ArrowRight, Brush, Cloud, Globe, KeyRound, MessageSquareHeart, Moon, Pencil, Share2, Sparkles, Sun, Zap } from 'lucide-react';
+import { ArrowRight, Brush, Cloud, Dices, Globe, KeyRound, MessageSquareHeart, Moon, Pencil, Share2, Sparkles, Sun, Zap } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
 import { HallwaySection } from './HallwaySection';
 import { LandingWindowsillHero } from './LandingWindowsillHero';
@@ -46,7 +50,7 @@ interface LandingViewProps {
   isDark: boolean;
   onToggleLang: () => void;
   onToggleTheme: () => void;
-  onEnterRoom: (roomId: string, startMode?: 'quiz' | 'pictionary') => void;
+  onEnterRoom: (roomId: string, startMode?: 'quiz' | 'pictionary' | 'reclaim') => void;
 }
 
 export function LandingView({
@@ -57,6 +61,7 @@ export function LandingView({
   onEnterRoom,
 }: LandingViewProps) {
   const savedProfile = loadGlobalProfile();
+  const report = useReport();
   const [recentRooms, setRecentRooms] = useState<RecentRoom[]>(() => loadRecentRooms());
   const [roomStatuses, setRoomStatuses] = useState<Record<string, RoomMetaResponse>>({});
   const [refreshingStatuses, setRefreshingStatuses] = useState(false);
@@ -70,9 +75,11 @@ export function LandingView({
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
-  const [cardMode, setCardMode] = useState<'create' | 'join'>('create');
+  const [cardMode, setCardMode] = useState<'create' | 'join' | 'reclaim'>('create');
+  const [singleRoom, setSingleRoom] = useState(false);
+  const recovering = cardMode === 'reclaim';
   const [joinCode, setJoinCode] = useState('');
-  const [joiningByCode, setJoiningByCode] = useState(false);
+
   const [joinError, setJoinError] = useState<string | null>(null);
   const [showFeedback, setShowFeedback] = useState(false);
   const [showShareSite, setShowShareSite] = useState(false);
@@ -102,6 +109,7 @@ export function LandingView({
         body: JSON.stringify({
           roomIds,
           memberIds: loadRoomMemberIdMap(roomIds),
+          seatTokens: loadSeatTokens(roomIds),
         }),
       });
       const data = (await res.json()) as { rooms?: RoomMetaResponse[] };
@@ -131,7 +139,7 @@ export function LandingView({
     // If Cloud Nook Book is linked, silently pull any nooks added on another device
     const linkedCode = loadVaultCode();
     if (linkedCode) {
-      void syncCloudVault(linkedCode, { createIfMissing: true }).catch(() => {});
+      void syncCloudVault(linkedCode).catch(() => {});
     }
     return () => window.removeEventListener('twonook:vault-updated', syncAndReload);
   }, [refreshRoomStatuses]);
@@ -183,6 +191,7 @@ export function LandingView({
       const data = (await res.json()) as CreateRoomResponse;
       saveRoomProfile(data.roomId, {
         memberId: data.memberId,
+        seatToken: data.seatToken,
         nickname: cleanName,
         avatar,
       });
@@ -242,31 +251,9 @@ export function LandingView({
       );
       return;
     }
-    setJoiningByCode(true);
-    setJoinError(null);
-    try {
-      const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}`);
-      if (res.ok) {
-        const meta = (await res.json()) as RoomMetaResponse;
-        if (!meta.exists) {
-          setJoinError(
-            t(
-              lang,
-              `没找到房号 #${roomId.toUpperCase()}，请核对一下有没有输错哦`,
-              `Room #${roomId.toUpperCase()} was not found — please double-check the code`
-            )
-          );
-          return;
-        }
-      }
-      audioEngine.stop();
-      onEnterRoom(roomId);
-    } catch {
-      audioEngine.stop();
-      onEnterRoom(roomId);
-    } finally {
-      setJoiningByCode(false);
-    }
+    // JoinRoomView owns the single lookup, including retry and missing-room states.
+    audioEngine.stop();
+    onEnterRoom(roomId, recovering ? 'reclaim' : undefined);
   };
 
   const handleForgetRoom = (roomId: string) => {
@@ -274,6 +261,7 @@ export function LandingView({
     setRecentRooms((prev) => prev.filter((r) => r.roomId !== roomId));
   };
 
+  const resume = recentRooms.find(r => roomStatuses[r.roomId]?.exists !== false);
   const currentAvatarLabel = AVATARS.find((a) => a.id === avatar);
 
   return (
@@ -317,6 +305,16 @@ export function LandingView({
 
       {/* Main Editorial Two-Column Sanctuary (Single Column on Mobile, Above-the-Fold CTA on Both!) */}
       <main className="flex-1 w-full max-w-5xl mx-auto px-4 py-2.5 sm:py-6 space-y-6">
+        {report && (
+          <div role="status" className="flex flex-wrap items-center gap-3 p-3 rounded-xl text-sm" style={{backgroundColor:'var(--bg-card)'}}>
+            <span className="flex-1">{report.state === 'failed'
+              ? t(lang, '已离开角落，举报未确认送达。', 'You left the nook. Report delivery unconfirmed.')
+              : report.state === 'sent' ? t(lang, '已离开角落，举报已送达。', 'You left the nook. Report received.')
+              : t(lang, '已离开角落，正在提交举报…', 'You left the nook. Sending report…')}</span>
+            {report.state === 'failed' && <button className="min-h-[44px] px-2 font-semibold" onClick={() => void reportRoom(report.roomId, report.lang)}>{t(lang, '重试举报', 'Retry report')}</button>}
+            <button className="min-h-[44px] px-2" onClick={dismissReport}>{t(lang, '关闭', 'Dismiss')}</button>
+          </div>
+        )}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-8 items-start">
           {/* Left Stage: Living Windowsill Hero + Calm Editorial Copy */}
           <section className="lg:col-span-7 space-y-3 sm:space-y-4">
@@ -384,54 +382,68 @@ export function LandingView({
 
           {/* Right Column: Compact 3-Second Create Form (Primary CTA squarely above the fold on 390x844!) */}
           <section className="lg:col-span-5 space-y-4">
+            {resume && (
+              <button type="button" onClick={() => { audioEngine.stop(); onEnterRoom(resume.roomId); }}
+                className="w-full flex items-center gap-3 text-left rounded-2xl px-4 py-3 cursor-pointer"
+                style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-xs">{t(lang, '回到上次的角落', 'Continue your last nook')}</span>
+                  <strong className="block truncate">{resume.customLabel || roomStatuses[resume.roomId]?.partnerSummary?.nickname || resume.partnerName || '#' + resume.roomId.toUpperCase()}</strong>
+                </span>
+                <ArrowRight aria-hidden="true" className="w-5 h-5" />
+              </button>
+            )}
             <div className="nook-stage rounded-[20px] p-4 sm:p-5 space-y-3">
-              {/* Top 2-Mode Switcher: Create Nook vs Enter by Room Code */}
               <div
-                role="tablist"
-                aria-label={t(lang, '开房或输房号进入', 'Create or join by room code')}
-                className="grid grid-cols-2 gap-1 p-1 rounded-2xl"
+                role="group"
+                aria-label={t(lang, '选择进入方式', 'Choose how to enter')}
+                className="grid grid-cols-3 gap-1 p-1 rounded-2xl"
                 style={{ backgroundColor: 'var(--bg-muted)' }}
               >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={cardMode === 'create'}
-                  onClick={() => setCardMode('create')}
-                  className="min-h-[38px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
-                  style={{
-                    backgroundColor: cardMode === 'create' ? 'var(--bg-card)' : 'transparent',
-                    color: cardMode === 'create' ? 'var(--ink)' : 'var(--ink-soft)',
-                    boxShadow: cardMode === 'create' ? '0 1px 4px rgba(0,0,0,0.08)' : 'none',
-                  }}
-                >
-                  <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--sage)' }} />
-                  <span>{t(lang, '点亮新角落', 'Create a Nook')}</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={cardMode === 'join'}
-                  onClick={() => setCardMode('join')}
-                  className="min-h-[38px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
-                  style={{
-                    backgroundColor: cardMode === 'join' ? 'var(--bg-card)' : 'transparent',
-                    color: cardMode === 'join' ? 'var(--ink)' : 'var(--ink-soft)',
-                    boxShadow: cardMode === 'join' ? '0 1px 4px rgba(0,0,0,0.08)' : 'none',
-                  }}
-                >
-                  <KeyRound className="w-3.5 h-3.5" style={{ color: 'var(--sage)' }} />
-                  <span>{t(lang, '输房号进入', 'Enter Room Code')}</span>
-                </button>
+                {(['create', 'join', 'reclaim'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={cardMode === mode}
+                    onClick={() => { setCardMode(mode); setJoinError(null); setSingleRoom(false); }}
+                    className="min-h-[40px] rounded-xl text-xs font-semibold cursor-pointer transition-colors"
+                    style={{
+                      backgroundColor: cardMode === mode ? 'var(--bg-card)' : 'transparent',
+                      color: cardMode === mode ? 'var(--ink)' : 'var(--ink-soft)',
+                      boxShadow: cardMode === mode ? '0 1px 4px rgba(0,0,0,0.08)' : 'none',
+                    }}
+                  >
+                    {mode === 'create' ? t(lang, '点亮新角落', 'Create')
+                      : mode === 'join' ? t(lang, '输房号进入', 'Join')
+                      : t(lang, '找回角落', 'Recover')}
+                  </button>
+                ))}
               </div>
 
-              {cardMode === 'join' ? (
+              {cardMode !== 'create' ? (
                 <form onSubmit={(e) => void handleJoinByCode(e)} className="space-y-3.5 pt-1">
+                  {recovering && (<>
+                    <p className="text-sm">{t(lang, '用专属名和个人密码，一次找回已关联的座位。', 'Recover linked seats with your personal name and password.')}</p>
+                    <button type="button" onClick={() => setShowVault(true)}
+                      className="w-full min-h-[44px] rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+                      style={{ color: 'var(--on-sage)', backgroundColor: 'var(--sage-fill)' }}>
+                      <Cloud aria-hidden="true" size={16} />
+                      {t(lang, '找回我的所有角落', 'Recover all my nooks')}
+                    </button>
+                    <button type="button" aria-expanded={singleRoom} onClick={() => setSingleRoom(!singleRoom)} className="w-full min-h-11 font-semibold text-sm cursor-pointer">
+                      {t(lang, '仅找回一个角落', 'Recover just one nook')}
+                    </button>
+                  </>)}
+                  {(!recovering || singleRoom) && <>
                   <div className="space-y-1">
-                    <h2 className="font-serif-editorial text-lg font-semibold">
+                    {!recovering && <h2 className="font-serif-editorial text-lg font-semibold">
                       {t(lang, '输入房号，3 秒推门进房', 'Enter a room code to step in')}
-                    </h2>
+                    </h2>}
                     <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-                      {t(
+                      {recovering ? t(lang,
+                        '没有个人钥匙？输入房号或原链接，再用本房的 4 位座位码找回。',
+                        'Enter a room code or paste the original link, then use your four-digit seat code.'
+                      ) : t(
                         lang,
                         '在交友软件、小红书或短信里收到房号？直接输入 8 位房号，或整段粘贴对方发来的文字都会自动识别。',
                         'Got a room code in a chat app or SMS? Enter the 8-character code or paste the whole invite message.'
@@ -451,7 +463,7 @@ export function LandingView({
                         setJoinCode(e.target.value);
                         if (joinError) setJoinError(null);
                       }}
-                      placeholder={t(lang, '例如：NMGS2C4B 或直接粘贴整段邀请文字', 'e.g. NMGS2C4B or paste invite text')}
+                      placeholder={t(lang, '输入房号或粘贴链接', 'Room code or link')}
                       className="w-full min-h-[48px] px-4 rounded-2xl text-base sm:text-sm font-mono tracking-wide"
                       style={{
                         backgroundColor: 'var(--bg-muted)',
@@ -473,18 +485,18 @@ export function LandingView({
 
                   <button
                     type="submit"
-                    disabled={joiningByCode || !joinCode.trim()}
+                    disabled={!joinCode.trim()}
                     className="w-full min-h-[48px] rounded-2xl text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-[0.99] disabled:opacity-55"
                     style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
                   >
                     <span>
-                      {joiningByCode
-                        ? t(lang, '正在寻找这扇窗台…', 'Finding this nook...')
-                        : t(lang, '推门进入房间', 'Step Inside')}
+                      {recovering ? t(lang, '下一步，验证座位码', 'Verify seat code') : t(lang, '推门进入房间', 'Step Inside')}
                     </span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
 
+                  </>}
+                  {!recovering && (
                   <p className="text-xs text-center" style={{ color: 'var(--ink-faint)' }}>
                     {t(
                       lang,
@@ -492,6 +504,7 @@ export function LandingView({
                       'Browser-only · No signup needed · Private to just you two'
                     )}
                   </p>
+                  )}
                 </form>
               ) : (
                 <form onSubmit={handleCreate} className="space-y-3">
@@ -504,31 +517,34 @@ export function LandingView({
                     {t(lang, '起个昵称开房，发链接或房号给 TA 即可 3 秒同屏', 'Pick a nickname, then share the link or room code')}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setShowVault(true)}
-                  className="inline-flex items-center gap-1 min-h-[34px] px-2.5 rounded-full text-xs font-medium shrink-0 cursor-pointer transition-transform active:scale-95"
-                  style={{
-                    backgroundColor: vaultCode ? 'var(--sage-soft)' : 'var(--bg-muted)',
-                    color: vaultCode ? 'var(--sage)' : 'var(--ink-soft)',
-                  }}
-                >
-                  <Cloud className="w-3.5 h-3.5" />
-                  <span className="max-w-[110px] truncate">
-                    {vaultCode
-                      ? vaultAlias
-                        ? t(lang, `已同步 · ${vaultAlias}`, `Synced · ${vaultAlias}`)
-                        : t(lang, '云端已同步 ✓', 'Synced ✓')
-                      : t(lang, '找回角落', 'Restore')}
-                  </span>
-                </button>
+                {vaultCode && (
+                  <button type="button" onClick={() => setShowVault(true)}
+                    className="inline-flex items-center gap-1 min-h-[40px] px-2.5 rounded-full text-xs font-medium shrink-0 cursor-pointer"
+                    style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}>
+                    <Cloud size={14} aria-hidden="true" />
+                    <span className="max-w-[100px] truncate">
+                      {isSession(vaultCode) ? t(lang, '个人钥匙', 'My key') : vaultAlias || t(lang, '云端已绑定', 'Linked')}
+                    </span>
+                  </button>
+                )}
               </div>
 
               {/* Nickname + Inline Tappable Avatar Badge */}
               <div className="space-y-1.5">
+                <div className="flex items-center justify-between -my-1">
                 <label htmlFor={nicknameId} className="text-xs font-semibold block" style={{ color: 'var(--ink-soft)' }}>
                   {t(lang, '你的昵称与头像', 'Your nickname & avatar')}
                 </label>
+                <button type="button" className="min-h-[40px] inline-flex items-center gap-1 text-xs font-semibold px-2 cursor-pointer"
+                  style={{ color: 'var(--sage)' }} onClick={() => {
+                    const alias = randomAlias(lang, nickname);
+                    setNickname(alias.name);
+                    setAvatar(alias.avatar);
+                    setCreateError(null);
+                  }}>
+                  <Dices aria-hidden="true" className="w-4 h-4" />{t(lang, '随个代号', 'Random alias')}
+                </button>
+                </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -893,16 +909,17 @@ export function LandingView({
         <Suspense fallback={null}>
           <NookVaultModal
             lang={lang}
+            initialRestore={recovering}
             onSynced={() => {
               const latest = loadRecentRooms();
               setRecentRooms(latest);
               setVaultCode(loadVaultCode());
-      setVaultAlias(loadVaultAlias());
+              setVaultAlias(loadVaultAlias());
               if (latest.length > 0) void refreshRoomStatuses(latest);
             }}
             onClose={() => {
               setVaultCode(loadVaultCode());
-      setVaultAlias(loadVaultAlias());
+              setVaultAlias(loadVaultAlias());
               setShowVault(false);
             }}
           />

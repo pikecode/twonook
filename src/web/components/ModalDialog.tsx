@@ -9,6 +9,7 @@ interface ModalDialogProps {
   title: React.ReactNode;
   subtitle?: React.ReactNode;
   maxWidthClass?: string;
+  closeDisabled?: boolean;
   onClose: () => void;
   children: React.ReactNode;
 }
@@ -21,13 +22,14 @@ export function ModalDialog({
   title,
   subtitle,
   maxWidthClass = 'max-w-md',
+  closeDisabled = false,
   onClose,
   children,
 }: ModalDialogProps) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  onCloseRef.current = closeDisabled ? () => {} : onClose;
 
   // Mount-only effect so live 2.4s room updates NEVER steal focus from modal inputs!
   useEffect(() => {
@@ -100,8 +102,9 @@ export function ModalDialog({
           <button
             type="button"
             onClick={() => onCloseRef.current()}
+            disabled={closeDisabled}
             aria-label={t(lang, '关闭窗口', 'Close dialog')}
-            className="w-11 h-11 -mr-1.5 -mt-1.5 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+            className="w-11 h-11 -mr-1.5 -mt-1.5 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-colors disabled:opacity-50"
             style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
           >
             <X className="w-4 h-4" />

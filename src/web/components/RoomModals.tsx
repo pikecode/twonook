@@ -1,8 +1,10 @@
-import { useId, useState } from 'react';
+import { reportRoom } from '@web/lib/report';
+import { lazy, Suspense, useId, useState } from 'react';
 import { APP_VERSION } from '@shared/changelog';
 import { AVATARS, buildInviteMessage, t, VIBES } from '@shared/i18n';
 import type { AvatarId, Lang, RelationshipVibe, RoomSnapshot } from '@shared/protocol';
 import { WINDOWSILL_MILESTONES } from '@shared/windowsill';
+import { isSession } from '@shared/personalKey';
 import { hasUnreadChangelog, loadVaultAlias, loadVaultCode } from '@web/lib/storage';
 import {
   ArrowLeftRight,
@@ -12,6 +14,7 @@ import {
   Flag,
   Globe,
   Link2,
+  Image as ImageIcon,
   Lock,
   MessageSquareHeart,
   Moon,
@@ -26,6 +29,11 @@ import { AvatarIcon } from './AvatarIcon';
 import { ChangelogModal } from './ChangelogModal';
 import { FeedbackModal } from './FeedbackModal';
 import { ModalDialog } from './ModalDialog';
+import type { ExportedPolaroid } from '@web/lib/polaroidExport';
+
+const PolaroidPreviewModal = lazy(() =>
+  import('./PolaroidPreviewModal').then(m => ({ default: m.PolaroidPreviewModal }))
+);
 
 interface KeepsakesModalProps {
   lang: Lang;
@@ -142,6 +150,9 @@ export function SettingsModal({
   const hasDuplicatePartnerName = Boolean(
     self && partner && self.nickname.trim().toLowerCase() === partner.nickname.trim().toLowerCase()
   );
+  const [seatCard, setSeatCard] = useState<ExportedPolaroid | null>(null);
+  const [cardError, setCardError] = useState(false);
+  const [generating, setGenerating] = useState(false);
   const [copiedSeatCode, setCopiedSeatCode] = useState(false);
   const [showReleasePanel, setShowReleasePanel] = useState(hasDuplicatePartnerName);
   const [confirmReleaseSeat, setConfirmReleaseSeat] = useState(false);
@@ -160,7 +171,6 @@ export function SettingsModal({
   const [savedProfile, setSavedProfile] = useState(false);
   const [confirmForget, setConfirmForget] = useState(false);
   const [confirmReport, setConfirmReport] = useState(false);
-  const [reporting, setReporting] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
   const [showChangelog, setShowChangelog] = useState(false);
   const [unreadChangelog, setUnreadChangelog] = useState<boolean>(() => hasUnreadChangelog());
@@ -173,7 +183,7 @@ export function SettingsModal({
   const inviteText = buildInviteMessage(lang, self?.nickname ?? 'Someone', roomUrl, snapshot.hasPasscode, {
     vibe: snapshot.vibe,
   });
-  const reclaimUrl = `${window.location.origin}/r/${snapshot.roomId}?reclaim=${encodeURIComponent(selfId)}`;
+  const reclaimUrl = `${window.location.origin}/r/${snapshot.roomId}#reclaim=verify`;
 
   const handleCopyInvite = async () => {
     try {
@@ -231,6 +241,30 @@ export function SettingsModal({
     setPasscodeFeedback({ type: 'ok', text: t(lang, '4 位口令已生效 ✓', '4-digit passcode saved ✓') });
     window.setTimeout(() => setPasscodeFeedback(null), 2200);
   };
+
+  const previewSeatCard = async () => {
+    if (!self?.seatCode || generating) return;
+    setGenerating(true);
+    setCardError(false);
+    try {
+      const { generateSeatRecoveryCard } = await import('@web/lib/polaroidExport');
+      const card = generateSeatRecoveryCard(lang, snapshot.roomId, self.seatCode, snapshot.hasPasscode);
+      if (!card) throw new Error('Image unavailable');
+      setSeatCard(card);
+    } catch {
+      setCardError(true);
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  if (seatCard) {
+    return (
+      <Suspense fallback={null}>
+        <PolaroidPreviewModal lang={lang} polaroid={seatCard} onClose={() => setSeatCard(null)} />
+      </Suspense>
+    );
+  }
 
   return (
     <ModalDialog
@@ -297,16 +331,16 @@ export function SettingsModal({
                 <Cloud className="w-4 h-4 shrink-0" style={{ color: vaultCode ? 'var(--sage)' : 'var(--ink-soft)' }} />
                 <div className="min-w-0">
                   <div className="text-xs font-semibold truncate" style={{ color: 'var(--ink)' }}>
-                    {vaultCode
+                    {isSession(vaultCode) ? t(lang, '我的个人钥匙', 'My personal key') : vaultCode
                       ? vaultAlias
-                        ? t(lang, `云端角落簿已自动同步（别名：${vaultAlias}）`, `Cloud Nook Book synced (${vaultAlias})`)
-                        : t(lang, '云端角落簿已自动同步 ✓', 'Cloud Nook Book auto-synced ✓')
-                      : t(lang, '尚未开启云端专属密码同步', 'Cloud Nook Book not set yet')}
+                        ? t(lang, `云端角落簿已绑定（别名：${vaultAlias}）`, `Cloud Nook Book linked (${vaultAlias})`)
+                        : t(lang, '云端角落簿已绑定 ✓', 'Cloud Nook Book linked ✓')
+                      : t(lang, '设置个人钥匙', 'Set up a personal key')}
                   </div>
-                  <div className="text-[11px] truncate" style={{ color: 'var(--ink-soft)' }}>
-                    {vaultCode
-                      ? t(lang, '换手机或清缓存后，用别名 + 专属密码即可一键找回全部历史', 'Restore all nooks on any device with your alias & PIN')
-                      : t(lang, '设一个别名与 4~6 位专属密码，换手机随时带走全部角落', 'Set an alias & PIN to carry all nooks across devices')}
+                  <div className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                    {isSession(vaultCode) ? t(lang, '管理专属名、个人密码和设备', 'Manage your name, password and devices') : vaultCode
+                      ? t(lang, '换设备时可用恢复码或已绑定的专属名找回', 'Restore with your recovery code or linked name')
+                      : t(lang, '用专属名和个人密码找回所有已关联的角落', 'Use a personal name and password to recover linked nooks')}
                   </div>
                 </div>
               </div>
@@ -322,6 +356,96 @@ export function SettingsModal({
             </button>
           )}
 
+          <details>
+            <summary className="min-h-11 py-3 text-xs font-semibold cursor-pointer">{t(lang,'单房应急座位码','Emergency seat code for this nook')}</summary>
+          {/* Personal 4-Digit Seat Code & Cross-Browser Return Link */}
+          <div
+            className="rounded-2xl p-3.5 space-y-2.5 text-xs"
+            style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}
+          >
+            {self?.seatCode && (
+              <div
+                className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl"
+                style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-warm)' }}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-medium" style={{ color: 'var(--ink-soft)' }}>
+                    {t(lang, '本房的 4 位座位码', 'My seat code')}
+                  </div>
+                  <div className="text-lg font-mono font-bold tracking-[0.28em] mt-0.5" style={{ color: 'var(--ink)' }}>
+                    {self.seatCode}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(self.seatCode!);
+                      setCopiedSeatCode(true);
+                      window.setTimeout(() => setCopiedSeatCode(false), 2000);
+                    } catch {
+                      // user can read the 4 digits directly
+                    }
+                  }}
+                  className="min-h-[44px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                  style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                >
+                  {copiedSeatCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedSeatCode ? t(lang, '已复制', 'Copied') : t(lang, '复制', 'Copy')}
+                </button>
+              </div>
+            )}
+            <div className="flex items-start gap-2">
+              <Smartphone aria-hidden="true" className="w-4 h-4 shrink-0 mt-0.5" />
+              <p className="leading-relaxed">
+                {t(
+                  lang,
+                  '请勿转发。换设备时，在首页选「找回角落」，输入房号和座位码。',
+                  'Keep this key private. Choose Recover on the homepage and enter your room code and key.'
+                )}
+              </p>
+            </div>
+            {self?.seatCode && (
+              <button type="button" disabled={generating} onClick={() => void previewSeatCard()}
+                className="w-full min-h-[44px] rounded-xl font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+                style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}>
+                <ImageIcon size={16} aria-hidden="true" />
+                {generating ? t(lang, '正在生成…', 'Preparing…') : t(lang, '生成单房恢复卡', 'Create a private recovery card')}
+              </button>
+            )}
+            {cardError && <p role="alert">{t(lang, '生成失败，请重试或单独记下房号和钥匙。', 'Try again or write down your room code and key.')}</p>}
+            <button
+              type="button"
+              onClick={handleCopyReclaim}
+              className="w-full min-h-[40px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--sage)', border: '1px solid var(--sage)' }}
+            >
+              {copiedReclaim ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
+              {copiedReclaim
+                ? t(lang, '专属回归链接已复制 ✓（请勿转发）', 'Personal link copied ✓ (keep private)')
+                : t(lang, '复制回座链接（不含钥匙）', 'Copy return link without key')}
+            </button>
+            {reclaimManualCopy && (
+              <div className="space-y-1 pt-1">
+                <p className="text-[11px]">{t(lang, '长按或全选下方链接复制：', 'Select and copy your private link:')}</p>
+                <input
+                  type="text"
+                  readOnly
+                  value={reclaimUrl}
+                  onFocus={(e) => e.currentTarget.select()}
+                  aria-label={t(lang, '我的专属回归链接', 'My personal return link')}
+                  className="w-full min-h-[40px] px-3 rounded-xl text-base sm:text-xs font-mono"
+                  style={{
+                    backgroundColor: 'var(--bg-card)',
+                    color: 'var(--ink)',
+                    border: '1px solid var(--border-warm)',
+                  }}
+                />
+              </div>
+            )}
+          </div>
+
+          </details>
           {/* Display Preferences */}
           <div className="grid grid-cols-2 gap-2">
             <button
@@ -432,84 +556,6 @@ export function SettingsModal({
             </button>
           </div>
 
-          {/* Personal 4-Digit Seat Code & Cross-Browser Return Link */}
-          <div
-            className="rounded-2xl p-3.5 space-y-2.5 text-xs"
-            style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}
-          >
-            {self?.seatCode && (
-              <div
-                className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl"
-                style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-warm)' }}
-              >
-                <div className="min-w-0">
-                  <div className="text-[11px] font-medium" style={{ color: 'var(--ink-soft)' }}>
-                    {t(lang, `我的本房个人钥匙（${self.nickname} · 请勿告诉别人）`, `My personal room key (${self.nickname} · private)`)}
-                  </div>
-                  <div className="text-lg font-mono font-bold tracking-[0.28em] mt-0.5" style={{ color: 'var(--ink)' }}>
-                    {self.seatCode}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(self.seatCode!);
-                      setCopiedSeatCode(true);
-                      window.setTimeout(() => setCopiedSeatCode(false), 2000);
-                    } catch {
-                      // user can read the 4 digits directly
-                    }
-                  }}
-                  className="min-h-[36px] px-3 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
-                  style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
-                >
-                  {copiedSeatCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  {copiedSeatCode ? t(lang, '已复制', 'Copied') : t(lang, '复制', 'Copy')}
-                </button>
-              </div>
-            )}
-            <div className="flex items-start gap-2">
-              <Smartphone className="w-4 h-4 shrink-0 mt-0.5" />
-              <p className="leading-relaxed">
-                {t(
-                  lang,
-                  '换手机或从微信切到 Safari？用上方 4 位座位码，或复制下方专属回归链接打开，即可精准回到你的座位、绝不串成对方身份。',
-                  'Switching devices or moving from WeChat to Safari? Use your 4-digit seat code above or copy your personal return link below so you never mix up seats.'
-                )}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleCopyReclaim}
-              className="w-full min-h-[40px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--sage)', border: '1px solid var(--sage)' }}
-            >
-              {copiedReclaim ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
-              {copiedReclaim
-                ? t(lang, '专属回归链接已复制 ✓（请勿转发）', 'Personal link copied ✓ (keep private)')
-                : t(lang, '复制我的跨浏览器回归链接', 'Copy my personal return link')}
-            </button>
-            {reclaimManualCopy && (
-              <div className="space-y-1 pt-1">
-                <p className="text-[11px]">{t(lang, '长按或全选下方链接复制：', 'Select and copy your private link:')}</p>
-                <input
-                  type="text"
-                  readOnly
-                  value={reclaimUrl}
-                  onFocus={(e) => e.currentTarget.select()}
-                  aria-label={t(lang, '我的专属回归链接', 'My personal return link')}
-                  className="w-full min-h-[40px] px-3 rounded-xl text-base sm:text-xs font-mono"
-                  style={{
-                    backgroundColor: 'var(--bg-card)',
-                    color: 'var(--ink)',
-                    border: '1px solid var(--border-warm)',
-                  }}
-                />
-              </div>
-            )}
-          </div>
-
           {/* Feedback & Forget Room on This Device */}
           <div className="pt-2 space-y-1.5" style={{ borderTop: '1px solid var(--border-warm)' }}>
             <button
@@ -588,7 +634,7 @@ export function SettingsModal({
                 <p className="text-xs leading-relaxed" style={{ color: 'var(--ink)' }}>
                   {t(
                     lang,
-                    '这会清除本设备上的座位凭证和列表记录（不影响房间本身，如有回归链接可再进入）。确认移除吗？',
+                    '这会清除本设备上的座位凭证和列表记录（保留云端备份和房间，之后可凭个人座位码回来）。确认移除吗？',
                     'This clears your local seat and list entry on this device (the room itself remains intact). Remove?'
                   )}
                 </p>
@@ -796,8 +842,13 @@ export function SettingsModal({
               )}
             </div>
 
+            {partner && !snapshot.canReleaseSeat && (
+              <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                {t(lang, '为了保护共同记忆，这里的座位已保留给你们两人。想邀请其他朋友，请另开角落。', 'These seats belong to the two of you. Start a separate nook for someone else.')}
+              </p>
+            )}
             {/* Self-Rescue: Prominently shown only for duplicate seats; discretely collapsed for normal 2-person rooms */}
-            {onReleasePartnerSeat && partner && (
+            {onReleasePartnerSeat && partner && snapshot.canReleaseSeat && (
               hasDuplicatePartnerName || showReleasePanel ? (
                 <div
                   className="rounded-2xl p-3.5 space-y-2"
@@ -829,8 +880,8 @@ export function SettingsModal({
                   <p className="text-[11px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
                     {t(
                       lang,
-                      '仅在另一座位离线时可用。释放后你的窗台成长、留言与翻牌记录 100% 保留，真正的朋友可直接用原链接重新入座。',
-                      'Available only when the other seat is offline. Keeps 100% of your windowsill, notes & history while letting your friend join fresh.'
+                      '仅限还没有互动过的角落。请确认这是你自己误占的座位，释放后原凭据会失效。',
+                      'Only before any interaction. Release only your own duplicate seat. Its key will stop working.'
                     )}
                   </p>
                   {!confirmReleaseSeat ? (
@@ -876,7 +927,7 @@ export function SettingsModal({
                   )}
                   {releasedNotice && (
                     <p role="status" className="text-[11px] font-medium" style={{ color: 'var(--sage)' }}>
-                      {t(lang, '已释放第 2 个座位 ✓ 现在把链接发给 TA 即可重新入座', 'Seat 2 released ✓ Share the link so your friend can join')}
+                      {t(lang, '正在确认，座位空出后即可重新邀请。', 'Checking availability. Invite again when the seat is empty.')}
                     </p>
                   )}
                 </div>
@@ -912,8 +963,8 @@ export function SettingsModal({
                   <p className="text-xs leading-relaxed" style={{ color: 'var(--ink)' }}>
                     {t(
                       lang,
-                      '确认向管理员举报这个角落并立刻离开吗？我们会在后台核查并清理，同时为你清除本机记录。',
-                      'Report this nook to the maker and leave right away? Your local history for this room will be cleared.'
+                      '确认向管理员举报这个角落并立刻离开吗？举报内容只包含房号。清除本机记录后，可在首页查看是否送达。',
+                      'Report the room ID and leave now? Local records will be cleared. Check delivery on Home.'
                     )}
                   </p>
                   <div className="flex gap-2">
@@ -927,33 +978,14 @@ export function SettingsModal({
                     </button>
                     <button
                       type="button"
-                      disabled={reporting}
-                      onClick={async () => {
-                        setReporting(true);
-                        try {
-                          await fetch('/api/feedback', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                              category: 'bug',
-                              content: `[举报角落 #${snapshot.roomId}] 成员：${snapshot.members
-                                .map((m) => m.nickname)
-                                .join(' & ')}`,
-                              page: 'room',
-                              lang,
-                            }),
-                          });
-                        } catch {
-                          // still exit cleanly
-                        } finally {
-                          setReporting(false);
-                          onForgetRoom();
-                        }
+                      onClick={() => {
+                        void reportRoom(snapshot.roomId, lang);
+                        onForgetRoom();
                       }}
                       className="flex-1 min-h-[40px] rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-50"
                       style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
                     >
-                      {reporting ? t(lang, '正在提交…', 'Reporting...') : t(lang, '确认举报并离开', 'Report & leave')}
+                      {t(lang, '确认举报并离开', 'Report & leave')}
                     </button>
                   </div>
                 </div>

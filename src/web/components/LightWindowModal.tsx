@@ -131,6 +131,7 @@ export function LightWindowModal({ lang, onEnterRoom, onClose }: LightWindowModa
       }
       saveRoomProfile(data.roomId, {
         memberId: data.memberId,
+        seatToken: data.seatToken,
         nickname: cleanName,
         avatar,
       });
