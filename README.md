@@ -6,7 +6,7 @@
 ## 项目状态
 
 - **线上地址**：`https://twonook.com`（已绑定 `twonook.com` / `www.twonook.com` 自定义域）
-- **当前版本**：**v2.9.3 已正式上线**（2026-12-16，详见 [CHANGELOG.md](CHANGELOG.md)）
+- **当前版本**：**v2.10 已正式上线**（2026-12-17，详见 [CHANGELOG.md](CHANGELOG.md)）
 - **核心特性**：
   - **免下载 3 秒 1 对 1 开房 & 全平台跨渠道破冰**：支持首页「点亮新角落 / 输房号进入」双模式、先答 5 题再发悬念邀请、无链接防屏蔽纯文字房号口令（适配 Soul/探探/小红书/抖音/QQ/微信/短信）、随机代号免打字入座 + PWA 添加到主屏幕 + 中英双语 + 昼夜自适应主题 + **零免密顶号防护与免注册云端角落簿**；
   - **10 阶反 KPI 治愈窗台 & 4-Tab 极简陪伴（窗台 / 一起玩 / 自律 / 记忆）**：3 套同步窗景 + 全小物可点击互动 + 圣诞节日特别版装扮 + 第 1 天即活起来的共享小猫（喂小鱼干/换装/改名）+ 每日窗台一签 + **双人同时按住 3 秒流星烟花**；
@@ -38,13 +38,13 @@ npm run deploy
 | 文档 | 核心内容 | 适用场景 |
 | :--- | :--- | :--- |
 | **[AGENTS.md](AGENTS.md)** | AI 协作规范、产品红线（反 KPI、零下载、全关系友好、移动端优先）与工程门禁 | 每次新开会话或提交代码前必读 |
-| **[CHANGELOG.md](CHANGELOG.md)** | `v1.0` → `v2.9.3` 标准版本更新日志（与站内「最近更新」弹窗同步维护） | 快速回溯每次上线改动 |
-| **[docs/00-handoff-context.md](docs/00-handoff-context.md)** | `v1.0` → `v2.9.3` 完整演进日志与当前上线状态 | 换机 / 开新窗口 10 秒恢复上下文 |
+| **[CHANGELOG.md](CHANGELOG.md)** | `v1.0` → `v2.10` 标准版本更新日志（与站内「最近更新」弹窗同步维护） | 快速回溯每次上线改动 |
+| **[docs/00-handoff-context.md](docs/00-handoff-context.md)** | `v1.0` → `v2.10` 完整演进日志与当前上线状态 | 换机 / 开新窗口 10 秒恢复上下文 |
 | **[docs/03-system-architecture.md](docs/03-system-architecture.md)** | **系统设计与全栈架构手册**（架构图、模块映射、WS+HTTP/2 双通道、SQLite 表、性能优化、音频 v2 与出图引擎） | 深入理解系统如何设计与运作 |
 | **[docs/04-deployment-and-ops.md](docs/04-deployment-and-ops.md)** | **本地开发、发布上线与运维手册**（Cloudflare 域名与 Secret 配置、标准发布流水线、IPv4 代理排障与回滚） | 搭建环境、部署发布与线上运维 |
 | **[docs/05-extension-and-roadmap.md](docs/05-extension-and-roadmap.md)** | **系统扩展开发指南与演进路线图**（新增音轨/节日主题/题包/窗台小物/数据库表手把手 Cookbook + 后续规划） | 二次开发与规划后续迭代 |
 | **[docs/06-design-system.md](docs/06-design-system.md)** | **视觉与交互设计系统**（日夜高对比度令牌、4-Tab 规范、窗台 `640×272` SVG 安全坐标、无障碍弹窗与全平台交互红线） | 新增页面、按钮、弹窗或节日视觉必读 |
-| **[docs/07-adrs-and-pitfalls.md](docs/07-adrs-and-pitfalls.md)** | **核心架构决策与避坑清单（14 条 ADR）**（双通道容灾、锁屏 WAV、防抢焦点、性能预热、零冲突破冰与跨平台房号等） | 重构代码或排查 Bug 前必读 |
+| **[docs/07-adrs-and-pitfalls.md](docs/07-adrs-and-pitfalls.md)** | **核心架构决策与避坑清单（15 条 ADR）**（双通道容灾、锁屏 WAV、防抢焦点、性能预热、零冲突破冰、跨平台房号与 3 级层级/待客态等） | 重构代码或排查 Bug 前必读 |
 | **[docs/08-new-machine-guide.md](docs/08-new-machine-guide.md)** | **换机冷启动指南 & 与 AI 纯文档协作模板**（5 分钟拉起环境、账号清单、复制即用的 4 套 AI 沟通模板） | 换新电脑或新开窗口无缝衔接 |
 | **[docs/02-product-blueprint.md](docs/02-product-blueprint.md)** | 初始立项产品蓝图与竞品洞察（早期设计基线） | 追溯产品最初的定位与取舍 |
 | **[docs/01-domain-research.md](docs/01-domain-research.md)** | 域名调研与 `twonook.com` 选型记录 | 品牌与域名历史存档 |
