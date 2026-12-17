@@ -1140,6 +1140,58 @@ export function SyncQuizPanel({
           </div>
         )}
       </section>
+
+      {/* Persistent Saved 5-Q History (Always accessible even after switching to a new pack!) */}
+      {quizHistory.length > 0 && (
+        <section className="nook-card rounded-[20px] p-4 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="text-xs font-semibold flex items-center gap-1.5" style={{ color: 'var(--ink)' }}>
+              <History className="w-3.5 h-3.5" style={{ color: 'var(--sage)' }} />
+              {t(lang, `已保存的 5 连测记录（${quizHistory.length} 份）`, `Saved 5-Q Reports (${quizHistory.length})`)}
+            </h4>
+            <span className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>
+              {t(lang, '点任意一份回看 5 题答案', 'Tap any round to review')}
+            </span>
+          </div>
+          <div className="space-y-1.5">
+            {quizHistory.slice(0, 8).map((item) => {
+              const pack = resolveQuizPack(item.quizId, item.questionIds);
+              const isViewing = viewingHistoryId === item.roundId;
+              return (
+                <button
+                  key={item.roundId}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic(8);
+                    setViewingHistoryId(isViewing ? null : item.roundId);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="w-full min-h-[42px] px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs cursor-pointer transition-colors"
+                  style={{
+                    backgroundColor: isViewing ? 'var(--sage-soft)' : 'var(--bg-muted)',
+                    border: `1px solid ${isViewing ? 'var(--sage)' : 'transparent'}`,
+                  }}
+                >
+                  <span className="font-medium truncate">
+                    {pack ? `${pack.emoji} ${t(lang, pack.titleZh, pack.titleEn)}` : item.quizId}
+                  </span>
+                  <span className="flex items-center gap-2 shrink-0">
+                    <span className="font-semibold tabular-nums" style={{ color: 'var(--sage)' }}>
+                      {item.matchCount}/{item.totalCount}
+                    </span>
+                    <span className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>
+                      {new Date(item.revealedAt).toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-US', {
+                        month: 'short',
+                        day: 'numeric',
+                      })}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

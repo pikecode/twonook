@@ -130,6 +130,8 @@
 
 ## 3. 当前状态与下一步计划
 
+**v2.15 已于 2026-12-17 全量上线**。基于真实用户反馈完成 5 项体验大升级：1）「记忆」Tab 新增 `PolaroidGalleryWall.tsx` 图文拍立得纪念墙（直接渲染五子棋 11×11 获胜棋盘奖牌与涂鸦缩略图，一键出 3:4 奖状/明信片），画板钉子墙默认展示今日新鲜作品、隔天自动归档至记忆墙；2）`SyncQuizPanel.tsx` 底部常驻已保存的往期 5 连测记录，换套题随时回看答案；3）`SyncHoldOrb.tsx` 提到窗台首屏常驻（2 人房可见+支持先预览），`SyncBurstOverlay.tsx` 升级为 **烟花 / 流星雨 / 初雪** 3 种双人同步特效；4）`WindowsillStage.tsx` 窗景扩至 **青山 / 夕阳 / 月色湖畔 / 流星雨 / 城市 / 海边** 6 种一键胶囊选择，并新增反 KPI「每日窗台小花」；5）`WellnessCompanionCard.tsx` + `NookRoom.ts` 新增 **一起冥想**、**自选运动（羽毛球/普拉提等）** 与 10/15/20 分钟短时启动。
+
 **v2.14 已于 2026-12-17 全量上线**。完成面向真实留存与转化的 4 项收口升级：1）`LandingView.tsx` 彻底分流老用户「欢迎回来」主舞台（优先展示在线/待回应/新纸条角落+列表）与新用户极简建房首屏；2）`MemoryTimeline.tsx` 升级真实故事短句+点击直达，`SyncQuizPanel.tsx` 战报顶部拎出最有趣的分歧/同频题并统一全站 30 秒承诺；3）新增 `close_room` 服务端真实关闭房间（「和平结束本次相遇」，双方温和结束页+7天自动清理）与破冰房一键转长期角落；4）在 `__feedback_inbox__` DO 新增 `daily_metrics` 匿名每日漏斗计数表（零 PII / 零迁移改动）并在 `/admin/feedback` 展示近 7 天转化率与 14 天趋势看板。已通过 `npm test` 全套 24 项回归验证。
 
 **v2.13.5 已于 2026-12-17 全量上线**。1）**点击性能与加载提速**：`vite.config.ts` 合并 `lucide-react` 为 `vendor-icons` 消除 15+ 碎图标请求，全站弹窗替换 `<Suspense fallback={null}>` 为即时 `ModalLoadingFallback` 并在首页/房内空闲预取高频弹窗，`useNookSocket.ts` 新增房内互动 0ms 乐观更新；2）**修复发版卡 loading**：升级 `sw.js` 至 `twonook-static-v2` 清理旧缓存并禁止缓存 HTML 回退页，`main.tsx` 增加 `vite:preloadError` 自动刷新与 `AppErrorBoundary`，补齐老座位引导重试与 `JoinRoomView.tsx` 12 秒加载超时。

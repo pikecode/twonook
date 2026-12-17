@@ -33,7 +33,15 @@ export type SoundTrackId =
   | 'jog_beat'
   | 'cardio_rhythm';
 
-export type WorkoutActivityId = 'walk' | 'run' | 'aerobics' | 'cycling' | 'stretch';
+export type WorkoutActivityId =
+  | 'walk'
+  | 'run'
+  | 'aerobics'
+  | 'cycling'
+  | 'stretch'
+  | 'meditate'
+  | 'custom';
+export type SyncBurstEffect = 'fireworks' | 'meteors' | 'snow';
 export type MealTypeId = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 export type MealTagId = 'healthy' | 'balanced' | 'treat';
 export type MealCheerId = 'healthy_praise' | 'drink_water';
@@ -50,7 +58,7 @@ export type PromptPackId =
 
 export type DoodleTemplateId = 'blank' | 'tictactoe' | 'comic4' | 'split';
 
-export type WindowSceneId = 'hills' | 'city' | 'coast';
+export type WindowSceneId = 'hills' | 'sunset' | 'moonlake' | 'meteors' | 'city' | 'coast';
 
 export type FestiveThemeId = 'none' | 'christmas';
 
@@ -398,13 +406,16 @@ export interface SyncHoldState {
   holderIds: string[];
   /** Timestamp of the most recent completed 3-second dual sync burst */
   lastBurstAt: number | null;
-  /** Total shared firework / meteor bursts triggered together */
+  /** Total shared firework / meteor / snow bursts triggered together */
   burstCount: number;
+  /** Selected shared spectacle effect */
+  effect?: SyncBurstEffect;
 }
 
 export interface WorkoutSessionState {
   active: boolean;
   activity: WorkoutActivityId;
+  customLabel?: string;
   durationSec: number;
   startedAt: number | null;
   endsAt: number | null;
@@ -415,6 +426,7 @@ export interface WorkoutSessionState {
 export interface WorkoutLogItem {
   id: string;
   activity: WorkoutActivityId;
+  customLabel?: string;
   durationMin: number;
   note?: string;
   authorId: string;
@@ -757,6 +769,7 @@ export type ClientMessage =
       type: 'sync_hold';
       holding: boolean;
       burst?: boolean;
+      effect?: SyncBurstEffect;
     }
   | {
       type: 'bucket_add';
@@ -775,6 +788,7 @@ export type ClientMessage =
       type: 'workout_action';
       action: 'start' | 'stop' | 'complete' | 'log';
       activity?: WorkoutActivityId;
+      customLabel?: string;
       durationSec?: number;
       note?: string;
     }

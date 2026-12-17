@@ -45,7 +45,7 @@ interface WellnessCompanionCardProps {
   mealLogs: MealLogItem[];
   onWorkoutAction: (
     action: 'start' | 'stop' | 'complete' | 'log',
-    payload?: { activity?: WorkoutActivityId; durationSec?: number; note?: string }
+    payload?: { activity?: WorkoutActivityId; customLabel?: string; durationSec?: number; note?: string }
   ) => void;
   onWorkoutCheer: (logId: string) => void;
   onMealAdd: (mealType: MealTypeId, tag: MealTagId, text: string) => void;
@@ -68,9 +68,9 @@ const ACTIVITIES: {
   {
     id: 'run',
     emoji: '🏃',
-    zh: '一起慢跑',
+    zh: '慢跑',
     en: 'Jog',
-    defaultMins: 25,
+    defaultMins: 20,
     recommendedTrack: 'jog_beat',
     trackLabelZh: '轻跑韵律 128 BPM',
     trackLabelEn: 'Jog Groove 128 BPM',
@@ -79,20 +79,20 @@ const ACTIVITIES: {
   {
     id: 'walk',
     emoji: '🚶',
-    zh: '一起散步',
+    zh: '散步',
     en: 'Walk',
-    defaultMins: 20,
+    defaultMins: 15,
     recommendedTrack: 'jog_beat',
-    trackLabelZh: '轻跑韵律 / 海浪',
+    trackLabelZh: '轻跑韵律',
     trackLabelEn: 'Light Groove',
     icon: Footprints,
   },
   {
     id: 'aerobics',
     emoji: '💃',
-    zh: '健身跳操',
+    zh: '跳操',
     en: 'Aerobics',
-    defaultMins: 20,
+    defaultMins: 15,
     recommendedTrack: 'cardio_rhythm',
     trackLabelZh: '跳操节拍 136 BPM',
     trackLabelEn: 'Cardio Beat 136 BPM',
@@ -101,26 +101,51 @@ const ACTIVITIES: {
   {
     id: 'cycling',
     emoji: '🚴',
-    zh: '一起骑行',
+    zh: '骑行',
     en: 'Cycling',
-    defaultMins: 30,
+    defaultMins: 20,
     recommendedTrack: 'jog_beat',
-    trackLabelZh: '轻跑韵律 128 BPM',
-    trackLabelEn: 'Jog Groove 128 BPM',
+    trackLabelZh: '轻跑韵律',
+    trackLabelEn: 'Jog Groove',
     icon: Bike,
   },
   {
     id: 'stretch',
-    emoji: '🧘',
-    zh: '拉伸放松',
+    emoji: '🤸',
+    zh: '拉伸',
     en: 'Stretch',
-    defaultMins: 15,
+    defaultMins: 10,
     recommendedTrack: 'bowl',
     trackLabelZh: '治愈颂钵',
     trackLabelEn: 'Singing Bowl',
     icon: Heart,
   },
+  {
+    id: 'meditate',
+    emoji: '🧘',
+    zh: '一起冥想',
+    en: 'Meditate',
+    defaultMins: 10,
+    recommendedTrack: 'bowl',
+    trackLabelZh: '治愈颂钵',
+    trackLabelEn: 'Singing Bowl',
+    icon: Heart,
+  },
+  {
+    id: 'custom',
+    emoji: '✨',
+    zh: '自选运动',
+    en: 'Custom',
+    defaultMins: 15,
+    recommendedTrack: 'jog_beat',
+    trackLabelZh: '轻跑韵律',
+    trackLabelEn: 'Light Groove',
+    icon: Plus,
+  },
 ];
+
+const CUSTOM_WORKOUT_PRESETS_ZH = ['打羽毛球', '普拉提', '瑜伽', '跳绳', '游泳'];
+const CUSTOM_WORKOUT_PRESETS_EN = ['Badminton', 'Pilates', 'Yoga', 'Jump rope', 'Swimming'];
 
 const MEAL_TYPES: { id: MealTypeId; emoji: string; zh: string; en: string }[] = [
   { id: 'breakfast', emoji: '🌅', zh: '早餐', en: 'Breakfast' },
@@ -183,8 +208,9 @@ export function WellnessCompanionCard({
   const isLive = Boolean(workoutSession?.active);
   const [expanded, setExpanded] = useState<boolean>(true);
   const [subTab, setSubTab] = useState<'workout' | 'meal'>('workout');
-  const [selectedActivity, setSelectedActivity] = useState<WorkoutActivityId>('run');
-  const [selectedMins, setSelectedMins] = useState<number>(25);
+  const [selectedActivity, setSelectedActivity] = useState<WorkoutActivityId>('meditate');
+  const [customActivityText, setCustomActivityText] = useState<string>('');
+  const [selectedMins, setSelectedMins] = useState<number>(10);
   const [autoPlayMusic, setAutoPlayMusic] = useState<boolean>(true);
   const [remainingSec, setRemainingSec] = useState<number>(0);
 
@@ -236,11 +262,20 @@ export function WellnessCompanionCard({
 
   const activeMeta = ACTIVITIES.find((a) => a.id === (workoutSession?.activity ?? selectedActivity)) ?? ACTIVITIES[0];
   const selectedMeta = ACTIVITIES.find((a) => a.id === selectedActivity) ?? ACTIVITIES[0];
+  const activeDisplayName =
+    workoutSession?.activity === 'custom' && workoutSession.customLabel
+      ? workoutSession.customLabel
+      : t(lang, activeMeta.zh, activeMeta.en);
+  const selectedDisplayName =
+    selectedActivity === 'custom' && customActivityText.trim()
+      ? customActivityText.trim()
+      : t(lang, selectedMeta.zh, selectedMeta.en);
 
   const handleStartWorkout = () => {
     triggerHaptic(14);
     onWorkoutAction('start', {
       activity: selectedActivity,
+      customLabel: selectedActivity === 'custom' ? customActivityText.trim().slice(0, 20) || undefined : undefined,
       durationSec: selectedMins * 60,
     });
     if (autoPlayMusic) {
@@ -253,6 +288,7 @@ export function WellnessCompanionCard({
     audioEngine.playGentleChime('reveal');
     onWorkoutAction('log', {
       activity: selectedActivity,
+      customLabel: selectedActivity === 'custom' ? customActivityText.trim().slice(0, 20) || undefined : undefined,
       durationSec: selectedMins * 60,
     });
   };
@@ -312,13 +348,13 @@ export function WellnessCompanionCard({
               {isLive
                 ? t(
                     lang,
-                    `${workoutSession?.startedByName ?? '伙伴'} 正在${activeMeta.zh} · 戴上耳机跟着韵律一起动吧`,
-                    `${workoutSession?.startedByName ?? 'Partner'} is doing ${activeMeta.en} — join with rhythm beats`
+                    `${workoutSession?.startedByName ?? '伙伴'} 正在${activeDisplayName} · 戴上耳机一起吧`,
+                    `${workoutSession?.startedByName ?? 'Partner'} is doing ${activeDisplayName} — join in`
                   )
                 : t(
                     lang,
-                    '一起跑步/散步/跳操/骑行配韵律音乐，顺手记今天吃了啥',
-                    'Jog, walk, aerobics & cycling with rhythmic beats + gentle meal check-ins'
+                    '10 分钟就能开始：冥想、散步、慢跑、羽毛球、普拉提都能一起记',
+                    'Start in 10m: meditate, walk, jog, badminton, pilates & meal check-ins'
                   )}
             </p>
           </div>
@@ -377,11 +413,11 @@ export function WellnessCompanionCard({
                   <div className="text-xs font-semibold" style={{ color: 'var(--terracotta)' }}>
                     {activeMeta.emoji}{' '}
                     {workoutSession?.startedBy === selfId
-                      ? t(lang, `你正在${activeMeta.zh}中`, `You’re in a ${activeMeta.en} session`)
+                      ? t(lang, `你正在「${activeDisplayName}」中`, `You’re in a ${activeDisplayName} session`)
                       : t(
                           lang,
-                          `${workoutSession?.startedByName ?? '对方'} 邀请你一起${activeMeta.zh}`,
-                          `${workoutSession?.startedByName ?? 'Partner'} started ${activeMeta.en}`
+                          `${workoutSession?.startedByName ?? '对方'} 邀请你一起「${activeDisplayName}」`,
+                          `${workoutSession?.startedByName ?? 'Partner'} started ${activeDisplayName}`
                         )}
                   </div>
                   <div className="font-serif-editorial text-4xl font-semibold tabular-nums">
@@ -413,8 +449,8 @@ export function WellnessCompanionCard({
                       const url = window.location.href.split('?')[0];
                       const msg =
                         lang === 'zh'
-                          ? `我刚在 TwoNook 开启了「${activeMeta.zh}」（配着${activeMeta.trackLabelZh}），快点进来一起动一动 → ${url}`
-                          : `I just started a "${activeMeta.en}" session on TwoNook with ${activeMeta.trackLabelEn} — join me! → ${url}`;
+                          ? `我刚在 TwoNook 开启了「${activeDisplayName}」（配着${activeMeta.trackLabelZh}），快点进来一起 → ${url}`
+                          : `I just started a "${activeDisplayName}" session on TwoNook with ${activeMeta.trackLabelEn} — join me! → ${url}`;
                       try {
                         await navigator.clipboard.writeText(msg);
                         triggerHaptic(12);
@@ -441,8 +477,8 @@ export function WellnessCompanionCard({
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {/* 5 Activity Pills */}
-                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+                  {/* Activity Pills (Includes Meditate & Custom!) */}
+                  <div className="grid grid-cols-4 gap-1.5">
                     {ACTIVITIES.map((act) => {
                       const active = selectedActivity === act.id;
                       return (
@@ -453,7 +489,7 @@ export function WellnessCompanionCard({
                             setSelectedActivity(act.id);
                             setSelectedMins(act.defaultMins);
                           }}
-                          className="min-h-[46px] px-2 py-2 rounded-xl flex flex-col items-center justify-center gap-0.5 text-xs font-semibold cursor-pointer transition-all"
+                          className="min-h-[46px] px-1.5 py-2 rounded-xl flex flex-col items-center justify-center gap-0.5 text-xs font-semibold cursor-pointer transition-all"
                           style={{
                             backgroundColor: active ? 'var(--terracotta-soft)' : 'var(--bg-muted)',
                             color: active ? 'var(--terracotta)' : 'var(--ink-soft)',
@@ -461,29 +497,63 @@ export function WellnessCompanionCard({
                           }}
                         >
                           <span className="text-base leading-none">{act.emoji}</span>
-                          <span className="text-[11px] truncate">{t(lang, act.zh, act.en)}</span>
+                          <span className="text-[11px] truncate max-w-full">{t(lang, act.zh, act.en)}</span>
                         </button>
                       );
                     })}
                   </div>
 
-                  {/* Duration + Auto-Play Rhythmic Track Toggle */}
+                  {selectedActivity === 'custom' && (
+                    <div className="space-y-2">
+                      <input
+                        type="text"
+                        maxLength={20}
+                        value={customActivityText}
+                        onChange={(e) => setCustomActivityText(e.target.value)}
+                        placeholder={t(lang, '自己写运动项目（如：打羽毛球、普拉提、游泳）', 'Type any activity (e.g. Badminton, Pilates)')}
+                        className="w-full min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm"
+                        style={{
+                          backgroundColor: 'var(--bg-muted)',
+                          color: 'var(--ink)',
+                          border: '1px solid var(--border-warm)',
+                        }}
+                      />
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {(lang === 'zh' ? CUSTOM_WORKOUT_PRESETS_ZH : CUSTOM_WORKOUT_PRESETS_EN).map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setCustomActivityText(preset)}
+                            className="min-h-[30px] px-2.5 rounded-full text-xs font-medium cursor-pointer"
+                            style={{
+                              backgroundColor: customActivityText === preset ? 'var(--sage-soft)' : 'var(--bg-muted)',
+                              color: customActivityText === preset ? 'var(--sage)' : 'var(--ink-soft)',
+                            }}
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Short, Gentle Durations + Auto-Play Track Toggle */}
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-1">
-                      {[15, 20, 25, 30, 45].map((m) => {
+                      {[10, 15, 20, 30].map((m) => {
                         const active = selectedMins === m;
                         return (
                           <button
                             key={m}
                             type="button"
                             onClick={() => setSelectedMins(m)}
-                            className="min-h-[34px] px-2.5 rounded-lg text-xs font-semibold tabular-nums cursor-pointer"
+                            className="min-h-[36px] px-3 rounded-lg text-xs font-semibold tabular-nums cursor-pointer"
                             style={{
                               backgroundColor: active ? 'var(--sage-fill)' : 'var(--bg-muted)',
                               color: active ? 'var(--on-sage)' : 'var(--ink-soft)',
                             }}
                           >
-                            {m}m
+                            {m}{t(lang, '分', 'm')}
                           </button>
                         );
                       })}
@@ -518,7 +588,7 @@ export function WellnessCompanionCard({
                       style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
                     >
                       <Play className="w-3.5 h-3.5" />
-                      <span>{t(lang, `开始${selectedMeta.zh}`, `Start ${selectedMeta.en}`)}</span>
+                      <span>{t(lang, `开始「${selectedDisplayName}」`, `Start ${selectedDisplayName}`)}</span>
                     </button>
                     <button
                       type="button"
@@ -558,7 +628,11 @@ export function WellnessCompanionCard({
                           <div className="min-w-0">
                             <div className="text-xs font-medium truncate">
                               <strong>{log.authorName}</strong>{' '}
-                              {meta.emoji} {t(lang, meta.zh, meta.en)} {log.durationMin}
+                              {meta.emoji}{' '}
+                              {log.activity === 'custom' && log.customLabel
+                                ? log.customLabel
+                                : t(lang, meta.zh, meta.en)}{' '}
+                              {log.durationMin}
                               {t(lang, ' 分钟', 'm')}
                             </div>
                             <div className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>
