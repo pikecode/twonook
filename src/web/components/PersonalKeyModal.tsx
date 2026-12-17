@@ -75,9 +75,10 @@ export function PersonalKeyModal({
   );
   const [legacyCheck, setLegacyCheck] = useState<VaultSyncResponse | null>(null);
   const [password, setPassword] = useState('');
-  // A legacy PIN is only meaningful on the recovery form. Never use it as a new password.
+  // A legacy PIN or pasted 48-char recovery code is only meaningful on the recovery form.
   const digits = password.trim().replace(/[０-９]/g, (ch) => String(ch.charCodeAt(0) - 0xff10));
   const legacyPin = restore && /^\d{4,6}$/.test(digits) ? digits : '';
+  const pastedRecovery = restore ? normalizeRecovery(password) : '';
   const [current, setCurrent] = useState('');
   const [shownField, setShownField] = useState<boolean | null>(null);
   const [retryRestore, setRetryRestore] = useState(false);
@@ -321,6 +322,12 @@ export function PersonalKeyModal({
         : tr('正在验证…', 'Verifying…'),
       async () => {
         setShownField(null);
+        if (pastedRecovery) {
+          const pending = await keyRequest('preview', { recovery: pastedRecovery });
+          resetPasswords();
+          setPreview(pending);
+          return;
+        }
         if (legacyPin) {
           const alias = name.trim();
           if (alias.length < 2 || alias.length > 24) throw Error('LEGACY_NAME');
@@ -928,6 +935,26 @@ export function PersonalKeyModal({
           </>
         ) : (
           <>
+            {restore && !!initialCode && (
+              <div
+                className="rounded-2xl p-3.5 space-y-2.5"
+                style={{ background: 'var(--sage-soft)', border: '1px solid var(--sage)' }}
+              >
+                <p className="text-xs font-semibold" style={{ color: 'var(--sage)' }}>
+                  {tr('已从恢复卡识别到备用恢复码', 'Recovery code detected from your card')}
+                </p>
+                {codeInput}
+                {button(
+                  tr('预览我的角落', 'Preview my nooks'),
+                  () =>
+                    void run(tr('正在验证…', 'Verifying…'), async () =>
+                      setPreview(await keyRequest('preview', { recovery: input }))
+                    ),
+                  true,
+                  !normalizeRecovery(input)
+                )}
+              </div>
+            )}
             <form
               className="space-y-3"
               onSubmit={(e) => {
@@ -937,7 +964,12 @@ export function PersonalKeyModal({
             >
               <p>
                 {restore
-                  ? legacyPin
+                  ? pastedRecovery
+                    ? tr(
+                        '已识别到 48 位个人恢复码，直接点下方预览关联的角落即可。',
+                        '48-character recovery code detected. Preview your linked nooks below.'
+                      )
+                    : legacyPin
                     ? tr(
                         '将先预览旧角落簿。确认合并后，才会同步本机和云端的角落。',
                         'Preview your previous book first. Local and cloud nooks sync only after you confirm.'
@@ -989,12 +1021,14 @@ export function PersonalKeyModal({
               )}
               <button
                 type="submit"
-                disabled={!!busy || !name.trim() || !password}
+                disabled={!!busy || (!pastedRecovery && !name.trim()) || !password}
                 className="w-full min-h-12 rounded-xl px-3 py-2 text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
                 style={{ background: 'var(--sage-fill)', color: 'var(--on-sage)' }}
               >
                 <KeyRound size={17} />
-                {legacyPin
+                {pastedRecovery
+                  ? tr('用恢复码预览角落', 'Preview with recovery code')
+                  : legacyPin
                   ? tr('预览旧角落簿', 'Preview previous book')
                   : restore
                     ? tr('找回所有角落', 'Recover my nooks')
@@ -1002,7 +1036,7 @@ export function PersonalKeyModal({
               </button>
             </form>
             {restore ? (
-              <details open={!!initialCode}>
+              <details>
                 <summary className="cursor-pointer min-h-11 py-3 font-semibold">
                   {tr('其他找回方式', 'Other recovery options')}
                 </summary>
@@ -1016,16 +1050,17 @@ export function PersonalKeyModal({
                         ),
                       true
                     )}
-                  {codeInput}
-                  {button(
-                    tr('预览我的角落', 'Preview my nooks'),
-                    () =>
-                      void run(tr('正在验证…', 'Verifying…'), async () =>
-                        setPreview(await keyRequest('preview', { recovery: input }))
-                      ),
-                    !passkeys,
-                    !normalizeRecovery(input)
-                  )}
+                  {!initialCode && codeInput}
+                  {!initialCode &&
+                    button(
+                      tr('预览我的角落', 'Preview my nooks'),
+                      () =>
+                        void run(tr('正在验证…', 'Verifying…'), async () =>
+                          setPreview(await keyRequest('preview', { recovery: input }))
+                        ),
+                      !passkeys,
+                      !normalizeRecovery(input)
+                    )}
                   <button
                     className="min-h-11 w-full text-xs font-semibold"
                     onClick={() => onLegacy()}

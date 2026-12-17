@@ -59,6 +59,9 @@ interface Input {
 }
 const ID = /^[a-f0-9]{16}$/;
 const ttl = 180 * 86400000;
+// Cloudflare Workers production Web Crypto hard-caps PBKDF2 at 100,000 iterations
+// (local wrangler dev does not enforce this cap, so never exceed 100_000 here).
+export const PBKDF2_ITERATIONS = 100_000;
 const random = (length: number) =>
   Array.from(crypto.getRandomValues(new Uint8Array(length)), (b) =>
     b.toString(16).padStart(2, '0')
@@ -166,7 +169,8 @@ export async function handleKeyRequest(request: Request, ns: Namespace, label: s
       label,
       challenge,
     });
-  } catch {
+  } catch (err) {
+    console.error('[personalKey] handleKeyRequest failed:', err);
     return fail();
   }
 }
@@ -280,7 +284,7 @@ export async function personalRequest(storage: DurableObjectStorage, ns: Namespa
     if (!name || (book.password && book.password.name !== name)) return fail('NAME');
     if (!validPassword(name, input.password!)) return fail('PASSWORD');
     const salt = random(16);
-    const iterations = 600000;
+    const iterations = PBKDF2_ITERATIONS;
     const digest = await derive(input.password!, salt, iterations);
     book.password = { name, salt, iterations, digest, indexedAt: 0 };
     book.tickets = [];

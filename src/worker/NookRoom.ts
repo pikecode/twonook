@@ -1134,7 +1134,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           return url.pathname === '/internal/key-challenge'
             ? await challengeRequest(this.ctx.storage, request)
             : await personalRequest(this.ctx.storage, this.env.NOOK_ROOMS!, request);
-        } catch {
+        } catch (err) {
+          console.error('[NookRoom] personal key request failed:', url.pathname, err);
           return Response.json({ ok: false, error: 'INVALID' }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
         }
       });
