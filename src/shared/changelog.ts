@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.13.4';
+export const APP_VERSION = 'v2.13.5';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,20 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.13.5',
+    date: '2026-12-17',
+    titleZh: '修复发版后页面卡在加载中 · 自动清理旧缓存',
+    titleEn: 'Fixed Stuck Loading After Updates & Auto-Recovery',
+    itemsZh: [
+      '升级 Service Worker 缓存策略（v2），自动清理旧缓存并防止发版后旧脚本请求被缓存为错误页面。',
+      '新增版本更新分包失效自动刷新与错误兜底卡片，并补齐弱网下进房与房间信息加载超时重试。',
+    ],
+    itemsEn: [
+      'Upgraded Service Worker caching (v2) to purge stale caches and prevent HTML fallback poisoning of hashed assets.',
+      'Added automatic one-time reload on stale chunk errors, error-boundary recovery UI, and timeouts for room lookups.',
+    ],
+  },
   {
     version: 'v2.13.4',
     date: '2026-12-17',

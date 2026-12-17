@@ -116,6 +116,8 @@ export function JoinRoomView({
       };
     };
     let reqPromise: Promise<Response>;
+    let controller: AbortController | null = null;
+    let timeoutId: number | null = null;
     if (
       win.__TWONOOK_PRELOAD__?.kind === 'meta' &&
       win.__TWONOOK_PRELOAD__.roomId === roomId.toLowerCase()
@@ -123,9 +125,16 @@ export function JoinRoomView({
       reqPromise = win.__TWONOOK_PRELOAD__.promise;
       delete win.__TWONOOK_PRELOAD__;
     } else {
-      reqPromise = fetch(`/api/rooms/${encodeURIComponent(roomId)}`);
+      controller = new AbortController();
+      reqPromise = fetch(`/api/rooms/${encodeURIComponent(roomId)}`, { signal: controller.signal });
     }
-    reqPromise
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timeoutId = window.setTimeout(() => {
+        controller?.abort();
+        reject(new Error('Room lookup timed out'));
+      }, 12000);
+    });
+    Promise.race([reqPromise, timeoutPromise])
       .then(async (r) => {
         if (!r.ok && r.status !== 404) throw new Error('Room lookup failed');
         const data = await r.json() as RoomMetaResponse;
@@ -154,9 +163,14 @@ export function JoinRoomView({
           setNetworkError(true);
           setLoading(false);
         }
+      })
+      .finally(() => {
+        if (timeoutId !== null) window.clearTimeout(timeoutId);
       });
     return () => {
       active = false;
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
+      controller?.abort();
     };
   }, [roomId, saved?.nickname, retry]);
 

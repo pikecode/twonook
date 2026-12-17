@@ -130,6 +130,8 @@
 
 ## 3. 当前状态与下一步计划
 
+**v2.13.5 已于 2026-12-17 全量上线**。修复发版后 iOS Safari / 已有标签页因 `sw.js` 缓存旧版 `index.html` 及将缺失分包的 SPA `text/html` 回退缓存进 `/assets/*` 导致页面卡在加载中的问题：升级 `sw.js` 至 `twonook-static-v2` 清理旧缓存并禁止缓存 HTML 与回退页，在 `main.tsx` 增加 `vite:preloadError` 自动刷新与 `AppErrorBoundary` 兜底，并补齐 `useNookSocket.ts` 老座位引导重试与 `JoinRoomView.tsx` 12 秒加载超时。
+
 **v2.13.4 已于 2026-12-17 全量上线**。补齐 `v2.11` 之前存量老座位（`seat:${memberId}` 从未签发过）的一次性安全自动迁移：在旧版云端角落簿「重新检查座位 / 确认合并 / 立即同步 / 升级个人钥匙」及原设备直接进房时，服务端自动为未迁移老座位一次性签发首个 `seatToken` 并落盘，签发后立即进入 `v2.11+` 严格凭据模式，不影响任何 `v2.11+` 房间或已轮换座位；已通过 `npm run test:upgrade` 完整真 `v2.10` SQLite 升级演练与 24 项回归。
 
 **v2.13.3 已于 2026-12-17 全量上线**。修复 Cloudflare Workers 生产环境 PBKDF2 `100,000` 次硬上限导致线上个人钥匙设置/升级/改密失败的问题（本地 `wrangler dev` 不卡此上限，已在 `scripts/personal-key.mjs` 增加静态守卫），并优化扫码恢复卡置顶预览与 48 位恢复码自动识别；已在线上 `https://twonook.com` 实测确认「设置个人钥匙 → 绑定房间 → 跨设备密码找回 → 回到原座位」全链路畅通。

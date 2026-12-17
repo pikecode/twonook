@@ -271,6 +271,7 @@ export function useNookSocket({
     }
 
     let cancelled = false;
+    let legacyRetryTimer: number | null = null;
     revisionRef.current = -1;
     fatalErrorRef.current = false;
     wsReadyRef.current = false;
@@ -372,9 +373,22 @@ export function useNookSocket({
           applySnapshot(data.snapshot, data.selfId, false);
         } else if (data.code) {
           handleFatalCode(data.code, data.message || 'Could not join nook');
+        } else if (!id.seatToken && !cancelled && !fatalErrorRef.current) {
+          if (legacyRetryTimer) window.clearTimeout(legacyRetryTimer);
+          legacyRetryTimer = window.setTimeout(() => {
+            legacyRetryTimer = null;
+            void bootstrapOverHttp();
+          }, 2500);
         }
       } catch {
-        // WebSocket or poll will retry
+        // WebSocket or poll will retry; for legacy profiles without seatToken, retry HTTP bootstrap directly.
+        if (!id.seatToken && !cancelled && !fatalErrorRef.current) {
+          if (legacyRetryTimer) window.clearTimeout(legacyRetryTimer);
+          legacyRetryTimer = window.setTimeout(() => {
+            legacyRetryTimer = null;
+            void bootstrapOverHttp();
+          }, 2500);
+        }
       }
     };
 
@@ -660,6 +674,7 @@ export function useNookSocket({
       connectionRef.current++;
       wsReadyRef.current = false;
       document.removeEventListener('visibilitychange', onVisibility);
+      if (legacyRetryTimer) window.clearTimeout(legacyRetryTimer);
       if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
       if (pingTimerRef.current) window.clearInterval(pingTimerRef.current);
       if (pongTimerRef.current) window.clearTimeout(pongTimerRef.current);
