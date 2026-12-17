@@ -13,15 +13,15 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
     version: 'v2.13.5',
     date: '2026-12-17',
-    titleZh: '修复发版后页面卡在加载中 · 自动清理旧缓存',
-    titleEn: 'Fixed Stuck Loading After Updates & Auto-Recovery',
+    titleZh: '点击零延迟响应 · 修复发版后卡在加载中',
+    titleEn: 'Instant Tap Response & Fixed Post-Update Loading',
     itemsZh: [
-      '升级 Service Worker 缓存策略（v2），自动清理旧缓存并防止发版后旧脚本请求被缓存为错误页面。',
-      '新增版本更新分包失效自动刷新与错误兜底卡片，并补齐弱网下进房与房间信息加载超时重试。',
+      '合并图标分包、为空闲时预取高频弹窗并补齐加载反馈，消除点击设置/个人钥匙/分享时的延迟空白感；房内开关台灯、心情、窗景、背景音、点赞与心愿单等支持 0ms 本地瞬时响应。',
+      '升级 Service Worker 缓存策略（v2）自动清理旧缓存，新增发版分包失效自动刷新与弱网加载超时重试。',
     ],
     itemsEn: [
-      'Upgraded Service Worker caching (v2) to purge stale caches and prevent HTML fallback poisoning of hashed assets.',
-      'Added automatic one-time reload on stale chunk errors, error-boundary recovery UI, and timeouts for room lookups.',
+      'Consolidated icon chunks, added idle modal prefetch and instant loading feedback, and enabled 0ms optimistic UI for lamp, mood, scene, soundscape, likes and bucket actions.',
+      'Upgraded Service Worker cache (v2) to purge stale entries, added automatic reload on stale chunk errors, and added room lookup timeouts.',
     ],
   },
   {

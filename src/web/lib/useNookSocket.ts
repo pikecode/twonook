@@ -193,9 +193,113 @@ export function useNookSocket({
     [roomId, applySnapshot]
   );
 
+  const applyOptimistic = useCallback((msg: ClientMessage) => {
+    const me = identityRef.current?.memberId;
+    if (!me) return;
+    setSnapshot((prev) => {
+      if (!prev) return prev;
+      switch (msg.type) {
+        case 'set_mood':
+          return {
+            ...prev,
+            members: prev.members.map((m) => (m.id === me ? { ...m, mood: msg.mood } : m)),
+          };
+        case 'poke_sill':
+          if (msg.target !== 'lamp') return prev;
+          return { ...prev, lampOn: !(prev.lampOn ?? true) };
+        case 'set_window_scene':
+          return { ...prev, windowScene: msg.scene };
+        case 'set_festive_theme':
+          return { ...prev, festiveTheme: msg.festiveTheme };
+        case 'set_soundscape':
+          return {
+            ...prev,
+            soundscape: {
+              active: Boolean(msg.active),
+              track: msg.track,
+              secondaryTrack: msg.active ? (msg.secondaryTrack ?? null) : null,
+              startedBy: msg.active ? me : null,
+              startedAt: msg.active ? Date.now() : null,
+            },
+          };
+        case 'toggle_whisper_like':
+          return {
+            ...prev,
+            whispers: (prev.whispers ?? []).map((w) => {
+              if (w.id !== msg.whisperId) return w;
+              const liked = new Set(w.likedBy ?? []);
+              if (liked.has(me)) liked.delete(me);
+              else liked.add(me);
+              return { ...w, likedBy: [...liked] };
+            }),
+          };
+        case 'delete_whisper':
+          return {
+            ...prev,
+            whispers: (prev.whispers ?? []).filter((w) => w.id !== msg.whisperId),
+          };
+        case 'bucket_toggle':
+          return {
+            ...prev,
+            bucketList: (prev.bucketList ?? []).map((item) =>
+              item.id === msg.itemId ? { ...item, done: !item.done } : item
+            ),
+          };
+        case 'bucket_delete':
+          return {
+            ...prev,
+            bucketList: (prev.bucketList ?? []).filter((item) => item.id !== msg.itemId),
+          };
+        case 'workout_cheer':
+          return {
+            ...prev,
+            workoutLogs: (prev.workoutLogs ?? []).map((log) => {
+              if (log.id !== msg.logId) return log;
+              const cheered = new Set(log.cheeredBy ?? []);
+              if (cheered.has(me)) cheered.delete(me);
+              else cheered.add(me);
+              return { ...log, cheeredBy: [...cheered] };
+            }),
+          };
+        case 'meal_cheer':
+          return {
+            ...prev,
+            mealLogs: (prev.mealLogs ?? []).map((meal) => {
+              if (meal.id !== msg.mealId) return meal;
+              const cheers = { ...(meal.cheers ?? {}) };
+              if (cheers[me] === msg.cheer) delete cheers[me];
+              else cheers[me] = msg.cheer;
+              return { ...meal, cheers };
+            }),
+          };
+        case 'meal_delete':
+          return {
+            ...prev,
+            mealLogs: (prev.mealLogs ?? []).filter((meal) => meal.id !== msg.mealId),
+          };
+        case 'set_doodle_template':
+          return { ...prev, doodleTemplate: msg.template };
+        case 'delete_note':
+          return {
+            ...prev,
+            wallNotes: (prev.wallNotes ?? []).filter((n) => n.id !== msg.noteId),
+          };
+        case 'update_room_settings':
+          return {
+            ...prev,
+            ...(typeof msg.locked === 'boolean' ? { locked: msg.locked } : {}),
+            ...(msg.vibe ? { vibe: msg.vibe } : {}),
+          };
+        default:
+          return prev;
+      }
+    });
+  }, []);
+
   const send = useCallback(
     (msg: ClientMessage) => {
       if (msg.type === 'ping' || msg.type === 'join') return;
+      applyOptimistic(msg);
 
       const ws = wsRef.current;
       const wsOpen = Boolean(ws && ws.readyState === WebSocket.OPEN && wsReadyRef.current);
@@ -259,7 +363,7 @@ export function useNookSocket({
 
       void postActionOverHttp(msg);
     },
-    [postActionOverHttp]
+    [applyOptimistic, postActionOverHttp]
   );
 
   useEffect(() => {

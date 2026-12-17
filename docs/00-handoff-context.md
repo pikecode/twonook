@@ -130,7 +130,7 @@
 
 ## 3. 当前状态与下一步计划
 
-**v2.13.5 已于 2026-12-17 全量上线**。修复发版后 iOS Safari / 已有标签页因 `sw.js` 缓存旧版 `index.html` 及将缺失分包的 SPA `text/html` 回退缓存进 `/assets/*` 导致页面卡在加载中的问题：升级 `sw.js` 至 `twonook-static-v2` 清理旧缓存并禁止缓存 HTML 与回退页，在 `main.tsx` 增加 `vite:preloadError` 自动刷新与 `AppErrorBoundary` 兜底，并补齐 `useNookSocket.ts` 老座位引导重试与 `JoinRoomView.tsx` 12 秒加载超时。
+**v2.13.5（已提交待发布）**。1）**点击性能与加载提速**：`vite.config.ts` 合并 `lucide-react` 为 `vendor-icons` 消除 15+ 碎图标请求，全站弹窗替换 `<Suspense fallback={null}>` 为即时 `ModalLoadingFallback` 并在首页/房内空闲预取高频弹窗，`useNookSocket.ts` 新增房内互动 0ms 乐观更新；2）**修复发版卡 loading**：升级 `sw.js` 至 `twonook-static-v2` 清理旧缓存并禁止缓存 HTML 回退页，`main.tsx` 增加 `vite:preloadError` 自动刷新与 `AppErrorBoundary`，补齐老座位引导重试与 `JoinRoomView.tsx` 12 秒加载超时。
 
 **v2.13.4 已于 2026-12-17 全量上线**。补齐 `v2.11` 之前存量老座位（`seat:${memberId}` 从未签发过）的一次性安全自动迁移：在旧版云端角落簿「重新检查座位 / 确认合并 / 立即同步 / 升级个人钥匙」及原设备直接进房时，服务端自动为未迁移老座位一次性签发首个 `seatToken` 并落盘，签发后立即进入 `v2.11+` 严格凭据模式，不影响任何 `v2.11+` 房间或已轮换座位；已通过 `npm run test:upgrade` 完整真 `v2.10` SQLite 升级演练与 24 项回归。
 

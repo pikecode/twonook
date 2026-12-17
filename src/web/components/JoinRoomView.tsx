@@ -20,6 +20,7 @@ import {
   Sun,
   UserCheck,
 } from 'lucide-react';
+import { ModalLoadingFallback } from './ModalLoadingFallback';
 import { AvatarIcon } from './AvatarIcon';
 import { LandingWindowsillHero } from './LandingWindowsillHero';
 
@@ -992,7 +993,7 @@ export function JoinRoomView({
       </div>
 
       {showVaultModal && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<ModalLoadingFallback />}>
           <NookVaultModal
             lang={lang}
             initialRestore
