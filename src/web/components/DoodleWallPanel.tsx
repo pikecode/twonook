@@ -1269,8 +1269,8 @@ export function DoodleWallPanel({
             <p className="text-xs" style={{ color: 'var(--ink-faint)' }}>
               {t(
                 lang,
-                '今天钉上的画作与五子棋奖牌先展在这里，隔天自动归档进「记忆」拍立得墙',
-                'Today’s pinned sketches & Gomoku medals show here, then archive into the Memory Polaroid wall'
+                '这里展示近 24 小时新钉上的画作与奖牌，更早的作品均完整保留在「记忆」拍立得墙（随角落 90 天静默周期保存）',
+                'Shows sketches & medals from the last 24h; all earlier works stay in the Memory Polaroid wall (90-day quiet window)'
               )}
             </p>
           </div>

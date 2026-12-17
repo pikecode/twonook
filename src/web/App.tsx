@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
+import { t } from '@shared/i18n';
 import type { Lang } from '@shared/protocol';
 import { ModalLoadingFallback } from './components/ModalLoadingFallback';
 import {
@@ -51,6 +52,9 @@ export function App() {
   const [restoreCode, setRestoreCode] = useState(() =>
     new URLSearchParams(location.hash.slice(1)).get('sync') || new URLSearchParams(location.search).get('sync')
   );
+  const [showWwwMigrateModal, setShowWwwMigrateModal] = useState(false);
+  const [dismissedWwwNotice, setDismissedWwwNotice] = useState(false);
+  const isLegacyWwwOrigin = window.location.hostname === 'www.twonook.com';
   const [, setClockTick] = useState(0);
   const isDark = resolveIsDark(themePref);
 
@@ -140,34 +144,96 @@ export function App() {
     </div>
   );
 
+  const wwwOriginBanner =
+    isLegacyWwwOrigin && !dismissedWwwNotice ? (
+      <div
+        role="status"
+        className="w-full px-3 py-2 text-xs flex flex-wrap items-center justify-center gap-2 border-b"
+        style={{
+          backgroundColor: 'var(--amber-soft)',
+          borderColor: 'var(--border-warm)',
+          color: 'var(--ink)',
+        }}
+      >
+        <span>
+          {t(
+            lang,
+            '当前在 www.twonook.com，保留有本机旧角落记录。可照常使用，也建议先云端同步后切换到主域名 twonook.com（取消不会删除原记录）。',
+            'You are on www.twonook.com with existing local nooks. Everything works here; sync to Cloud Nook Book before switching to twonook.com (dismissing keeps all data).'
+          )}
+        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowWwwMigrateModal(true)}
+            className="px-2.5 py-1 rounded-full font-semibold cursor-pointer"
+            style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+          >
+            {t(lang, '云端同步 / 找回', 'Cloud sync')}
+          </button>
+          <a
+            href={`https://twonook.com${window.location.pathname}${window.location.search}`}
+            className="px-2.5 py-1 rounded-full font-medium underline"
+            style={{ color: 'var(--ink)' }}
+          >
+            {t(lang, '前往主域名', 'Go to twonook.com')}
+          </a>
+          <button
+            type="button"
+            onClick={() => setDismissedWwwNotice(true)}
+            className="px-2 py-1 rounded-full cursor-pointer"
+            style={{ color: 'var(--ink-soft)' }}
+          >
+            {t(lang, '暂不迁移', 'Not now')}
+          </button>
+        </div>
+      </div>
+    ) : null;
+
+  const wwwVaultModal = showWwwMigrateModal ? (
+    <Suspense fallback={<ModalLoadingFallback />}>
+      <NookVaultModal lang={lang} onClose={() => setShowWwwMigrateModal(false)} />
+    </Suspense>
+  ) : null;
+
   if (isAdminFeedback) {
     return (
-      <Suspense fallback={loadingFallback}>
-        <AdminFeedbackView onBackHome={navigateHome} />
-      </Suspense>
+      <>
+        {wwwOriginBanner}
+        {wwwVaultModal}
+        <Suspense fallback={loadingFallback}>
+          <AdminFeedbackView onBackHome={navigateHome} />
+        </Suspense>
+      </>
     );
   }
 
   if (roomId) {
     return (
-      <Suspense fallback={loadingFallback}>
-        <RoomView
-          key={roomId}
-          roomId={roomId}
-          initialGoMode={initialGoMode}
-          lang={lang}
-          isDark={isDark}
-          onToggleLang={handleToggleLang}
-          onToggleTheme={handleToggleTheme}
-          onBackHome={navigateHome}
-          onSwitchRoom={navigateToRoom}
-        />
-      </Suspense>
+      <>
+        {wwwOriginBanner}
+        {wwwVaultModal}
+        <Suspense fallback={loadingFallback}>
+          <RoomView
+            key={roomId}
+            roomId={roomId}
+            initialGoMode={initialGoMode}
+            lang={lang}
+            isDark={isDark}
+            onToggleLang={handleToggleLang}
+            onToggleTheme={handleToggleTheme}
+            onBackHome={navigateHome}
+            onSwitchRoom={navigateToRoom}
+          />
+        </Suspense>
+      </>
     );
   }
 
   return (
     <>
+      {wwwOriginBanner}
+      {wwwVaultModal}
       {restoreCode && (
         <Suspense fallback={<ModalLoadingFallback />}>
           <NookVaultModal key={restoreCode} lang={lang} initialCode={restoreCode} onClose={() => setRestoreCode(null)} />

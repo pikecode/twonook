@@ -18,6 +18,22 @@ export interface SocketError {
   message: string;
 }
 
+export interface ActionFailure {
+  msg: ClientMessage;
+  code?: string;
+  at: number;
+}
+
+const EPHEMERAL_ACTIONS = new Set<ClientMessage['type']>([
+  'ping',
+  'join',
+  'prompt_typing',
+  'sync_hold',
+  'stroke_start',
+  'stroke_append',
+  'stroke_end',
+]);
+
 export interface UseNookSocketOptions {
   roomId: string;
   identity: {
@@ -60,6 +76,7 @@ export function useNookSocket({
   const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
   const [selfId, setSelfId] = useState<string | null>(null);
   const [error, setError] = useState<SocketError | null>(null);
+  const [actionError, setActionError] = useState<ActionFailure | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const wsReadyRef = useRef(false);
@@ -76,6 +93,8 @@ export function useNookSocket({
   const revisionRef = useRef(-1);
   const connectionRef = useRef(0);
   const lastRevRef = useRef<string | null>(null);
+  const lastConfirmedSnapshotRef = useRef<RoomSnapshot | null>(null);
+  const inFlightHttpActionsRef = useRef(0);
   const strokeTransportRef = useRef<Map<string, 'ws' | 'http'>>(new Map());
   const pendingHttpStrokesRef = useRef<Map<string, { board: DoodleBoardId; stroke: DoodleStroke }>>(
     new Map()
@@ -105,9 +124,16 @@ export function useNookSocket({
 
   const applySnapshot = useCallback((next: RoomSnapshot, viewerId: string, fromPoll = false) => {
     if (next.revision < revisionRef.current) return;
-    if (fromPoll && next.revision === revisionRef.current) return;
+    // Preserve valid composite `rev` changes (partner online/offline, focus expiry, capsule unlock, syncHold)
+    // even when numeric `revision` did not increment; only skip when both revision and rev are unchanged,
+    // or when a poll races an in-flight HTTP optimistic write at the exact same revision.
+    if (fromPoll && next.revision === revisionRef.current) {
+      if (next.rev && next.rev === lastRevRef.current) return;
+      if (inFlightHttpActionsRef.current > 0) return;
+    }
     revisionRef.current = next.revision;
     lastRevRef.current = next.rev ?? null;
+    lastConfirmedSnapshotRef.current = next;
     setSelfId(viewerId);
     setSnapshot(next);
     setError(null);
@@ -155,13 +181,26 @@ export function useNookSocket({
       const id = identityRef.current;
       if (!roomId || !id) return;
       const connection = connectionRef.current;
+      const isPersistent = !EPHEMERAL_ACTIONS.has(msg.type);
+      if (isPersistent) inFlightHttpActionsRef.current += 1;
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 12_000);
       try {
         const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/action`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Seat-Token': id.seatToken ?? '' },
           body: JSON.stringify({ memberId: id.memberId, message: msg }),
+          signal: controller.signal,
         });
-        if (!res.ok) return;
+        if (!res.ok) {
+          if (connection === connectionRef.current && isPersistent && !fatalErrorRef.current) {
+            if (lastConfirmedSnapshotRef.current) {
+              setSnapshot(lastConfirmedSnapshotRef.current);
+            }
+            setActionError({ msg, code: `HTTP_${res.status}`, at: Date.now() });
+          }
+          return;
+        }
         const data = (await res.json()) as {
           ok?: boolean;
           snapshot?: RoomSnapshot;
@@ -170,8 +209,19 @@ export function useNookSocket({
           catPetted?: { byId: string; byName: string; at: number } | null;
           sillPoked?: SillPokeEvent | null;
         };
-        if (connection !== connectionRef.current || wsReadyRef.current || fatalErrorRef.current) return;
-        if (data.ok && data.snapshot && data.selfId) {
+        if (connection !== connectionRef.current || fatalErrorRef.current) return;
+        if (!data.ok) {
+          if (isPersistent) {
+            if (lastConfirmedSnapshotRef.current) {
+              setSnapshot(lastConfirmedSnapshotRef.current);
+            }
+            setActionError({ msg, code: 'ACTION_REJECTED', at: Date.now() });
+          }
+          return;
+        }
+        if (isPersistent) setActionError(null);
+        if (wsReadyRef.current) return;
+        if (data.snapshot && data.selfId) {
           httpHealthyRef.current = true;
           if (data.nudgeEvent) {
             lastNudgeIdRef.current = data.nudgeEvent.id;
@@ -188,7 +238,17 @@ export function useNookSocket({
           applySnapshot(data.snapshot, data.selfId, false);
         }
       } catch {
-        // Network error handled by poll/reconnect loop
+        if (connection === connectionRef.current && isPersistent && !fatalErrorRef.current) {
+          if (lastConfirmedSnapshotRef.current) {
+            setSnapshot(lastConfirmedSnapshotRef.current);
+          }
+          setActionError({ msg, code: 'NETWORK_ERROR', at: Date.now() });
+        }
+      } finally {
+        window.clearTimeout(timeout);
+        if (isPersistent) {
+          inFlightHttpActionsRef.current = Math.max(0, inFlightHttpActionsRef.current - 1);
+        }
       }
     },
     [roomId, applySnapshot]
@@ -500,8 +560,26 @@ export function useNookSocket({
   }, []);
 
   const send = useCallback(
-    (msg: ClientMessage) => {
-      if (msg.type === 'ping' || msg.type === 'join') return;
+    (rawMsg: ClientMessage) => {
+      if (rawMsg.type === 'ping' || rawMsg.type === 'join') return;
+      // Attach stable client requestId to idempotent list-creation actions so retries never duplicate rows.
+      let msg: ClientMessage = rawMsg;
+      if (
+        (rawMsg.type === 'bucket_add' ||
+          rawMsg.type === 'meal_add' ||
+          (rawMsg.type === 'workout_action' &&
+            (rawMsg.action === 'log' || rawMsg.action === 'complete'))) &&
+        !rawMsg.requestId
+      ) {
+        const rid =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+        msg = { ...rawMsg, requestId: rid } as ClientMessage;
+      }
+      if (!EPHEMERAL_ACTIONS.has(msg.type)) {
+        setActionError(null);
+      }
       applyOptimistic(msg);
 
       const ws = wsRef.current;
@@ -560,14 +638,29 @@ export function useNookSocket({
       }
 
       if (wsOpen && ws) {
-        ws.send(JSON.stringify(msg));
-        return;
+        try {
+          ws.send(JSON.stringify(msg));
+          return;
+        } catch {
+          wsReadyRef.current = false;
+        }
       }
 
       void postActionOverHttp(msg);
     },
     [applyOptimistic, postActionOverHttp]
   );
+
+  const retryLastAction = useCallback(() => {
+    setActionError((prev) => {
+      if (prev) {
+        window.setTimeout(() => send(prev.msg), 0);
+      }
+      return null;
+    });
+  }, [send]);
+
+  const clearActionError = useCallback(() => setActionError(null), []);
 
   useEffect(() => {
     if (!roomId || !identity) {
@@ -588,6 +681,9 @@ export function useNookSocket({
     lastCatPetAtRef.current = null;
     lastSillPokeIdRef.current = null;
     lastRevRef.current = null;
+    lastConfirmedSnapshotRef.current = null;
+    inFlightHttpActionsRef.current = 0;
+    setActionError(null);
     setSnapshot(null);
     setSelfId(null);
     setStatus('connecting');
@@ -1000,6 +1096,9 @@ export function useNookSocket({
     snapshot,
     selfId,
     error,
+    actionError,
+    retryLastAction,
+    clearActionError,
     send,
   };
 }

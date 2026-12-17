@@ -122,12 +122,9 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
-    // Canonicalize www.twonook.com -> twonook.com so localStorage recent-rooms never split across origins
-    if (url.hostname === 'www.twonook.com') {
-      const canonical = new URL(request.url);
-      canonical.hostname = 'twonook.com';
-      return Response.redirect(canonical.toString(), 301);
-    }
+    // Note: Do NOT 301-redirect /api/* or /ws/* on www.twonook.com — browsers block cross-origin
+    // POST redirects (Failed to fetch). Instead, www serves API/WS natively so existing www users
+    // never break or lose localStorage, while empty www visitors canonicalize client-side before boot.
 
     if (url.pathname.startsWith('/api/key/')) {
       return handleKeyRequest(request, env.NOOK_ROOMS, detectDeviceHint(request.headers.get('User-Agent') ?? ''));
@@ -655,6 +652,22 @@ export default {
       });
     }
 
+    // Authenticated paginated wall-note / Polaroid archive history
+    const wallNotesMatch = url.pathname.match(/^\/api\/rooms\/([a-z0-9]{6,12})\/wall-notes$/i);
+    if (wallNotesMatch && request.method === 'GET') {
+      const roomId = wallNotesMatch[1].toLowerCase();
+      const id = env.NOOK_ROOMS.idFromName(roomId);
+      const stub = env.NOOK_ROOMS.get(id);
+      const res = await stub.fetch(
+        `https://nook.internal/internal/wall-notes${url.search}`,
+        { headers: { 'X-Seat-Token': request.headers.get('X-Seat-Token') ?? '' } }
+      );
+      return new Response(res.body, {
+        status: res.status,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      });
+    }
+
     // HTTPS Fallback: Send room action over HTTP/2 POST
     const actionMatch = url.pathname.match(/^\/api\/rooms\/([a-z0-9]{6,12})\/action$/i);
     if (actionMatch && request.method === 'POST') {
@@ -709,7 +722,7 @@ export default {
       try {
         const stub = env.NOOK_ROOMS.get(env.NOOK_ROOMS.idFromName(roomId));
         const metaRes = await stub.fetch(
-          `https://nook.internal/internal/meta?roomId=${encodeURIComponent(roomId)}`
+          `https://nook.internal/internal/meta?roomId=${encodeURIComponent(roomId)}&source=og`
         );
         const meta = (await metaRes.json()) as RoomMetaResponse;
         if (meta.exists && meta.memberNames && meta.memberNames.length > 0) {
@@ -739,7 +752,8 @@ export default {
             : isIcebreaker
             ? '告别「在干嘛/吃了吗」尬聊，免下载免注册，30 秒合拍 5 连测 + 3 阶破冰话题 →'
             : '不用下载、不用注册，3 秒推门进来同听细雨、轻碰抱抱、翻两张默契卡。';
-          const ogUrl = `${url.origin}/r/${roomId}`;
+          const ogOrigin = url.hostname === 'www.twonook.com' ? 'https://twonook.com' : url.origin;
+          const ogUrl = `${ogOrigin}/r/${roomId}`;
 
           return new HTMLRewriter()
             .on('title', {

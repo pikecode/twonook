@@ -52,6 +52,8 @@ async function start(cwd) {
       '127.0.0.1',
       '--port',
       String(port),
+      '--var',
+      'FEEDBACK_ADMIN_KEY:test-admin-key',
       '--persist-to',
       join(state, 'db'),
     ],
@@ -1041,6 +1043,7 @@ async function seedLegacyRoom() {
   const directProfile = { nickname: '晴空', avatar: 'sun', memberId: directHost.memberId };
   const directLegacy = await (await post('rooms/' + directHost.roomId + '/join', directProfile)).json();
   assert.ok(directLegacy.snapshot);
+  const directSeatCode = directLegacy.snapshot.members[0].seatCode;
   assert.ok(
     (
       await post('rooms/' + directHost.roomId + '/action', {
@@ -1051,10 +1054,10 @@ async function seedLegacyRoom() {
   );
   await p.context().close();
   await stop();
-  return { host, profile, seatCode, code, directHost, directProfile };
+  return { host, profile, seatCode, code, directHost, directProfile, directSeatCode };
 }
 
-async function verifyUpgrade({ host, profile, seatCode, code, directHost, directProfile }) {
+async function verifyUpgrade({ host, profile, seatCode, code, directHost, directProfile, directSeatCode }) {
   const base = 'rooms/' + host.roomId;
   // Passive background sync and read-only preview must not mint tokens prematurely.
   const backup = await (await post('vault/sync', { code })).json();
@@ -1063,20 +1066,35 @@ async function verifyUpgrade({ host, profile, seatCode, code, directHost, direct
   const check = async () =>
     (await post('vault/sync', { code, preview: true, targetRoomId: host.roomId })).json();
   assert.equal((await check()).targetSeat, 'needs_key');
-  // Explicit seat check performs one-time migration for pre-v2.11 vault entries without seatToken.
+  // Untrusted brand-new vault supplying ONLY public { roomId, memberId } must NOT mint a token!
+  const { code: spoofCode } = await (await post('vault/create', { rooms: [] })).json();
+  const spoofAttempt = await (
+    await post('vault/sync', {
+      code: spoofCode,
+      checkSeats: true,
+      rooms: [{ roomId: host.roomId, memberId: host.memberId, nickname: '云朵', lastVisitedAt: Date.now() }],
+    })
+  ).json();
+  assert.equal(spoofAttempt.seatStates[host.roomId], 'needs_key');
+  assert.equal(spoofAttempt.rooms[0].seatToken, undefined);
+  // Explicit seat check on the server-verified pre-v2.11 vault performs one-time migration.
   const migrated = await (await post('vault/sync', { code, checkSeats: true })).json();
   assert.equal(migrated.seatStates[host.roomId], 'verified');
   const migratedToken = migrated.rooms[0].seatToken;
   assert.ok(migratedToken);
   assert.equal((await check()).targetSeat, 'verified');
+  // Repeated checkSeats on the same vault is idempotent and does not rotate or overwrite the token.
+  const repeated = await (await post('vault/sync', { code, checkSeats: true })).json();
+  assert.equal(repeated.rooms[0].seatToken, migratedToken);
   // Once migrated, joining without seatToken is permanently rejected.
   assert.equal((await post(base + '/join', profile)).status, 403);
   const joined = await (await post(base + '/join', { ...profile, seatToken: migratedToken })).json();
   assert.equal(joined.snapshot.members[0].id, host.memberId);
   assert.equal(joined.snapshot.whispers[0].text, '升级前留下的纸条');
-  // Emergency 4-digit seat code reclaim still works and rotates the migrated token.
+  // Emergency 4-digit seat code reclaim still works, rotates the token, and invalidates any prior claim.
   const renewed = await (await post(base + '/reclaim', { seatCode, passcode: '2468' })).json();
   assert.notEqual(renewed.seatToken, migratedToken);
+  assert.equal((await post(base + '/join', { ...profile, seatToken: migratedToken })).status, 403);
   const { snapshot } = await (await post(base + '/join', renewed)).json();
   assert.equal(snapshot.members[0].id, host.memberId);
   assert.equal(snapshot.whispers[0].text, '升级前留下的纸条');
@@ -1085,21 +1103,202 @@ async function verifyUpgrade({ host, profile, seatCode, code, directHost, direct
   const restored = await (await post('vault/sync', { code })).json();
   assert.equal(restored.rooms[0].seatToken, renewed.seatToken);
   assert.equal((await check()).targetSeat, 'verified');
-  // Direct original-device open of a pre-v2.11 room without a vault migrates once, then locks down.
+  // Direct /join with ONLY public identity (memberId + nickname) must NEVER mint a seatToken.
   const directBase = 'rooms/' + directHost.roomId;
-  const wrongNick = await post(directBase + '/join', { ...directProfile, nickname: '陌生人' });
-  assert.equal(wrongNick.status, 403);
-  const directRes = await (await post(directBase + '/join', directProfile)).json();
-  assert.ok(directRes.ok && directRes.migratedSeatToken);
-  assert.equal(directRes.snapshot.whispers[0].text, '原设备直接进房的旧纸条');
   assert.equal((await post(directBase + '/join', directProfile)).status, 403);
-  assert.equal(
-    (await post(directBase + '/join', { ...directProfile, seatToken: directRes.migratedSeatToken })).status,
-    200
-  );
+  // Verifying with the room's 4-digit personal seat code reclaims the unmigrated seat cleanly.
+  const directReclaimed = await (
+    await post(directBase + '/reclaim', { seatCode: directSeatCode })
+  ).json();
+  assert.ok(directReclaimed.ok && directReclaimed.seatToken);
+  const directJoined = await (await post(directBase + '/join', directReclaimed)).json();
+  assert.equal(directJoined.snapshot.whispers[0].text, '原设备直接进房的旧纸条');
+  assert.equal((await post(directBase + '/join', directProfile)).status, 403);
   console.log(
-    '✓ v2.10 one-time legacy vault & direct-join seat migration, lockdown, and reclaim verified'
+    '✓ v2.10 hardened legacy vault migration (spoof blocked, public-only direct join blocked, reclaim & rotation verified)'
   );
+}
+
+async function v2151HardeningFlow() {
+  // P0-1: API requests on www.twonook.com Host header must not 301-redirect (which breaks POST fetch).
+  const wwwRes = await fetch(root + '/api/vault/restore-alias', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Host: 'www.twonook.com' },
+    body: '{}',
+    redirect: 'manual',
+  });
+  assert.equal(wwwRes.status, 400);
+
+  // P1-1: OG preview crawler must not inflate invite_opened, while human meta lookup counts once; room created counts once.
+  const metricsBefore = await (
+    await fetch(root + '/api/admin/metrics', { headers: { Authorization: 'Bearer test-admin-key' } })
+  ).json();
+  const sumField = (rows, field) => rows.reduce((acc, r) => acc + (r[field] ?? 0), 0);
+  const createdBefore = sumField(metricsBefore.days, 'created');
+  const openedBefore = sumField(metricsBefore.days, 'inviteOpened');
+
+  const host = await (await post('rooms', { nickname: '阿青' })).json();
+  // Simulated OG crawler fetching /r/:id should NOT increment invite_opened.
+  await fetch(root + '/r/' + host.roomId, {
+    headers: { 'User-Agent': 'MicroMessenger/8.0.0' },
+  });
+  // Wait briefly for waitUntil metric delivery.
+  await new Promise((r) => setTimeout(r, 150));
+  const metricsAfterOg = await (
+    await fetch(root + '/api/admin/metrics', { headers: { Authorization: 'Bearer test-admin-key' } })
+  ).json();
+  assert.equal(sumField(metricsAfterOg.days, 'created'), createdBefore + 1);
+  assert.equal(sumField(metricsAfterOg.days, 'inviteOpened'), openedBefore);
+
+  // Real join-screen metadata lookup increments invite_opened exactly once.
+  await fetch(root + '/api/rooms/' + host.roomId);
+  await fetch(root + '/api/rooms/' + host.roomId);
+  await new Promise((r) => setTimeout(r, 150));
+  const metricsAfterHuman = await (
+    await fetch(root + '/api/admin/metrics', { headers: { Authorization: 'Bearer test-admin-key' } })
+  ).json();
+  assert.equal(sumField(metricsAfterHuman.days, 'inviteOpened'), openedBefore + 1);
+
+  // P0-3: Save 20 wall notes and confirm snapshot stays capped at 16 while paginated endpoint returns all 20 without dupes/skips.
+  const act = (message) =>
+    post(
+      'rooms/' + host.roomId + '/action',
+      { memberId: host.memberId, message },
+      { 'X-Seat-Token': host.seatToken }
+    );
+  await act({
+    type: 'stroke_commit',
+    board: 'free',
+    stroke: {
+      id: 'st-seed',
+      authorId: host.memberId,
+      color: '#3D5B4D',
+      width: 4,
+      points: [
+        { x: 0.1, y: 0.1 },
+        { x: 0.5, y: 0.5 },
+      ],
+    },
+  });
+  for (let i = 1; i <= 20; i++) {
+    const r = await act({ type: 'pin_note', caption: `第 ${i} 张纪念画` });
+    assert.equal(r.status, 200);
+  }
+  const snapRes = await (
+    await fetch(
+      root + '/api/rooms/' + host.roomId + '/snapshot?memberId=' + encodeURIComponent(host.memberId),
+      { headers: { 'X-Seat-Token': host.seatToken } }
+    )
+  ).json();
+  assert.equal(snapRes.snapshot.wallNotes.length, 16);
+  assert.equal(snapRes.snapshot.wallNoteTotalCount, 20);
+
+  // Paginate through all 20 notes in pages of 8.
+  const collected = [];
+  let cursor = '';
+  for (let pageIdx = 0; pageIdx < 5; pageIdx++) {
+    const res = await (
+      await fetch(
+        root +
+          '/api/rooms/' +
+          host.roomId +
+          '/wall-notes?memberId=' +
+          encodeURIComponent(host.memberId) +
+          '&limit=8' +
+          cursor,
+        { headers: { 'X-Seat-Token': host.seatToken } }
+      )
+    ).json();
+    assert.ok(res.ok);
+    assert.equal(res.total, 20);
+    collected.push(...res.notes);
+    if (!res.hasMore) break;
+    const last = res.notes[res.notes.length - 1];
+    cursor = `&before=${last.createdAt}&beforeId=${encodeURIComponent(last.id)}`;
+  }
+  assert.equal(collected.length, 20);
+  assert.equal(new Set(collected.map((n) => n.id)).size, 20);
+  assert.ok(collected.some((n) => n.caption === '第 1 张纪念画'));
+  assert.ok(collected.some((n) => n.caption === '第 20 张纪念画'));
+
+  // Explicit delete removes one note and drops total to 19.
+  const oldestNote = collected[collected.length - 1];
+  await act({ type: 'delete_note', noteId: oldestNote.id });
+  const afterDel = await (
+    await fetch(
+      root + '/api/rooms/' + host.roomId + '/wall-notes?memberId=' + encodeURIComponent(host.memberId) + '&limit=5',
+      { headers: { 'X-Seat-Token': host.seatToken } }
+    )
+  ).json();
+  assert.equal(afterDel.total, 19);
+
+  // P1-2: Idempotent requestId on bucket_add prevents duplicates on retry + UI rollback & retry banner on failure.
+  const reqId = '11111111-1111-4111-8111-111111111111';
+  await act({ type: 'bucket_add', text: '一起看一次日出', requestId: reqId });
+  await act({ type: 'bucket_add', text: '一起看一次日出', requestId: reqId });
+  const snapAfterDup = await (
+    await fetch(
+      root + '/api/rooms/' + host.roomId + '/snapshot?memberId=' + encodeURIComponent(host.memberId),
+      { headers: { 'X-Seat-Token': host.seatToken } }
+    )
+  ).json();
+  assert.equal(
+    snapAfterDup.snapshot.bucketList.filter((i) => i.text === '一起看一次日出').length,
+    1
+  );
+
+  // Browser check for P1-2 rollback + retry AND P1-3 pure HTTP polling rev update (no WebSocket).
+  const p = await page(true);
+  let failAction = true;
+  await p.route('**/api/rooms/' + host.roomId + '/action', (route) => {
+    if (failAction) return route.fulfill({ status: 503, body: '{"ok":false}' });
+    return route.continue();
+  });
+  await p.goto(root);
+  await p.evaluate(
+    ({ id, host }) =>
+      localStorage.setItem(
+        'twonook:room-profile:v1:' + id,
+        JSON.stringify({
+          memberId: host.memberId,
+          seatToken: host.seatToken,
+          nickname: '阿青',
+          avatar: 'cat',
+        })
+      ),
+    { id: host.roomId, host }
+  );
+  await p.goto(root + '/r/' + host.roomId);
+  await tap(p, '记忆');
+  // P0-3 UI check: click "加载更早的纪念作品" in PolaroidGalleryWall and confirm older work #1 appears.
+  await p.getByRole('button', { name: /加载更早的纪念作品/ }).click();
+  await p.getByText('第 2 张纪念画').waitFor();
+  await p.getByText('一起想做的小事清单').click();
+  const bucketInput = p.getByPlaceholder(/写一件想一起做的小事/);
+  await bucketInput.fill('周末去海边散步');
+  await bucketInput.press('Enter');
+  await p.getByText('刚才的操作没能保存成功，已恢复原状态。').waitFor();
+  assert.equal(await p.getByText('周末去海边散步').count(), 0);
+  failAction = false;
+  await tap(p, '重试');
+  await p.getByText('周末去海边散步').waitFor();
+
+  // P1-3: Pure HTTP polling picks up partner online/offline rev change even when numeric revision is unchanged!
+  const partner = await (
+    await post('rooms/' + host.roomId + '/join', {
+      type: 'join',
+      memberId: 'partnerrev01',
+      seatToken: '22222222-2222-4222-8222-222222222222',
+      newSeat: true,
+      nickname: '小满',
+      avatar: 'leaf',
+    })
+  ).json();
+  assert.ok(partner.ok);
+  await tap(p, '窗台');
+  await p.getByText('小满').first().waitFor({ timeout: 8000 });
+  await p.context().close();
+  console.log('✓ v2.15.1 P0/P1 hardening: www API, 20-work pagination, funnel accuracy, rollback/idempotency & poll rev verified');
 }
 
 try {
@@ -1127,6 +1326,7 @@ try {
   await legacySeat();
   await reportFlow();
   await closeRoomAndMetricsFlow();
+  await v2151HardeningFlow();
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

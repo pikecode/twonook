@@ -519,7 +519,7 @@ export function RoomView({
     [roomId]
   );
 
-  const { status, snapshot, selfId, error, send } = useNookSocket({
+  const { status, snapshot, selfId, error, actionError, retryLastAction, clearActionError, send } = useNookSocket({
     roomId,
     identity,
     onNudge: handleIncomingNudge,
@@ -1529,6 +1529,49 @@ export function RoomView({
           </div>
         </div>
 
+        {/* Gentle Action Save-Failure Rollback & Retry Banner */}
+        {actionError && (
+          <div
+            role="alert"
+            className="max-w-2xl lg:max-w-5xl mx-auto px-4 pt-2"
+          >
+            <div
+              className="rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs"
+              style={{
+                backgroundColor: 'var(--terracotta-soft)',
+                color: 'var(--terracotta)',
+                border: '1px solid var(--border-warm)',
+              }}
+            >
+              <span>
+                {t(
+                  lang,
+                  '刚才的操作没能保存成功，已恢复原状态。',
+                  'Your last change could not be saved and was reverted.'
+                )}
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={retryLastAction}
+                  className="min-h-[30px] px-2.5 rounded-full font-semibold cursor-pointer"
+                  style={{ backgroundColor: 'var(--terracotta)', color: '#fff' }}
+                >
+                  {t(lang, '重试', 'Retry')}
+                </button>
+                <button
+                  type="button"
+                  onClick={clearActionError}
+                  className="min-h-[30px] px-2 rounded-full cursor-pointer"
+                  style={{ color: 'var(--ink-soft)' }}
+                >
+                  {t(lang, '知道了', 'Dismiss')}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Gentle Weak-Network Reconnecting Strip */}
         {status === 'reconnecting' && (
           <div
@@ -2202,10 +2245,15 @@ export function RoomView({
             <PolaroidGalleryWall
               lang={lang}
               isDark={isDark}
+              roomId={snapshot.roomId}
+              selfId={selfId}
+              seatToken={identity?.seatToken}
               wallNotes={snapshot.wallNotes}
+              wallNoteTotalCount={snapshot.wallNoteTotalCount}
               members={snapshot.members}
               unlockedStageCount={unlockedStageCount}
               totalStageCount={WINDOWSILL_MILESTONES.length}
+              onDeleteNote={(noteId) => send({ type: 'delete_note', noteId })}
               onOpenPolaroid={setPolaroidPreview}
               onOpenKeepsakes={() => setShowKeepsakes(true)}
               onOpenCanvas={() => {

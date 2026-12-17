@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.15';
+export const APP_VERSION = 'v2.15.1';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,22 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.15.1',
+    date: '2026-12-17',
+    titleZh: '可靠回座 · 作品完整留存分页 · 弱网回滚重试与 www 兼容',
+    titleEn: 'Reliable Seat Recovery, Full Keepsake Pagination, Weak-Net Rollback & www Fix',
+    itemsZh: [
+      '修复通过 www.twonook.com 访问时找回/提交请求失败的问题：无本地记录自动无感跳回主域名，有旧记录则温和引导云端同步后再切换，不丢数据。',
+      '拍立得纪念墙不再在超过 16 张时删除早期作品，完整保留所有涂鸦与五子棋奖牌并支持按页加载回看与高清导出。',
+      '收紧旧版本座位首次签发凭据的安全校验，并补齐弱网下保存失败自动回滚与一键重试、防重复提交以及纯轮询状态同步。',
+    ],
+    itemsEn: [
+      'Fixed www.twonook.com form/recovery failures: empty browsers redirect cleanly to twonook.com while existing www users stay working with a gentle sync prompt.',
+      'Stopped pruning Polaroid Wall works past 16 items — every sketch & Gomoku medal is preserved with paginated loading and 3:4 PNG export.',
+      'Tightened legacy seat token issuance trust checks, added weak-network rollback + retry banners with idempotent retries, and fixed HTTP polling rev updates.',
+    ],
+  },
   {
     version: 'v2.15',
     date: '2026-12-17',

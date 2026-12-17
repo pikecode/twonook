@@ -144,6 +144,9 @@ export async function reconcileVault(
       if (!full && (!offered?.seatToken || offered.seatToken === saved?.seatToken)) return;
 
       // Never persist a replacement on timeout or failed verification.
+      // Only a seat that ALREADY existed in the server-side pre-v2.11 vault record without a token
+      // is eligible for one-time legacy token issuance — never an untrusted client-supplied room.
+      const trustedLegacySeat = Boolean(saved && saved.memberId === memberId && !saved.seatToken);
       room.seatToken = saved?.seatToken;
       room.memberId = memberId;
       try {
@@ -151,12 +154,12 @@ export async function reconcileVault(
           id,
           memberId,
           tokens,
-          !tokens.length ? { migrateLegacy: true } : undefined
+          !tokens.length && trustedLegacySeat ? { migrateLegacy: true } : undefined
         );
         const verifiedToken =
           result.index >= 0 && tokens[result.index]
             ? tokens[result.index]
-            : !tokens.length && validToken(result.migratedToken)
+            : !tokens.length && trustedLegacySeat && validToken(result.migratedToken)
             ? result.migratedToken
             : null;
         if (!verifiedToken) {

@@ -474,6 +474,8 @@ export interface RoomSnapshot {
   pictionaryStrokes?: DoodleStroke[];
   doodleTemplate?: DoodleTemplateId;
   wallNotes: WallNote[];
+  /** Total saved wall notes & Gomoku trophies in SQLite (snapshot carries latest 16; older pages load on demand) */
+  wallNoteTotalCount?: number;
   whispers: WhisperNote[];
   timeCapsules?: TimeCapsule[];
   lampOn?: boolean;
@@ -774,6 +776,7 @@ export type ClientMessage =
   | {
       type: 'bucket_add';
       text: string;
+      requestId?: string;
     }
   | {
       type: 'bucket_toggle';
@@ -791,6 +794,7 @@ export type ClientMessage =
       customLabel?: string;
       durationSec?: number;
       note?: string;
+      requestId?: string;
     }
   | {
       type: 'workout_cheer';
@@ -801,6 +805,7 @@ export type ClientMessage =
       mealType: MealTypeId;
       tag: MealTagId;
       text: string;
+      requestId?: string;
     }
   | {
       type: 'meal_cheer';
