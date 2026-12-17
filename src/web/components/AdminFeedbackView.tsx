@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { FeedbackCategory, FeedbackItem } from '@shared/protocol';
-import { ArrowLeft, Check, Copy, KeyRound, LogOut, RefreshCw, Trash2 } from 'lucide-react';
+import type { DailyFunnelRow, FeedbackCategory, FeedbackItem } from '@shared/protocol';
+import { ArrowLeft, BarChart3, Check, Copy, KeyRound, LogOut, RefreshCw, Trash2 } from 'lucide-react';
 
 const SESSION_KEY = 'twonook:admin-key';
 
@@ -22,6 +22,7 @@ export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
   const [adminKey, setAdminKey] = useState<string>(() => sessionStorage.getItem(SESSION_KEY) ?? '');
   const [keyInput, setKeyInput] = useState<string>('');
   const [items, setItems] = useState<FeedbackItem[]>([]);
+  const [funnelDays, setFunnelDays] = useState<DailyFunnelRow[]>([]);
   const [filter, setFilter] = useState<'all' | FeedbackCategory>('all');
   const [loading, setLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -32,9 +33,10 @@ export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
     setLoading(true);
     setAuthError(null);
     try {
-      const res = await fetch('/api/feedback', {
-        headers: { Authorization: `Bearer ${key}` },
-      });
+      const [res, metricsRes] = await Promise.all([
+        fetch('/api/feedback', { headers: { Authorization: `Bearer ${key}` } }),
+        fetch('/api/admin/metrics', { headers: { Authorization: `Bearer ${key}` } }).catch(() => null),
+      ]);
       if (res.status === 401) {
         sessionStorage.removeItem(SESSION_KEY);
         setAdminKey('');
@@ -47,6 +49,10 @@ export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
       }
       const data = (await res.json()) as { items?: FeedbackItem[] };
       setItems(Array.isArray(data.items) ? data.items : []);
+      if (metricsRes?.ok) {
+        const mData = (await metricsRes.json().catch(() => ({}))) as { days?: DailyFunnelRow[] };
+        setFunnelDays(Array.isArray(mData.days) ? mData.days : []);
+      }
       sessionStorage.setItem(SESSION_KEY, key);
       setAdminKey(key);
       return true;
@@ -142,6 +148,7 @@ export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
                   setAdminKey('');
                   setKeyInput('');
                   setItems([]);
+                  setFunnelDays([]);
                 }}
                 className="inline-flex items-center gap-1 min-h-[38px] px-3 rounded-full text-xs font-medium cursor-pointer"
                 style={{
@@ -202,6 +209,90 @@ export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
           </form>
         ) : (
           <>
+            {/* Privacy-first Anonymous Daily Funnel Dashboard */}
+            {(() => {
+              const recent7 = funnelDays.slice(0, 7);
+              const totals = recent7.reduce(
+                (acc, row) => ({
+                  created: acc.created + row.created,
+                  inviteOpened: acc.inviteOpened + row.inviteOpened,
+                  secondJoined: acc.secondJoined + row.secondJoined,
+                  bothInteracted: acc.bothInteracted + row.bothInteracted,
+                  nextDayReturn: acc.nextDayReturn + row.nextDayReturn,
+                }),
+                { created: 0, inviteOpened: 0, secondJoined: 0, bothInteracted: 0, nextDayReturn: 0 }
+              );
+              const pct = (num: number, den: number) => (den > 0 ? `${Math.round((num / den) * 100)}%` : '—');
+              return (
+                <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3.5">
+                  <div className="flex items-start justify-between gap-2 flex-wrap">
+                    <div>
+                      <h2 className="font-serif-editorial text-lg font-semibold flex items-center gap-1.5">
+                        <BarChart3 className="w-4 h-4" style={{ color: 'var(--sage)' }} />
+                        匿名漏斗看板（近 7 天按建房日聚合）
+                      </h2>
+                      <p className="text-[11px] mt-0.5" style={{ color: 'var(--ink-soft)' }}>
+                        仅统计按天聚合总数，零第三方 SDK，不记录正文、昵称、房号或 IP。
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                    {[
+                      { label: '新建角落', value: totals.created, sub: '基准 100%' },
+                      { label: '邀请打开', value: totals.inviteOpened, sub: pct(totals.inviteOpened, totals.created) },
+                      { label: '第 2 人入座', value: totals.secondJoined, sub: pct(totals.secondJoined, totals.created) },
+                      { label: '双人互动', value: totals.bothInteracted, sub: pct(totals.bothInteracted, totals.secondJoined) },
+                      { label: '次日回访', value: totals.nextDayReturn, sub: pct(totals.nextDayReturn, totals.created) },
+                    ].map((stat) => (
+                      <div
+                        key={stat.label}
+                        className="rounded-xl p-2.5 space-y-0.5"
+                        style={{ backgroundColor: 'var(--bg-muted)' }}
+                      >
+                        <div className="text-[11px]" style={{ color: 'var(--ink-soft)' }}>
+                          {stat.label}
+                        </div>
+                        <div className="text-lg font-semibold tabular-nums">{stat.value}</div>
+                        <div className="text-[11px] tabular-nums" style={{ color: 'var(--sage)' }}>
+                          {stat.sub}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {funnelDays.length > 0 && (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs tabular-nums">
+                        <thead>
+                          <tr className="text-left" style={{ color: 'var(--ink-faint)' }}>
+                            <th className="py-1.5 pr-2 font-medium">日期</th>
+                            <th className="py-1.5 px-1.5 text-right font-medium">建房</th>
+                            <th className="py-1.5 px-1.5 text-right font-medium">打开</th>
+                            <th className="py-1.5 px-1.5 text-right font-medium">入座</th>
+                            <th className="py-1.5 px-1.5 text-right font-medium">互动</th>
+                            <th className="py-1.5 pl-1.5 text-right font-medium">回访</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y" style={{ borderColor: 'var(--border-warm)' }}>
+                          {funnelDays.slice(0, 14).map((row) => (
+                            <tr key={row.day}>
+                              <td className="py-1.5 pr-2 font-mono">{row.day}</td>
+                              <td className="py-1.5 px-1.5 text-right">{row.created}</td>
+                              <td className="py-1.5 px-1.5 text-right">{row.inviteOpened}</td>
+                              <td className="py-1.5 px-1.5 text-right">{row.secondJoined}</td>
+                              <td className="py-1.5 px-1.5 text-right">{row.bothInteracted}</td>
+                              <td className="py-1.5 pl-1.5 text-right">{row.nextDayReturn}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
+              );
+            })()}
+
             <div className="space-y-1 px-0.5">
               <h1 className="font-serif-editorial text-2xl font-semibold">
                 用户意见收件箱（{items.length}）

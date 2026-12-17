@@ -75,6 +75,8 @@ interface RoomMetaStored {
   lastActivityAt?: number;
   passcodeHash: string | null;
   locked: boolean;
+  closed?: boolean;
+  closedAt?: number;
   isPublicHallway?: boolean;
   warmthPoints: number;
   lastNudgePointAt: number;
@@ -83,6 +85,10 @@ interface RoomMetaStored {
   lampOn?: boolean;
   windowScene?: WindowSceneId;
   festiveTheme?: FestiveThemeId;
+  mInviteOpened?: boolean;
+  mSecondJoined?: boolean;
+  mBothInteracted?: boolean;
+  mNextDayReturn?: boolean;
 }
 
 interface SeatAccess {
@@ -187,8 +193,18 @@ const VALID_SCENES = new Set<WindowSceneId>(['hills', 'city', 'coast']);
 const VALID_FESTIVE = new Set<FestiveThemeId>(['none', 'christmas']);
 const VALID_SILL_TARGETS = new Set<SillPokeTarget>(['lamp', 'tea', 'chime', 'aroma', 'vinyl', 'tree']);
 const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 const HALLWAY_DO_NAME = '__hallway_registry__';
+const FEEDBACK_DO_NAME = '__feedback_inbox__';
+type FunnelField = 'created' | 'invite_opened' | 'second_joined' | 'both_interacted' | 'next_day_return';
+const VALID_FUNNEL_FIELDS = new Set<FunnelField>([
+  'created',
+  'invite_opened',
+  'second_joined',
+  'both_interacted',
+  'next_day_return',
+]);
 const VALID_REACTIONS = new Set(['heart', 'leaf', 'sparkle', 'laugh']);
 const VALID_INTENTS = new Set<HallwayIntent>(['prompt', 'rain', 'doodle', 'quiet']);
 
@@ -290,6 +306,14 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           data TEXT NOT NULL,
           created_at INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS daily_metrics (
+          day TEXT PRIMARY KEY,
+          created INTEGER NOT NULL DEFAULT 0,
+          invite_opened INTEGER NOT NULL DEFAULT 0,
+          second_joined INTEGER NOT NULL DEFAULT 0,
+          both_interacted INTEGER NOT NULL DEFAULT 0,
+          next_day_return INTEGER NOT NULL DEFAULT 0
+        );
       `);
       try {
         this.sql.exec("ALTER TABLE members ADD COLUMN seat_code TEXT NOT NULL DEFAULT ''");
@@ -318,6 +342,22 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       stub
         .fetch(`https://nook.internal/internal/hallway?roomId=${encodeURIComponent(roomId)}`, {
           method: 'DELETE',
+        })
+        .catch(() => {})
+    );
+  }
+
+  private recordFunnelHit(createdAt: number, field: FunnelField): void {
+    const ns = this.env?.NOOK_ROOMS;
+    if (!ns) return;
+    const day = getTodayKey(createdAt);
+    const stub = ns.get(ns.idFromName(FEEDBACK_DO_NAME));
+    this.ctx.waitUntil(
+      stub
+        .fetch('https://nook.internal/internal/metrics/hit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ day, field }),
         })
         .catch(() => {})
     );
@@ -806,6 +846,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       serverNow: Date.now(),
       hasPasscode: Boolean(meta.passcodeHash),
       locked: meta.locked,
+      closed: Boolean(meta.closed),
+      closedAt: meta.closedAt,
       isPublicHallway: Boolean(meta.isPublicHallway),
       warmthPoints: meta.warmthPoints,
       members,
@@ -898,6 +940,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       meta.lastActivityAt = now;
       this.setKV('meta', meta);
       await this.ctx.storage.setAlarm(now + NINETY_DAYS_MS);
+      this.recordFunnelHit(now, 'created');
     }
   }
 
@@ -920,7 +963,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       return;
     }
     const lastActive = meta.lastActivityAt ?? meta.createdAt;
-    if (Date.now() - lastActive >= NINETY_DAYS_MS - 60_000) {
+    const closedExpired = Boolean(meta.closed && Date.now() - (meta.closedAt ?? lastActive) >= SEVEN_DAYS_MS - 60_000);
+    if (closedExpired || Date.now() - lastActive >= NINETY_DAYS_MS - 60_000) {
       this.activeStrokes.clear();
       this.sql.exec('DELETE FROM kv');
       this.sql.exec('DELETE FROM members');
@@ -929,6 +973,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       this.sql.exec('DELETE FROM wall_notes');
       this.sql.exec('DELETE FROM whisper_notes');
       this.sql.exec('DELETE FROM time_capsules');
+    } else if (meta.closed) {
+      await this.ctx.storage.setAlarm((meta.closedAt ?? lastActive) + SEVEN_DAYS_MS);
     } else {
       await this.ctx.storage.setAlarm(lastActive + NINETY_DAYS_MS);
     }
@@ -1217,6 +1263,50 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       return Response.json({ ok: true });
     }
 
+    // Privacy-first anonymous daily funnel counters (stored on singleton '__feedback_inbox__' DO; zero PII)
+    if (url.pathname === '/internal/metrics/hit' && request.method === 'POST') {
+      let body: { day?: string; field?: FunnelField };
+      try {
+        body = (await request.json()) as { day?: string; field?: FunnelField };
+      } catch {
+        return Response.json({ ok: false }, { status: 400 });
+      }
+      const day = typeof body.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.day) ? body.day : null;
+      const field = body.field && VALID_FUNNEL_FIELDS.has(body.field) ? body.field : null;
+      if (!day || !field) return Response.json({ ok: false }, { status: 400 });
+      this.sql.exec(
+        `INSERT INTO daily_metrics (day, ${field}) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET ${field} = ${field} + 1`,
+        day
+      );
+      this.sql.exec(
+        'DELETE FROM daily_metrics WHERE day NOT IN (SELECT day FROM daily_metrics ORDER BY day DESC LIMIT 60)'
+      );
+      return Response.json({ ok: true });
+    }
+
+    if (url.pathname === '/internal/metrics' && request.method === 'GET') {
+      const rows = [
+        ...this.sql.exec<{
+          day: string;
+          created: number;
+          invite_opened: number;
+          second_joined: number;
+          both_interacted: number;
+          next_day_return: number;
+        }>(
+          'SELECT day, created, invite_opened, second_joined, both_interacted, next_day_return FROM daily_metrics ORDER BY day DESC LIMIT 30'
+        ),
+      ].map((r) => ({
+        day: r.day,
+        created: r.created,
+        inviteOpened: r.invite_opened,
+        secondJoined: r.second_joined,
+        bothInteracted: r.both_interacted,
+        nextDayReturn: r.next_day_return,
+      }));
+      return Response.json({ ok: true, days: rows });
+    }
+
     // Internal hallway registry endpoints (only invoked on singleton '__hallway_registry__' DO)
     if (url.pathname === '/internal/hallway' && request.method === 'POST') {
       let body: Partial<HallwayWindow>;
@@ -1453,6 +1543,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       };
       this.setKV('meta', meta);
       await this.ctx.storage.setAlarm(now + NINETY_DAYS_MS);
+      this.recordFunnelHit(now, 'created');
 
       const nickname = clampText(body.nickname, 24) || 'Guest';
       const avatar = VALID_AVATARS.has(body.avatar) ? body.avatar : 'cat';
@@ -1580,6 +1671,11 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       const onlineCount = members.filter((m) => m.online).length;
       const viewerId = clampText(url.searchParams.get('viewerId'), 48);
       const isMemberViewer = Boolean(viewerId && this.verifies(viewerId, request.headers.get('X-Seat-Token')) && members.some((m) => m.id === viewerId));
+      if (!isMemberViewer && !meta.closed && members.length === 1 && !meta.mInviteOpened) {
+        meta.mInviteOpened = true;
+        this.setKV('meta', meta);
+        this.recordFunnelHit(meta.createdAt, 'invite_opened');
+      }
       const partnerMember = isMemberViewer ? members.find((m) => m.id !== viewerId) ?? null : null;
       const partnerOnline =
         members.length >= 2 &&
@@ -1641,6 +1737,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         vibe: meta.vibe,
         hasPasscode: Boolean(meta.passcodeHash),
         locked: meta.locked,
+        closed: Boolean(meta.closed),
+        closedAt: meta.closedAt,
         memberCount: members.length,
         onlineCount: isPrivateSealed ? 0 : onlineCount,
         partnerOnline: isPrivateSealed ? false : partnerOnline,
@@ -1945,11 +2043,30 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     catPetted?: { byId: string; byName: string; at: number };
     sillPoked?: SillPokeEvent;
   }> {
+    if (meta.closed) {
+      return {};
+    }
     const now = Date.now();
     this.stateSeq++;
     this.sql.exec('UPDATE members SET last_seen_at = ? WHERE id = ?', now, memberId);
-    if (msg.type !== 'update_room_settings') {
+    if (msg.type !== 'update_room_settings' && msg.type !== 'close_room') {
       this.recordMemberActive(memberId, now);
+      if (!meta.mBothInteracted) {
+        const members = this.getMembers();
+        if (members.length >= 2) {
+          const activeMap = this.getMemberActiveMap();
+          if (members.every((m) => Boolean(activeMap[m.id]))) {
+            meta.mBothInteracted = true;
+            this.setKV('meta', meta);
+            this.recordFunnelHit(meta.createdAt, 'both_interacted');
+          }
+        }
+      }
+      if (!meta.mNextDayReturn && now - meta.createdAt >= 20 * 3600 * 1000) {
+        meta.mNextDayReturn = true;
+        this.setKV('meta', meta);
+        this.recordFunnelHit(meta.createdAt, 'next_day_return');
+      }
     }
     void this.touchActivityAndScheduleCleanup();
     let nudgeEvent: NudgeEvent | undefined;
@@ -2679,6 +2796,34 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         break;
       }
 
+      case 'close_room': {
+        meta.closed = true;
+        meta.closedAt = now;
+        meta.locked = true;
+        if (meta.isPublicHallway) {
+          meta.isPublicHallway = false;
+          this.unlistFromHallway(meta.roomId);
+        }
+        this.setKV('meta', meta);
+        const curSound = this.getSoundscape();
+        if (curSound.active) {
+          this.setKV('soundscape', { ...curSound, active: false, startedBy: null, startedAt: null });
+        }
+        const curFocus = this.getFocus();
+        if (curFocus.active) {
+          this.setKV('focus', { ...curFocus, active: false, endsAt: null });
+        }
+        const curWorkout = this.getWorkoutSession(now);
+        if (curWorkout?.active) {
+          this.setKV('workout_session', { ...curWorkout, active: false });
+        }
+        this.syncHolders.clear();
+        await this.ctx.storage.setAlarm(now + SEVEN_DAYS_MS);
+        this.stateSeq++;
+        this.broadcastSnapshots();
+        break;
+      }
+
       case 'start_quiz': {
         // Safety net: archive any previously revealed round before switching packs so no past answers are ever lost!
         const prevQuiz = this.getKV<QuizRoundState>('quiz_round');
@@ -3342,8 +3487,16 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       }
     }
 
+    if (meta.closed) {
+      return { ok: false, code: 'ROOM_LOCKED', message: 'This nook has been gently closed' };
+    }
     const now = Date.now();
     if (isReturning) {
+      if (!meta.mNextDayReturn && now - meta.createdAt >= 20 * 3600 * 1000) {
+        meta.mNextDayReturn = true;
+        this.setKV('meta', meta);
+        this.recordFunnelHit(meta.createdAt, 'next_day_return');
+      }
       if (msg.reclaim) {
         this.sql.exec('UPDATE members SET last_seen_at = ? WHERE id = ?', now, memberId);
       } else {
@@ -3372,6 +3525,11 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         now,
         newSeatCode
       );
+      if (existingMembers.length === 1 && !meta.mSecondJoined) {
+        meta.mSecondJoined = true;
+        this.setKV('meta', meta);
+        this.recordFunnelHit(meta.createdAt, 'second_joined');
+      }
       // As soon as the 2nd person steps in, atomically unlist from the public Hallway!
       if (meta.isPublicHallway) {
         meta.isPublicHallway = false;

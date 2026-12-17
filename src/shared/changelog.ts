@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.13.5';
+export const APP_VERSION = 'v2.14';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,22 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.14',
+    date: '2026-12-17',
+    titleZh: '老用户回家首屏 · 有温度的时光轴 · 和平结束相遇',
+    titleEn: 'Welcome-Back Home, Living Memory Timeline & Gentle Closure',
+    itemsZh: [
+      '老用户回首页首屏直达「欢迎回来」主舞台，优先展示对方在线、新纸条或待翻牌的角落，新建与找回收进下方轻量切换条。',
+      '「我们的时光」回忆时间线升级为真实故事短句（含合拍亮点、画作、慢递信等待天数）并支持点击直达；五连测战报顶部直出最有趣的 1 道同频或分歧题。',
+      '在「设置 → 角落与隐私」新增「和平结束本次相遇（关闭此角落）」与破冰房「转为长期安静角落」，让每一次相遇都有体面的开始与收尾。',
+    ],
+    itemsEn: [
+      'Returning visitors now see a dedicated Welcome-Back hero surfacing live partner status, fresh notes and pending prompts above the fold.',
+      'Memory Timeline now tells real moments (quiz matches, drawings, slow-letter wait days) with tap-to-jump links; 5-Q Sync reports highlight the best match or contrast up front.',
+      'Added gentle encounter closure (close nook cleanly for both sides) and one-tap promotion from Icebreaker to a long-term nook.',
+    ],
+  },
   {
     version: 'v2.13.5',
     date: '2026-12-17',

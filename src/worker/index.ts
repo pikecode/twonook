@@ -475,6 +475,19 @@ export default {
       });
     }
 
+    // Admin: read privacy-first anonymous daily funnel counters
+    if (url.pathname === '/api/admin/metrics' && request.method === 'GET') {
+      if (!(await isAuthorizedAdmin(request, env))) {
+        return Response.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+      }
+      const stub = env.NOOK_ROOMS.get(env.NOOK_ROOMS.idFromName(FEEDBACK_DO_NAME));
+      const res = await stub.fetch('https://nook.internal/internal/metrics');
+      return new Response(res.body, {
+        status: res.status,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      });
+    }
+
     // Admin: list all feedback items
     if (url.pathname === '/api/feedback' && request.method === 'GET') {
       if (!(await isAuthorizedAdmin(request, env))) {
@@ -706,8 +719,8 @@ export default {
           const isPendingPic = meta.activeChallenge === 'pictionary';
           const ogTitle = isPendingQuiz
             ? isIcebreaker
-              ? `✨ ${host} 已答好 5 道破冰题，20 秒测咱俩合拍度 · TwoNook`
-              : `✨ ${host} 已答好 5 道默契题，等你 20 秒揭晓合拍度 · TwoNook`
+              ? `✨ ${host} 已答好 5 道破冰题，30 秒测咱俩合拍度 · TwoNook`
+              : `✨ ${host} 已答好 5 道默契题，等你 30 秒揭晓合拍度 · TwoNook`
             : isPendingPic
             ? `🎨 ${host} 刚画好一幅画等你来猜 · TwoNook`
             : meta.hasPendingPrompt
@@ -718,7 +731,7 @@ export default {
             ? `${host} 点开了窗外雨声，进来一起听会儿吧 · TwoNook`
             : `${host} 在安静角落里等你 · TwoNook`;
           const ogDesc = isPendingQuiz
-            ? '纯网页小测试 · 免下载免注册，点开 20 秒选完就能当场揭晓彼此答案与合拍度 →'
+            ? '纯网页小测试 · 免下载免注册，点开 30 秒选完就能当场揭晓彼此答案与合拍度 →'
             : isPendingPic
             ? '免下载免注册，点开猜猜对方画的是什么，顺便开启轻松破冰 →'
             : meta.hasPendingPrompt

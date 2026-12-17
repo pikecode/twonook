@@ -381,6 +381,27 @@ async function reportFlow() {
   await p.context().close();
   console.log('✓ immediate exit and retry after report service failure');
 }
+async function closeRoomAndMetricsFlow() {
+  const host = await page(),
+    guest = await page();
+  const url = await create(host);
+  const id = url.split('/').pop();
+  await guest.goto(url);
+  await enter(guest);
+  await host.getByRole('button', { name: '角落设置与语言主题' }).tap();
+  await tap(host, '角落与隐私');
+  await tap(host, '和平结束本次相遇（关闭此角落）');
+  await tap(host, '确认结束并关闭');
+  await host.getByText(/已安静结束本次相遇/).waitFor();
+  assert.equal(await host.getByText('回到上次的角落').count(), 0);
+  await guest.getByText('这次相遇已安静结束', { exact: true }).waitFor();
+  const meta = await (await fetch(root + '/api/rooms/' + id)).json();
+  assert.equal(meta.closed, true);
+  assert.equal((await fetch(root + '/api/admin/metrics')).status, 401);
+  await host.context().close();
+  await guest.context().close();
+  console.log('✓ graceful encounter closure notifies partner, closes room, and protects admin metrics');
+}
 async function personalRecovery() {
   const host = await page(),
     friend = await page(),
@@ -1105,6 +1126,7 @@ try {
   await vaultFlow();
   await legacySeat();
   await reportFlow();
+  await closeRoomAndMetricsFlow();
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

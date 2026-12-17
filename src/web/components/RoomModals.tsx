@@ -118,6 +118,7 @@ interface SettingsModalProps {
   onUpdateSettings: (settings: { locked?: boolean; passcode?: string; vibe?: RelationshipVibe }) => void;
   onReleasePartnerSeat?: () => void;
   onSwitchSeat?: () => void;
+  onCloseRoom?: () => Promise<void> | void;
   onForgetRoom: () => void;
   onOpenInviteModal?: () => void;
   onOpenVaultModal?: () => void;
@@ -139,6 +140,7 @@ export function SettingsModal({
   onUpdateSettings,
   onReleasePartnerSeat,
   onSwitchSeat,
+  onCloseRoom,
   onForgetRoom,
   onOpenInviteModal,
   onOpenVaultModal,
@@ -171,6 +173,8 @@ export function SettingsModal({
   const [reclaimManualCopy, setReclaimManualCopy] = useState(false);
   const [savedProfile, setSavedProfile] = useState(false);
   const [confirmForget, setConfirmForget] = useState(false);
+  const [confirmCloseRoom, setConfirmCloseRoom] = useState(false);
+  const [closingRoom, setClosingRoom] = useState(false);
   const [confirmReport, setConfirmReport] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
   const [showChangelog, setShowChangelog] = useState(false);
@@ -755,6 +759,33 @@ export function SettingsModal({
             )}
           </div>
 
+          {/* Icebreaker -> Long-Term Nook Promotion */}
+          {snapshot.vibe === 'icebreaker' && (
+            <div
+              className="rounded-2xl p-3.5 space-y-2"
+              style={{ backgroundColor: 'var(--sage-soft)', border: '1px solid var(--border-warm)' }}
+            >
+              <div className="text-xs font-semibold" style={{ color: 'var(--sage)' }}>
+                {t(lang, '聊得投缘？转为长期角落', 'Clicking well? Keep this nook long-term')}
+              </div>
+              <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                {t(
+                  lang,
+                  '转为普通两人角落后，不再显示破冰引导，随时可一起听雨、画画、攒窗台记忆。',
+                  'Switch out of icebreaker mode to unlock the calm everyday windowsill and shared timeline.'
+                )}
+              </p>
+              <button
+                type="button"
+                onClick={() => onUpdateSettings({ vibe: 'justus' })}
+                className="w-full min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer"
+                style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+              >
+                {t(lang, '转为长期安静角落', 'Switch to a long-term nook')}
+              </button>
+            </div>
+          )}
+
           {/* Privacy & Room Lock */}
           <div className="space-y-3 pt-2" style={{ borderTop: '1px solid var(--border-warm)' }}>
             <div className="text-xs font-semibold flex items-center gap-1.5">
@@ -942,6 +973,68 @@ export function SettingsModal({
                   {t(lang, '换设备误占了第 2 个座位？点此原地释放空位 ⌄', 'Accidentally filled Seat 2 on another device? Release it ⌄')}
                 </button>
               )
+            )}
+
+            {/* Gentle Encounter Closure (Non-punitive exit for icebreakers & any nook) */}
+            {onCloseRoom && (
+              <div className="pt-2 space-y-2" style={{ borderTop: '1px solid var(--border-warm)' }}>
+                {!confirmCloseRoom ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmCloseRoom(true)}
+                    className="w-full min-h-[42px] rounded-xl text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--bg-muted)',
+                      color: 'var(--ink-soft)',
+                    }}
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    {t(lang, '和平结束本次相遇（关闭此角落）', 'End encounter gently (close nook)')}
+                  </button>
+                ) : (
+                  <div
+                    className="rounded-2xl p-3 space-y-2.5"
+                    style={{ backgroundColor: 'var(--bg-muted)', border: '1px solid var(--border-warm)' }}
+                  >
+                    <p className="text-xs leading-relaxed" style={{ color: 'var(--ink)' }}>
+                      {t(
+                        lang,
+                        '关闭后，这个角落将不再接受新的消息、画作或互动，对方再次打开时会看到温和的结束提示。你的本机记录会立即清除，房间数据将在 7 天后自动彻底清理。',
+                        'Once closed, no new notes or interactions can be sent and the other person will see a gentle goodbye notice. Your local records are cleared now and room data is wiped after 7 days.'
+                      )}
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={closingRoom}
+                        onClick={() => setConfirmCloseRoom(false)}
+                        className="flex-1 min-h-[40px] rounded-xl text-xs font-semibold cursor-pointer"
+                        style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-soft)' }}
+                      >
+                        {t(lang, '再留一会儿', 'Keep open')}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={closingRoom}
+                        onClick={async () => {
+                          setClosingRoom(true);
+                          try {
+                            await onCloseRoom();
+                          } finally {
+                            setClosingRoom(false);
+                          }
+                        }}
+                        className="flex-1 min-h-[40px] rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+                      >
+                        {closingRoom
+                          ? t(lang, '正在关闭…', 'Closing…')
+                          : t(lang, '确认结束并关闭', 'Close this nook')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
 
             {/* Safe Stranger Guardrail: Report & Leave */}

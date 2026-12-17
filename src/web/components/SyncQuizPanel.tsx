@@ -210,11 +210,11 @@ export function SyncQuizPanel({
     const text =
       lang === 'zh'
         ? isIcebreaker
-          ? `刚答完 5 道初见破冰题，你点开花 20 秒选完，就能立刻看咱俩合拍度 + 我选了啥（免注册免下载）→ ${url}`
-          : `我刚做完「${packName}」，20 秒就能点完！快进来对碰一下咱俩有多同频 → ${url}`
+          ? `刚答完 5 道初见破冰题，你点开花 30 秒选完，就能立刻看咱俩合拍度 + 我选了啥（免注册免下载）→ ${url}`
+          : `我刚做完「${packName}」，30 秒就能点完！快进来对碰一下咱俩有多同频 → ${url}`
         : isIcebreaker
-        ? `I just locked in 5 icebreaker answers — tap in (no signup!) and pick yours in 20s to unlock our match report → ${url}`
-        : `I just finished "${packName}" (takes 20s)! Jump in to see how synced we are → ${url}`;
+        ? `I just locked in 5 icebreaker answers — tap in (no signup!) and pick yours in 30s to unlock our match report → ${url}`
+        : `I just finished "${packName}" (takes 30s)! Jump in to see how synced we are → ${url}`;
     try {
       await navigator.clipboard.writeText(text);
       triggerHaptic(12);
@@ -395,26 +395,29 @@ export function SyncQuizPanel({
           const focusIdx = diffIdx >= 0 ? diffIdx : matchIdx;
           if (focusIdx < 0) return null;
           const focusQ = pack.questions[focusIdx];
+          const myOpt = focusQ.options.find((o) => o.id === myPicks[focusIdx]);
           const theirOpt = focusQ.options.find((o) => o.id === otherPicks[focusIdx]);
           if (!theirOpt) return null;
 
+          const myChoiceText = myOpt ? t(lang, myOpt.zh, myOpt.en) : '';
           const theirChoiceText = t(lang, theirOpt.zh, theirOpt.en);
+          const focusQText = t(lang, focusQ.zh, focusQ.en);
           const bridgePrompt =
             diffIdx >= 0
               ? t(
                   lang,
-                  `顺势聊聊第 ${focusIdx + 1} 题吧：你好奇「${otherInfo.nickname}」为什么选了「${theirChoiceText}」吗？`,
-                  `Fun follow-up on Q${focusIdx + 1}: ask ${otherInfo.nickname} why they picked “${theirChoiceText}”!`
+                  `第 ${focusIdx + 1} 题最有意思的分歧：你选了「${myChoiceText}」，${otherInfo.nickname} 选了「${theirChoiceText}」。`,
+                  `Fun contrast on Q${focusIdx + 1}: you picked “${myChoiceText}”, ${otherInfo.nickname} picked “${theirChoiceText}”.`
                 )
               : t(
                   lang,
-                  `你们第 ${focusIdx + 1} 题居然神同步选了「${theirChoiceText}」，正好聊聊背后的小故事！`,
-                  `You both picked “${theirChoiceText}” on Q${focusIdx + 1} — swap your story behind it!`
+                  `第 ${focusIdx + 1} 题神同步：你们都选了「${theirChoiceText}」，正好聊聊背后的小故事！`,
+                  `Instant match on Q${focusIdx + 1}: you both picked “${theirChoiceText}” — swap the story behind it!`
                 );
           const clipboardLine =
             diffIdx >= 0
               ? lang === 'zh'
-                ? `刚测完发现咱俩第 ${focusIdx + 1} 题选得不一样哈哈，很好奇你为什么选了「${theirChoiceText}」呀？`
+                ? `刚测完发现咱俩第 ${focusIdx + 1} 题（${focusQText}）选得不一样哈哈，很好奇你为什么选了「${theirChoiceText}」呀？`
                 : `Just saw we picked differently on Q${focusIdx + 1} — curious what made you choose "${theirChoiceText}"?`
               : lang === 'zh'
               ? `太巧了咱俩居然都选了「${theirChoiceText}」！你平时也是这样吗？`
@@ -431,8 +434,8 @@ export function SyncQuizPanel({
               <div className="flex items-start gap-2">
                 <MessageCircleHeart className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--terracotta)' }} />
                 <div className="space-y-0.5 min-w-0">
-                  <div className="text-xs font-semibold" style={{ color: 'var(--ink)' }}>
-                    {t(lang, '测完别冷场，顺着结果接着聊', 'Keep the spark going')}
+                  <div className="text-xs font-semibold truncate" style={{ color: 'var(--ink)' }}>
+                    {t(lang, `顺着聊 · ${focusQText}`, `Spark · ${focusQText}`)}
                   </div>
                   <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
                     {bridgePrompt}
