@@ -1,7 +1,7 @@
 # TwoNook 视觉与交互设计系统（Design System）
 
-> 适用版本：`v2.9.3`｜对应样式源码：[src/web/index.css](../src/web/index.css)
-> 本文档固化了两轮视觉与无障碍评审（Impeccable Audit）沉淀的设计令牌、排版、窗台 SVG 空间规范与移动端/微信端交互红线，确保后续新增任何界面或节日主题都保持高度统一的「温暖手绘编辑风（Warm Hand-Drawn Editorial Sanctuary）」。
+> 适用版本：`v2.10`｜对应样式源码：[src/web/index.css](../src/web/index.css)
+> 本文档固化了三轮视觉与无障碍评审（Impeccable Audit）沉淀的设计令牌、3 级表面层级、排版、窗台 SVG 空间规范与移动端/微信端交互红线，确保后续新增任何界面或节日主题都保持高度统一的「温暖手绘编辑风（Warm Hand-Drawn Editorial Sanctuary）」。
 
 ---
 
@@ -13,13 +13,13 @@ TwoNook 采用**前景强调色（文字/图标）与实心按钮填充色（`-f
 
 | Token | Hex / Value | 用途 |
 | :--- | :--- | :--- |
-| `--bg-paper` | `#F6F1E8` | 全局暖米白纸面底色 |
-| `--bg-card` | `#FDFBF7` | 卡片、弹窗、主舞台背景（`.nook-card`） |
-| `--bg-muted` | `#ECE5D9` | 次级胶囊、输入框、未选中卡片底色 |
-| `--bg-subtle` | `#E2D9C9` | 更深一层浅米分割背景 |
+| `--bg-paper` | `#F2ECE1` | 全局暖米白手工纸底色（与 `#FDFBF7` 舞台卡片拉开明显纵深） |
+| `--bg-card` | `#FDFBF7` | 焦点舞台（`.nook-stage`）与独立任务卡片（`.nook-card`）底色，靠柔和投影托起而非生硬框套框 |
+| `--bg-muted` | `#E9E1D3` | 次级胶囊、输入框、凹槽分段控件底色 |
+| `--bg-subtle` | `#DFD5C3` | 更深一层浅米分割背景 |
 | `--ink` | `#1F2220` | 主文字（柔炭黑，绝不用纯 `#000`） |
 | `--ink-soft` | `#57534B` | 次级说明文字 |
-| `--ink-faint` / `--placeholder` | `#6A655C` / `#6B665D` | 辅助时间、输入框占位符（保持 `opacity: 1`） |
+| `--ink-faint` / `--placeholder` | `#615C54` / `#615C54` | 辅助时间、输入框占位符（保持 `opacity: 1`，在 `--bg-muted` 上达 `>= 4.8:1` WCAG AA） |
 | `--sage` / `--sage-fill` / `--on-sage` | `#3D5B4D` / `#3D5B4D` / `#FCF9F4` | 鼠尾草绿主品牌色、在线态、主按钮填充与白字 |
 | `--sage-soft` | `#E6EEE9` | 鼠尾草绿浅底高亮 |
 | `--terracotta` / `--terracotta-fill` / `--on-terracotta` | `#9D5536` / `#9D5536` / `#FCF9F4` | 温暖陶土色、对方提醒/待跟进/节日高亮 |
@@ -31,7 +31,7 @@ TwoNook 采用**前景强调色（文字/图标）与实心按钮填充色（`-f
 
 | Token | Hex / Value | 说明 |
 | :--- | :--- | :--- |
-| `--bg-paper` / `--bg-card` / `--bg-muted` | `#1C1F1D` / `#252926` / `#2E332F` | 低蓝光暖炭底色，严禁使用冷黑/蓝紫暗黑风 |
+| `--bg-paper` / `--bg-card` / `--bg-muted` | `#191C1A` / `#242825` / `#2D322E` | 低蓝光暖炭 3 级底色，严禁使用冷黑/蓝紫暗黑风 |
 | `--ink` / `--ink-soft` / `--ink-faint` | `#F2EDE3` / `#C2BBB0` / `#A49D91` | 暖象牙白阶梯字色 |
 | `--sage` / `--sage-fill` / `--on-sage` | `#91B8A5` / `#416353` / `#F7F3EC` | **注意**：文字用亮绿 `#91B8A5`，实心按钮背景必须用 `--sage-fill`（`#416353`）配 `--on-sage`！ |
 | `--terracotta` / `--terracotta-fill` / `--on-terracotta` | `#E2A07D` / `#A45B3A` / `#FCF9F4` | 同理，实心按钮必须用 `--terracotta-fill` 配 `--on-terracotta` |
@@ -72,7 +72,8 @@ TwoNook 采用**前景强调色（文字/图标）与实心按钮填充色（`-f
 ## 4. 组件与交互规范
 
 ### 4.1 布局与单手热区
-- **移动端底部固定 4-Tab Dock**：`窗台 / 一起玩 / 自律 / 记忆` 固定在屏幕底部并预留 `env(safe-area-inset-bottom)`；桌面端（`sm:` 及以上）改为窗台下方 4 列标签栏。
+- **移动端底部固定 4-Tab Dock × 桌面端双栏布局**：移动端底部固定 `窗台 / 一起玩 / 自律 / 记忆`（预留 `env(safe-area-inset-bottom)`）；桌面端（`lg:` 及以上）升级为「左栏固定窗台舞台（42%）+ 右栏顶部 4-Tab 与交互面板（58%）」双栏结构，窗台常驻可见且不拦腰截断导航。
+- **1 人极简待客态与渐进披露**：1 人空房隐藏无对象的指尖微碰与留言条，只保留「干净窗台 + 唯一邀请/先埋悬念主卡 + 同听声音条」；窗台画布上仅留左上标本角标与右上单个 `窗景` 弹层按钮（`>= 36px`），心情状态点自己头像内联展开；「自律」采用「同屏专注钟 / 一起运动·饮食」单焦点 2 段切换；「单题翻牌」题目置顶、题库折叠收纳。
 - **懒加载 + Tab 保活不丢草稿**：非首屏 3 个 Tab 首次点击时按需懒加载，加载后通过 CSS `hidden` 保持挂载（不卸载），防止切 Tab 时丢失未发出的盲答、纸条或画板草稿；切到「一起玩 / 自律 / 记忆」时，顶部窗台自动收折为紧凑双人状态条，点击随时展开。
 - **触控最小热区**：主要交互按钮保持 `min-h-[40px]` 至 `min-h-[48px]`，移动端卡片圆角统一 `rounded-[20px]`（内嵌按钮 `rounded-xl` / `rounded-2xl` / `rounded-full`）。
 

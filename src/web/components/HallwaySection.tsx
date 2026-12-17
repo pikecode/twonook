@@ -81,7 +81,7 @@ export function HallwaySection({ lang, onEnterRoom }: HallwaySectionProps) {
   return (
     <section
       aria-label={t(lang, '亮灯窗台走廊', 'Lit Windows Hallway')}
-      className="pt-4 space-y-3.5"
+      className="pt-8 mt-4 space-y-4"
       style={{ borderTop: '1px solid var(--border-warm)' }}
     >
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5">
@@ -89,14 +89,14 @@ export function HallwaySection({ lang, onEnterRoom }: HallwaySectionProps) {
           <div className="flex items-center gap-2">
             <Lamp className="w-4 h-4 shrink-0" style={{ color: 'var(--amber)' }} />
             <h2 className="font-serif-editorial text-lg sm:text-xl font-semibold">
-              {t(lang, '亮灯窗台走廊 · 偶遇陌生人', 'Lit Windows · Drift into a Nook')}
+              {t(lang, '一个人来？逛逛亮灯窗台走廊', 'Here solo? Drift into a Lit Window')}
             </h2>
           </div>
           <p className="text-xs leading-relaxed max-w-2xl" style={{ color: 'var(--ink-soft)' }}>
             {t(
               lang,
-              '不尬聊、不查户口——随时推开一扇亮着灯的窗，接上 TA 锁好的盲答题或一起听场雨；第 2 人推门即自动从走廊收起，变成仅限两人的私密角落。',
-              'No small talk required — step into any lit window to flip a blind prompt or listen to rain together. Once two are inside, it automatically turns private.'
+              '随时推开一扇陌生人点亮的窗，接上 TA 的盲答题或一起听雨；第 2 人推门即自动从走廊收起，转为仅限两人的私密角落。',
+              'Step into any lit window to flip a blind prompt or listen to rain together. Once two are inside, it automatically turns private.'
             )}
           </p>
         </div>
@@ -117,18 +117,21 @@ export function HallwaySection({ lang, onEnterRoom }: HallwaySectionProps) {
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
 
-          <button
-            type="button"
-            onClick={() => setShowLightModal(true)}
-            className="inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-full text-xs font-semibold cursor-pointer transition-transform active:scale-95"
-            style={{
-              backgroundColor: 'var(--terracotta-fill)',
-              color: 'var(--on-terracotta)',
-            }}
-          >
-            <Lamp className="w-3.5 h-3.5" />
-            <span>{t(lang, '点亮一扇窗等有缘人', 'Light a window')}</span>
-          </button>
+          {windows.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowLightModal(true)}
+              className="inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-full text-xs font-semibold cursor-pointer transition-transform active:scale-95"
+              style={{
+                backgroundColor: 'var(--bg-card)',
+                color: 'var(--ink)',
+                border: '1px solid var(--border-warm)',
+              }}
+            >
+              <Lamp className="w-3.5 h-3.5" style={{ color: 'var(--amber)' }} />
+              <span>{t(lang, '点亮一扇窗', 'Light a window')}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -144,8 +147,11 @@ export function HallwaySection({ lang, onEnterRoom }: HallwaySectionProps) {
         </div>
       ) : windows.length === 0 ? (
         <div
-          className="nook-card rounded-[20px] p-6 text-center space-y-3"
-          style={{ borderStyle: 'dashed' }}
+          className="rounded-[20px] p-6 text-center space-y-3"
+          style={{
+            backgroundColor: 'var(--bg-muted)',
+            border: '1px dashed var(--border-warm)',
+          }}
         >
           <p className="text-sm font-medium" style={{ color: 'var(--ink-soft)' }}>
             {t(
@@ -158,9 +164,9 @@ export function HallwaySection({ lang, onEnterRoom }: HallwaySectionProps) {
             type="button"
             onClick={() => setShowLightModal(true)}
             className="inline-flex items-center gap-1.5 min-h-[42px] px-5 rounded-full text-xs font-semibold cursor-pointer"
-            style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)', border: '1px solid var(--sage)' }}
+            style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink)', border: '1px solid var(--border-warm)' }}
           >
-            <Lamp className="w-3.5 h-3.5" />
+            <Lamp className="w-3.5 h-3.5" style={{ color: 'var(--amber)' }} />
             {t(lang, '点亮今晚第一扇窗', 'Light the first window')}
           </button>
         </div>

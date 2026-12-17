@@ -292,7 +292,7 @@ export function WellnessCompanionCard({
               <span>{t(lang, '一起运动 · 健康饮食', 'Move & Eat Well')}</span>
               {isLive ? (
                 <span
-                  className="text-[10px] font-sans font-semibold px-2 py-0.5 rounded-full animate-pulse"
+                  className="text-[11px] font-sans font-semibold px-2 py-0.5 rounded-full animate-pulse"
                   style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
                 >
                   {activeMeta.emoji} {formatCountdown(remainingSec)}
@@ -300,7 +300,7 @@ export function WellnessCompanionCard({
               ) : (
                 (workoutLogs.length > 0 || todayCount > 0) && (
                   <span
-                    className="text-[10px] font-sans font-semibold px-2 py-0.5 rounded-full"
+                    className="text-[11px] font-sans font-semibold px-2 py-0.5 rounded-full"
                     style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}
                   >
                     {t(lang, `运动 ${workoutLogs.length} 次 · 今日饮食 ${todayCount}`, `${workoutLogs.length} workouts · ${todayCount} meals`)}
@@ -561,7 +561,7 @@ export function WellnessCompanionCard({
                               {meta.emoji} {t(lang, meta.zh, meta.en)} {log.durationMin}
                               {t(lang, ' 分钟', 'm')}
                             </div>
-                            <div className="text-[10px]" style={{ color: 'var(--ink-faint)' }}>
+                            <div className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>
                               {formatAgo(lang, log.createdAt)}
                             </div>
                           </div>
@@ -715,13 +715,13 @@ export function WellnessCompanionCard({
                               <div className="flex items-center gap-1.5 flex-wrap text-xs">
                                 <strong className="truncate">{meal.authorName}</strong>
                                 <span
-                                  className="text-[10px] px-1.5 py-0.5 rounded-full"
+                                  className="text-[11px] px-1.5 py-0.5 rounded-full"
                                   style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-soft)' }}
                                 >
                                   {mt.emoji} {t(lang, mt.zh, mt.en)}
                                 </span>
                                 <span
-                                  className="text-[10px] px-1.5 py-0.5 rounded-full"
+                                  className="text-[11px] px-1.5 py-0.5 rounded-full"
                                   style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}
                                 >
                                   {tg.emoji} {t(lang, tg.zh, tg.en)}
@@ -730,7 +730,7 @@ export function WellnessCompanionCard({
                             </div>
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
-                            <span className="text-[10px]" style={{ color: 'var(--ink-faint)' }}>
+                            <span className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>
                               {formatAgo(lang, meal.createdAt)}
                             </span>
                             {meal.authorId === selfId && (
@@ -792,7 +792,7 @@ export function WellnessCompanionCard({
                           </div>
 
                           {cheerEntries.length > 0 && (
-                            <span className="text-[10px]" style={{ color: 'var(--ink-soft)' }}>
+                            <span className="text-[11px]" style={{ color: 'var(--ink-soft)' }}>
                               {cheerEntries
                                 .map(([mid, cid]) => {
                                   const who = members.find((m) => m.id === mid)?.nickname ?? 'TA';

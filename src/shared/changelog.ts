@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.9.3';
+export const APP_VERSION = 'v2.10';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,22 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.10',
+    date: '2026-12-17',
+    titleZh: '视觉层次与首屏秩序重塑：3 级纸面纵深 · 极简 1 人待客室 · 桌面双栏布局',
+    titleEn: 'Visual Hierarchy & Calm Layout Overhaul: 3-Tier Depth, Solo Waiting Room & Desktop Split',
+    itemsZh: [
+      '全新 3 级表面层级与首页大减法：拉开暖纸底面、焦点舞台卡片与凹槽控件纵深，移除冗余 3 步框与重复入口，手机 390×844 首屏一眼锁定「留一个两人角落 →」主按钮',
+      '极简 1 人待客室 & 2 人窗台秩序：1 人空房隐藏对着空气的微碰与留言，聚焦唯一邀请/先答 5 题动作与试听细雨；2 人房将「同听窗外声音」紧贴窗台下方、微碰收成单行轻胶囊，并把「今日一签」与双人在线烟花请回窗台',
+      '窗台去 HUD 与 4-Tab 全面减负：窗台浮层收进单个「窗景」弹层、心情收进点头像展开；桌面端升级左窗台固定 + 右侧 Tab 双栏布局；单题翻牌题目置顶、5 连测与自律按需展开，全站微字号与对比度达标',
+    ],
+    itemsEn: [
+      '3-tier editorial depth & Landing distill: clearer paper-vs-card elevation, compact 1-row vibes, zero nested boxes, and above-the-fold primary CTA on 390×844 mobile',
+      'Calm Solo Waiting Room & 2-person Home order: solo rooms hide empty-room nudges/notes until your +1 arrives; 2-person rooms elevate Soundscape right below the sill, streamline Nudges into light pills, and bring Daily Fortune & live fireworks home',
+      'De-cluttered Windowsill & 4-Tab polish: unified “View” decor drawer, desktop sticky-windowsill split layout, top-first Blind Prompt cards, segmented Routine tab, and WCAG AA contrast & legible typography across all screens',
+    ],
+  },
   {
     version: 'v2.9.3',
     date: '2026-12-16',

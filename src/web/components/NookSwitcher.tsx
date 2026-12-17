@@ -141,18 +141,20 @@ export function NookSwitcher({
       >
         <span
           className="w-2 h-2 rounded-full shrink-0"
-          style={{
-            backgroundColor: !isConnected
-              ? 'var(--amber)'
+          style={
+            !isConnected
+              ? { backgroundColor: 'var(--amber)' }
+              : partnerOnline === null
+              ? { backgroundColor: 'var(--amber-soft)', border: '1.5px solid var(--amber)' }
               : partnerOnline === false
-              ? '#8E8A82'
-              : '#4D8B66',
-          }}
+              ? { backgroundColor: '#8E8A82' }
+              : { backgroundColor: '#4D8B66' }
+          }
         />
         <span className="text-sm font-semibold truncate">{currentTitle}</span>
         {otherFollowUpCount > 0 && (
           <span
-            className="min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold inline-flex items-center justify-center shrink-0"
+            className="min-w-[18px] h-[18px] px-1 rounded-full text-[11px] font-bold inline-flex items-center justify-center shrink-0"
             style={{
               backgroundColor: 'var(--terracotta-fill)',
               color: 'var(--on-terracotta)',

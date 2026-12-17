@@ -4,6 +4,20 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.10] - 2026-12-17
+### Redesigned & Polished (Based on Impeccable Run #3 Critique)
+- **3 级表面层级与首页首屏大减法（`index.css`、`LandingView.tsx`、`HallwaySection.tsx`、`JoinRoomView.tsx`）**：
+  - 建立清晰的 3 级纸面秩序（`--bg-paper: #F2ECE1` / `.nook-stage` / `.nook-card` / `.nook-editorial-band`），取消无差别边框与多层框中套框（`JoinRoomView` 传入 `frameless` 窗台预览），并将 `--placeholder` / `--ink-faint` 校准至 `#615C54` 确保全站 `>= 4.5:1` 零对比度警告；
+  - 首页移除顶栏过早抢焦的陶土分享胶囊、移除 3 步微步骤框与下方重复「找回角落」长条、将 5 氛围卡收敛为紧凑自适应胶囊行、弱化「先测 5 题 / 先画一笔」为次级副入口，实现 `390×844` 手机首屏完整呈现主 CTA 与全部氛围选项；「亮灯偶遇走廊」降为描边次级探索区并消除空态重复 CTA。
+- **1 人极简待客室 & 2 人窗台主线重构（`WindowsillStage.tsx`、`SoloConnectCard.tsx`、`NextActionBanner.tsx`、`QuietPresencePanel.tsx`、`NookSwitcher.tsx`）**：
+  - 窗台去 HUD：顶部仅留 1 枚轻标本角标与 1 个 `窗景` 切换弹层（天色/窗景/圣诞装扮收于画布外且触控 `>= 36px`），4 个此刻状态收进点自己头像展开，窗台提示首次互动后自动隐藏，移动端离线短文案不再截断；
+  - 1 人待客态（`soloMode`）自动隐藏对着空气的指尖微碰与留言条，收敛为「干净窗台 + 唯一邀请/先答 5 题主卡 + 同听声音条」，修复 `NookSwitcher` 空房误亮绿点为柔和琥珀等待圆点；
+  - 2 人房移除自曝式「不知道先玩啥？」空闲横幅（仅对方有待响应项时才高亮浮现），将「同听窗外声音」提至窗台正下方，指尖微碰改为无外框纸面轻胶囊行，并移除房内 4 Tab 底部常驻开发者反馈大横幅（保留设置内反馈入口）。
+- **桌面双栏布局 × 内部 4-Tab 秩序校准 × 全站微字号规范（`RoomView.tsx`、`BlindPromptPanel.tsx`、`SyncQuizPanel.tsx`、`IcebreakerFlowCard.tsx`）**：
+  - 桌面端（`lg:`）升级为「左栏固定窗台（42%）+ 右栏顶部 4-Tab 与内容（58%）」双栏布局；修复房内移动端分享按钮无效 `xs:inline` 并显示清晰文字；
+  - 校准 4-Tab 归属：「今日一签」与双人在线「长按 3 秒烟花」回归窗台 Tab，「记忆」Tab 直接内联预览最近纸条墙与五子棋奖牌；「一起玩」改为单行滚动胶囊栏且点带红点 Tab 自动直达最高优先级待回应活动；「单题翻牌」题目置顶、7 题包收进顶部下拉抽屉；「5 连测」折叠 8 主题题库并去重盲抽；「自律」改为「同屏专注钟 / 一起运动·饮食」2 段单焦点切换；「2 人破冰卡」默认折叠救场话题；
+  - 全站 30 处 `text-[10px]` 徽标与多处 `11px` 长说明段落统一抬升至 `11px` / `text-xs (12px)`，`impeccable detect` 零质量报错。
+
 ## [v2.9.3] - 2026-12-16
 ### Added
 - **「全平台跨渠道破冰闭环」—— 适配非微信环境（Soul / 探探 / 青藤 / 小红书 / 抖音 / QQ / 短信）**：

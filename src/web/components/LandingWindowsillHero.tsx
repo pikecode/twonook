@@ -11,6 +11,8 @@ interface LandingWindowsillHeroProps {
   initialRain?: boolean;
   compact?: boolean;
   showRainToggle?: boolean;
+  /** Omit card elevation when already nested inside an elevated sheet (prevents Russian-doll framing) */
+  frameless?: boolean;
 }
 
 /**
@@ -23,6 +25,7 @@ export function LandingWindowsillHero({
   initialRain = false,
   compact = false,
   showRainToggle = true,
+  frameless = false,
 }: LandingWindowsillHeroProps) {
   const [rainPreview, setRainPreview] = useState(initialRain);
 
@@ -44,10 +47,15 @@ export function LandingWindowsillHero({
   const skyBot = isDark ? '#3A4A4D' : '#F2EBDD';
 
   return (
-    <div className="nook-card rounded-[20px] overflow-hidden relative select-none">
+    <div
+      className={`${
+        frameless ? 'rounded-2xl' : 'nook-stage rounded-[20px]'
+      } overflow-hidden relative select-none`}
+    >
       <svg
         viewBox="0 0 640 240"
-        className="w-full h-auto block"
+        preserveAspectRatio="xMidYMid slice"
+        className={`w-full block ${compact ? 'h-[146px] sm:h-auto' : 'h-auto'}`}
         role="img"
         aria-label={t(lang, 'TwoNook 治愈窗台预览', 'TwoNook cozy windowsill preview')}
       >

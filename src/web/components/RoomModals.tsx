@@ -394,7 +394,7 @@ export function SettingsModal({
                   }}
                 >
                   <AvatarIcon avatar={a.id} size={28} />
-                  <span className="text-[10px]">{t(lang, a.zh, a.en)}</span>
+                  <span className="text-[11px]">{t(lang, a.zh, a.en)}</span>
                 </button>
               ))}
             </div>

@@ -81,6 +81,7 @@ export function SyncQuizPanel({
   const [copiedBridge, setCopiedBridge] = useState(false);
   const [viewingHistoryId, setViewingHistoryId] = useState<string | null>(null);
   const [showArchiveList, setShowArchiveList] = useState(false);
+  const [showPackDrawer, setShowPackDrawer] = useState(false);
   const [pendingOverwriteId, setPendingOverwriteId] = useState<string | null>(null);
 
   const activePack = quizRound ? resolveQuizPack(quizRound.quizId, quizRound.questionIds) : undefined;
@@ -369,7 +370,7 @@ export function SyncQuizPanel({
                     {idx + 1}. {t(lang, q.zh, q.en)}
                   </p>
                   <span
-                    className="text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0"
+                    className="text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0"
                     style={{
                       backgroundColor: matched ? 'var(--sage-fill)' : 'var(--bg-card)',
                       color: matched ? 'var(--on-sage)' : 'var(--ink-soft)',
@@ -928,160 +929,181 @@ export function SyncQuizPanel({
         </section>
       )}
 
-      {/* Pack Selector Grid (8 Themed Packs = 40 Questions + Unseen Random Mix!) */}
+      {/* Progressive-Disclosure Pack Drawer (Zero 9-option wall on first view!) */}
       <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3">
-        <div className="flex items-start justify-between gap-2">
-          <div>
+        <button
+          type="button"
+          aria-expanded={showPackDrawer}
+          onClick={() => setShowPackDrawer((v) => !v)}
+          className="w-full flex items-center justify-between gap-2 text-left min-h-[36px] cursor-pointer"
+        >
+          <div className="min-w-0">
             <h3 className="font-serif-editorial text-base font-semibold flex items-center gap-1.5">
-              <Zap className="w-4 h-4" style={{ color: 'var(--terracotta)' }} />
-              {t(lang, '30 秒默契 5 连测题库', '30s 5-Round Quiz Packs')}
+              <Zap className="w-4 h-4 shrink-0" style={{ color: 'var(--terracotta)' }} />
+              <span>{t(lang, `切换其他主题题库（${QUIZ_PACKS.length} 套）`, `Browse all ${QUIZ_PACKS.length} themed packs`)}</span>
             </h3>
             <p className="text-xs mt-0.5" style={{ color: 'var(--ink-soft)' }}>
               {t(
                 lang,
-                `共 ${QUIZ_PACKS.length} 套主题 ${totalQuestionPool} 题 · 已探索 ${totalQuestionPool - unseenCount}/${totalQuestionPool} 题（已测题包直接回顾战报，不重复）`,
-                `${QUIZ_PACKS.length} themed packs (${totalQuestionPool} Qs) · ${totalQuestionPool - unseenCount}/${totalQuestionPool} explored`
+                `已探索 ${totalQuestionPool - unseenCount}/${totalQuestionPool} 题 · 已测题包可直接回顾战报`,
+                `${totalQuestionPool - unseenCount}/${totalQuestionPool} Qs explored · Tap completed packs to review`
               )}
             </p>
           </div>
-        </div>
-
-        {/* 1-Tap Random Unseen 5-Question Draw */}
-        <button
-          type="button"
-          onClick={() => requestStartPack(RANDOM_QUIZ_PACK_ID)}
-          className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl flex items-center justify-between gap-2 text-left cursor-pointer transition-transform active:scale-[0.99]"
-          style={{
-            backgroundColor:
-              pendingOverwriteId === RANDOM_QUIZ_PACK_ID
-                ? 'var(--terracotta-fill)'
-                : 'var(--sage-soft)',
-            color:
-              pendingOverwriteId === RANDOM_QUIZ_PACK_ID
-                ? 'var(--on-terracotta)'
-                : 'var(--sage)',
-            border: '1.5px solid var(--sage)',
-          }}
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <Shuffle className="w-4 h-4 shrink-0" />
-            <div className="min-w-0">
-              <div className="text-xs font-semibold truncate">
-                {pendingOverwriteId === RANDOM_QUIZ_PACK_ID
-                  ? t(lang, '当前有人已交卷，再点一次确认换新随机 5 题', 'Tap again to replace active round with 5 fresh Qs')
-                  : t(lang, '🎲 随机盲抽 5 道全新题（不重复）', '🎲 Draw 5 Fresh Unseen Questions')}
-              </div>
-              <div className="text-[11px] opacity-85 truncate">
-                {unseenCount > 0
-                  ? t(lang, `题池还剩 ${unseenCount} 道你们没做过的新题`, `${unseenCount} unseen questions left in pool`)
-                  : t(lang, '40 题已全部探索完！点此随机混洗再来一局', 'All 40 explored! Tap to shuffle a fresh mix')}
-              </div>
-            </div>
-          </div>
           <span
-            className="px-2.5 py-1 rounded-full text-[11px] font-semibold shrink-0"
-            style={{
-              backgroundColor: 'var(--bg-card)',
-              color: 'var(--sage)',
-            }}
+            className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+            style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
           >
-            {t(lang, '盲抽', 'Mix')}
+            {showPackDrawer ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </span>
         </button>
 
-        {/* 8 Themed Packs — Completed Packs show Score & Open Report Instead of Redo! */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          {QUIZ_PACKS.map((pack) => {
-            const isCurrent = quizRound?.quizId === pack.id && !quizRound.revealed;
-            const past = latestByPackId.get(pack.id);
-            const isHoliday = pack.id === 'christmas_quiz';
-            const confirmingOverwrite = pendingOverwriteId === pack.id;
-
-            return (
+        {showPackDrawer && (
+          <div className="space-y-3 pt-1">
+            {/* Random Unseen 5-Question Draw (only shown when quick-start hero is not already showing it!) */}
+            {Boolean(quizRound || viewingHistoryId) && (
               <button
-                key={pack.id}
                 type="button"
                 onClick={() => {
-                  if (past && !isCurrent) {
-                    // Open saved historical report instead of blindly overwriting / redoing!
-                    triggerHaptic(8);
-                    setViewingHistoryId(past.roundId);
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                    return;
-                  }
-                  requestStartPack(pack.id);
+                  requestStartPack(RANDOM_QUIZ_PACK_ID);
+                  setShowPackDrawer(false);
                 }}
-                className="p-3 rounded-2xl text-left transition-all cursor-pointer active:scale-[0.98] space-y-1"
+                className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl flex items-center justify-between gap-2 text-left cursor-pointer transition-transform active:scale-[0.99]"
                 style={{
-                  backgroundColor: confirmingOverwrite
-                    ? 'var(--terracotta-fill)'
-                    : isCurrent
-                    ? 'var(--sage-soft)'
-                    : past
-                    ? 'var(--bg-card)'
-                    : isHoliday
-                    ? 'var(--terracotta-soft)'
-                    : 'var(--bg-muted)',
-                  color: confirmingOverwrite ? 'var(--on-terracotta)' : 'var(--ink)',
-                  border: `1.5px solid ${
-                    isCurrent
-                      ? 'var(--sage)'
-                      : past
-                      ? 'var(--sage)'
-                      : isHoliday
-                      ? 'var(--terracotta)'
-                      : 'var(--border-warm)'
-                  }`,
+                  backgroundColor:
+                    pendingOverwriteId === RANDOM_QUIZ_PACK_ID
+                      ? 'var(--terracotta-fill)'
+                      : 'var(--sage-soft)',
+                  color:
+                    pendingOverwriteId === RANDOM_QUIZ_PACK_ID
+                      ? 'var(--on-terracotta)'
+                      : 'var(--sage)',
+                  border: '1.5px solid var(--sage)',
                 }}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold truncate">
-                    {pack.emoji} {t(lang, pack.titleZh, pack.titleEn)}
-                  </span>
-                  {past ? (
-                    <span
-                      className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0"
-                      style={{
-                        backgroundColor: 'var(--sage-soft)',
-                        color: 'var(--sage)',
-                      }}
-                    >
-                      <Check className="w-2.5 h-2.5" />
-                      {t(lang, `已测 ${past.matchCount}/${past.totalCount}`, `${past.matchCount}/${past.totalCount}`)}
-                    </span>
-                  ) : isCurrent ? (
-                    <span
-                      className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0"
-                      style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
-                    >
-                      {t(lang, '进行中', 'Live')}
-                    </span>
-                  ) : pack.badgeZh ? (
-                    <span
-                      className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0"
-                      style={{
-                        backgroundColor: 'var(--bg-card)',
-                        color: isHoliday ? 'var(--terracotta)' : 'var(--sage)',
-                      }}
-                    >
-                      {t(lang, pack.badgeZh, pack.badgeEn ?? pack.badgeZh)}
-                    </span>
-                  ) : null}
+                <div className="flex items-center gap-2 min-w-0">
+                  <Shuffle className="w-4 h-4 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold truncate">
+                      {pendingOverwriteId === RANDOM_QUIZ_PACK_ID
+                        ? t(lang, '当前有人已交卷，再点一次确认换新随机 5 题', 'Tap again to replace active round with 5 fresh Qs')
+                        : t(lang, '🎲 随机盲抽 5 道全新题（不重复）', '🎲 Draw 5 Fresh Unseen Questions')}
+                    </div>
+                    <div className="text-xs opacity-85 truncate">
+                      {unseenCount > 0
+                        ? t(lang, `题池还剩 ${unseenCount} 道没做过的新题`, `${unseenCount} unseen questions left`)
+                        : t(lang, '全部探索完！点此随机混洗再来一局', 'All explored! Tap to shuffle a fresh mix')}
+                    </div>
+                  </div>
                 </div>
-                <p
-                  className="text-[11px] line-clamp-1"
-                  style={{ color: confirmingOverwrite ? 'var(--on-terracotta)' : 'var(--ink-soft)' }}
+                <span
+                  className="px-2.5 py-1 rounded-full text-xs font-semibold shrink-0"
+                  style={{
+                    backgroundColor: 'var(--bg-card)',
+                    color: 'var(--sage)',
+                  }}
                 >
-                  {confirmingOverwrite
-                    ? t(lang, '再点一次确认替换当前进行中的测验', 'Tap again to switch & replace active quiz')
-                    : past
-                    ? t(lang, '轻点回顾战报与拍立得（不再重复做）', 'Tap to review saved report & Polaroid')
-                    : t(lang, pack.subtitleZh, pack.subtitleEn)}
-                </p>
+                  {t(lang, '盲抽', 'Mix')}
+                </span>
               </button>
-            );
-          })}
-        </div>
+            )}
+
+            {/* Themed Packs */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {QUIZ_PACKS.map((pack) => {
+                const isCurrent = quizRound?.quizId === pack.id && !quizRound.revealed;
+                const past = latestByPackId.get(pack.id);
+                const isHoliday = pack.id === 'christmas_quiz';
+                const confirmingOverwrite = pendingOverwriteId === pack.id;
+
+                return (
+                  <button
+                    key={pack.id}
+                    type="button"
+                    onClick={() => {
+                      if (past && !isCurrent) {
+                        triggerHaptic(8);
+                        setViewingHistoryId(past.roundId);
+                        setShowPackDrawer(false);
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                        return;
+                      }
+                      requestStartPack(pack.id);
+                      setShowPackDrawer(false);
+                    }}
+                    className="p-3 rounded-2xl text-left transition-all cursor-pointer active:scale-[0.98] space-y-1"
+                    style={{
+                      backgroundColor: confirmingOverwrite
+                        ? 'var(--terracotta-fill)'
+                        : isCurrent
+                        ? 'var(--sage-soft)'
+                        : past
+                        ? 'var(--bg-card)'
+                        : isHoliday
+                        ? 'var(--terracotta-soft)'
+                        : 'var(--bg-muted)',
+                      color: confirmingOverwrite ? 'var(--on-terracotta)' : 'var(--ink)',
+                      border: `1.5px solid ${
+                        isCurrent
+                          ? 'var(--sage)'
+                          : past
+                          ? 'var(--sage)'
+                          : isHoliday
+                          ? 'var(--terracotta)'
+                          : 'transparent'
+                      }`,
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold truncate">
+                        {pack.emoji} {t(lang, pack.titleZh, pack.titleEn)}
+                      </span>
+                      {past ? (
+                        <span
+                          className="inline-flex items-center gap-0.5 text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0"
+                          style={{
+                            backgroundColor: 'var(--sage-soft)',
+                            color: 'var(--sage)',
+                          }}
+                        >
+                          <Check className="w-2.5 h-2.5" />
+                          {t(lang, `已测 ${past.matchCount}/${past.totalCount}`, `${past.matchCount}/${past.totalCount}`)}
+                        </span>
+                      ) : isCurrent ? (
+                        <span
+                          className="text-[11px] font-semibold px-1.5 py-0.5 rounded-full shrink-0"
+                          style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+                        >
+                          {t(lang, '进行中', 'Live')}
+                        </span>
+                      ) : pack.badgeZh ? (
+                        <span
+                          className="text-[11px] font-semibold px-1.5 py-0.5 rounded-full shrink-0"
+                          style={{
+                            backgroundColor: 'var(--bg-card)',
+                            color: isHoliday ? 'var(--terracotta)' : 'var(--sage)',
+                          }}
+                        >
+                          {t(lang, pack.badgeZh, pack.badgeEn ?? pack.badgeZh)}
+                        </span>
+                      ) : null}
+                    </div>
+                    <p
+                      className="text-xs line-clamp-1"
+                      style={{ color: confirmingOverwrite ? 'var(--on-terracotta)' : 'var(--ink-soft)' }}
+                    >
+                      {confirmingOverwrite
+                        ? t(lang, '再点一次确认替换当前进行中的测验', 'Tap again to switch & replace active quiz')
+                        : past
+                        ? t(lang, '轻点回顾战报与拍立得', 'Tap to review saved report & Polaroid')
+                        : t(lang, pack.subtitleZh, pack.subtitleEn)}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );

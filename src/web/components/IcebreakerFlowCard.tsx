@@ -13,7 +13,7 @@ import type {
   WhisperNote,
 } from '@shared/protocol';
 import { triggerHaptic } from '@web/lib/storage';
-import { ArrowRight, Brush, Check, Hand, MessageCircleHeart, Sparkles, X, Zap } from 'lucide-react';
+import { ArrowRight, Brush, Check, ChevronDown, ChevronUp, Hand, MessageCircleHeart, Sparkles, X, Zap } from 'lucide-react';
 
 interface IcebreakerFlowCardProps {
   lang: Lang;
@@ -56,6 +56,7 @@ export function IcebreakerFlowCard({
     }
   });
   const [sentGreeting, setSentGreeting] = useState(false);
+  const [showRescue, setShowRescue] = useState(false);
 
   if (dismissed) return null;
 
@@ -150,7 +151,7 @@ export function IcebreakerFlowCard({
                 <div className="text-xs font-semibold" style={{ color: 'var(--sage)' }}>
                   {t(lang, `升级为 · ${v.zh}`, `Switch to ${v.en}`)}
                 </div>
-                <div className="text-[10px] truncate" style={{ color: 'var(--ink-soft)' }}>
+                <div className="text-[11px] truncate" style={{ color: 'var(--ink-soft)' }}>
                   {t(lang, v.descZh, v.descEn)}
                 </div>
               </button>
@@ -304,43 +305,52 @@ export function IcebreakerFlowCard({
         </div>
       )}
 
-      {/* Anti-Stall 3-Tier Rescue Topic Drawer — solves "聊几句就没话了"! */}
-      <div className="pt-2.5 space-y-2" style={{ borderTop: '1px dashed var(--border-warm)' }}>
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold" style={{ color: 'var(--ink)' }}>
+      {/* Anti-Stall 3-Tier Rescue Topic Drawer — 1-line trigger by default to keep card compact! */}
+      <div className="pt-2" style={{ borderTop: '1px solid var(--border-warm)' }}>
+        <button
+          type="button"
+          aria-expanded={showRescue}
+          onClick={() => setShowRescue((v) => !v)}
+          className="w-full min-h-[36px] flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer"
+          style={{ color: 'var(--ink-soft)' }}
+        >
+          <span>
             {t(lang, '💬 聊着没词了？按深浅抽 1 张救场盲盒题', '💬 Out of topics? Draw a rescue blind card')}
           </span>
-        </div>
-        <div className="grid grid-cols-3 gap-1.5">
-          {(
-            [
-              { id: 'light' as const, emoji: '🌿', zh: '轻松开场', en: 'Light', subZh: '0 压力接梗', subEn: 'Easy fun' },
-              { id: 'deeper' as const, emoji: '✨', zh: '了解彼此', en: 'Deeper', subZh: '三观与生活', subEn: 'Values' },
-              { id: 'spark' as const, emoji: '🔥', zh: '微微升温', en: 'Spark', subZh: '拉近距离', subEn: 'Closer' },
-            ]
-          ).map((tier) => (
-            <button
-              key={tier.id}
-              type="button"
-              onClick={() => {
-                triggerHaptic(10);
-                onDrawRescueTopic(tier.id);
-              }}
-              className="min-h-[52px] px-2 py-2 rounded-xl flex flex-col items-center justify-center gap-0.5 text-center cursor-pointer transition-transform active:scale-95"
-              style={{
-                backgroundColor: tier.id === 'spark' ? 'var(--terracotta-soft)' : 'var(--bg-muted)',
-                border: '1px solid var(--border-warm)',
-              }}
-            >
-              <span className="text-xs font-semibold" style={{ color: tier.id === 'spark' ? 'var(--terracotta)' : 'var(--ink)' }}>
-                {tier.emoji} {t(lang, tier.zh, tier.en)}
-              </span>
-              <span className="text-[10px]" style={{ color: 'var(--ink-soft)' }}>
-                {t(lang, tier.subZh, tier.subEn)}
-              </span>
-            </button>
-          ))}
-        </div>
+          {showRescue ? <ChevronUp className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
+        </button>
+
+        {showRescue && (
+          <div className="grid grid-cols-3 gap-1.5 pt-2">
+            {(
+              [
+                { id: 'light' as const, emoji: '🌿', zh: '轻松开场', en: 'Light', subZh: '0 压力接梗', subEn: 'Easy fun' },
+                { id: 'deeper' as const, emoji: '✨', zh: '了解彼此', en: 'Deeper', subZh: '三观与生活', subEn: 'Values' },
+                { id: 'spark' as const, emoji: '🔥', zh: '微微升温', en: 'Spark', subZh: '拉近距离', subEn: 'Closer' },
+              ]
+            ).map((tier) => (
+              <button
+                key={tier.id}
+                type="button"
+                onClick={() => {
+                  triggerHaptic(10);
+                  onDrawRescueTopic(tier.id);
+                }}
+                className="min-h-[52px] px-2 py-2 rounded-xl flex flex-col items-center justify-center gap-0.5 text-center cursor-pointer transition-transform active:scale-95"
+                style={{
+                  backgroundColor: tier.id === 'spark' ? 'var(--terracotta-soft)' : 'var(--bg-muted)',
+                }}
+              >
+                <span className="text-xs font-semibold" style={{ color: tier.id === 'spark' ? 'var(--terracotta)' : 'var(--ink)' }}>
+                  {tier.emoji} {t(lang, tier.zh, tier.en)}
+                </span>
+                <span className="text-[11px]" style={{ color: 'var(--ink-soft)' }}>
+                  {t(lang, tier.subZh, tier.subEn)}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </section>
   );

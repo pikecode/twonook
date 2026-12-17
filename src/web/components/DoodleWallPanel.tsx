@@ -178,7 +178,7 @@ function MiniGomokuTrophyCard({
     >
       {/* Left: Medal & Prize Badge */}
       <div className="flex-1 min-w-0 space-y-1.5 text-left">
-        <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/80 text-[#9D5536]">
+        <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white/80 text-[#9D5536]">
           <span>{trophy.medalEmoji}</span>
           <span>{t(lang, `五子棋第 ${trophy.winNumber} 胜`, `Gomoku Win #${trophy.winNumber}`)}</span>
         </div>
@@ -1034,7 +1034,7 @@ export function DoodleWallPanel({
               {/* Read-only hint badge for Pictionary Guesser */}
               {activeBoard === 'pictionary' && isPicActive && !amDrawer && !pictionary?.solved && (
                 <span
-                  className="pointer-events-none absolute top-2 right-2 z-20 px-2.5 py-1 rounded-full text-[10px] font-semibold"
+                  className="pointer-events-none absolute top-2 right-2 z-20 px-2.5 py-1 rounded-full text-[11px] font-semibold"
                   style={{ backgroundColor: 'rgba(34,36,34,0.68)', color: '#FAF6EE' }}
                 >
                   {t(lang, '观战中 · 滑动不误触', 'Watching · scroll safe')}

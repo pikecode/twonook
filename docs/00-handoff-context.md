@@ -122,11 +122,15 @@
       - 1 人初见破冰房优先引导「先答 5 题封存答案再发悬念邀请」（无需同时在线），一键直达 `icebreaker_quiz`；`polaroidExport.ts` / `InviteShareModal.tsx` 升级交友软件友好「破冰二维码图」（附免注册/不留手机号安心声明）；`worker/index.ts` 动态 OG 与 `JoinRoomView.tsx` 补齐已封存 5 题实时剧透、`🎲 随个代号` 免打字入座与透明隐私安心条。
     - **全平台跨渠道破冰闭环（v2.9.3）**：
       - `LandingView.tsx` 首屏卡片顶部新增「点亮新角落 / 输房号进入」切换，智能识别 8 位房号与整段无链接邀请文案；`i18n.ts` / `SoloConnectCard.tsx` / `InviteShareModal.tsx` 新增不含 `http/https` 的防屏蔽纯文字房号口令分享；全站分享文案与二维码海报去微信强绑定；`BlindPromptPanel.tsx` 新增「仅复制问题」纯文字按钮。
-  - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 全套 E2E 与 Playwright `390×844` 实机视觉验证通过，代码已推送至 `git@github.com:pikecode/twonook.git` 并部署至 `https://twonook.com`。
+    - **视觉层次与首屏秩序重塑（v2.10，基于 Impeccable Run #3 深度评审）**：
+      - **3 级表面层级 & 首页首屏大减法**：`index.css` 建立暖纸底面（`#F2ECE1`）/ 焦点舞台卡（`.nook-stage`）/ 普通纸卡 / 无框纸面区 3 级纵深并校准占位符对比度 `>= 4.5:1`；`LandingView.tsx` 删去 3 步框、重复找回条与顶栏抢焦分享，5 氛围收敛为紧凑胶囊行，`390×844` 手机首屏完整呈现主 CTA 与副入口；`HallwaySection.tsx` 弱化为描边次级探索区并去重空态按钮。
+      - **1 人极简待客室 & 2 人窗台秩序**：`WindowsillStage.tsx` 将窗台浮层收进单个 `窗景` 弹层、心情收进点头像展开；`RoomView.tsx` + `QuietPresencePanel.tsx` + `SoloConnectCard.tsx` 在 1 人态隐藏空房微碰/留言，2 人态移除空闲「不知道先玩啥？」横幅并将「同听窗外声音」提至窗台正下方、微碰压为轻胶囊行、移走房内常驻反馈横幅；修复 `NookSwitcher.tsx` 空房绿点误报与移动端分享按钮纯图标回退。
+      - **桌面双栏 & 4-Tab 秩序校准**：`RoomView.tsx` 桌面端（`lg:`）升级左窗台固定 + 右栏 4-Tab 双栏布局；「今日一签」与双人在线烟花回窗台、「记忆」直接预览纸条墙与奖牌；「一起玩」改单行胶囊并支持红点直达，「单题翻牌」题目置顶+题库下拉，「5 连测」折叠题库 wall，「自律」改为专注/运动 2 段单焦点切换；全站 30 处 `10px` 徽标与 `11px` 长说明段落统一抬升字号。
+  - **工程门禁实测通过**：`npm run build`（Vite 前端构建 + Web/Worker 双端 TypeScript 类型检查零报错）+ 全套 E2E 与 `390×844` / `1280×800` 实机截屏及 `impeccable detect` 零质量报错验证通过。
 
 ## 3. 当前状态与下一步计划
 
-目前处于 **v2.9.3 正式上线 `https://twonook.com` 阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
+目前处于 **v2.10 视觉层次与首屏秩序重塑完成（待推送与部署 `https://twonook.com`）阶段**（Cloudflare Workers + Durable Objects SQLite，已绑定 `twonook.com` 与 `www.twonook.com` 自定义域）。完整工程文档体系已补齐：
 
 - 系统设计与全栈架构：[docs/03-system-architecture.md](03-system-architecture.md)
 - 本地开发、发布与运维：[docs/04-deployment-and-ops.md](04-deployment-and-ops.md)

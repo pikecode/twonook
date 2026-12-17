@@ -224,7 +224,7 @@ export function LightWindowModal({ lang, onEnterRoom, onClose }: LightWindowModa
                     }}
                   >
                     <AvatarIcon avatar={item.id} size={26} />
-                    <span className="text-[10px]" style={{ color: 'var(--ink-soft)' }}>
+                    <span className="text-[11px]" style={{ color: 'var(--ink-soft)' }}>
                       {t(lang, item.zh, item.en)}
                     </span>
                   </button>
