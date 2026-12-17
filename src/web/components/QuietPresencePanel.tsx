@@ -1,4 +1,5 @@
-import { useId, useRef, useState } from 'react';
+import { createPrivateId } from '@web/lib/storage';
+import { useEffect, useId, useRef, useState } from 'react';
 import { getNudgesForVibe, NUDGES, SOUND_TRACKS, t, VIBES } from '@shared/i18n';
 import type {
   Lang,
@@ -50,7 +51,7 @@ interface QuietPresencePanelProps {
   localVolume: number;
   localMuted: boolean;
   onSendNudge: (nudgeId: NudgeId) => void;
-  onSendWhisper: (text: string) => void;
+  onSendWhisper: (text: string, requestId: string) => void;
   onDeleteWhisper: (whisperId: string) => void;
   onToggleWhisperLike: (whisperId: string) => void;
   onToggleSound: (track: SoundTrackId, active: boolean, secondaryTrack?: SoundTrackId | null) => void;
@@ -127,12 +128,40 @@ export function QuietPresencePanel({
     window.setTimeout(() => setRecentTappedNudge(null), 650);
   };
 
+  const [outgoing, setOutgoing] = useState<{ id: string; text: string; failed: boolean } | null>(null);
+  useEffect(() => {
+    if (!outgoing) return;
+    if (whispers.some(note => note.authorId === selfId && note.id === `${selfId}:${outgoing.id}`)) {
+      setWhisperDraft(draft => draft.trim() === outgoing.text ? '' : draft);
+      setOutgoing(null);
+    }
+  }, [outgoing, selfId, whispers]);
+
+  // Presence updates must not restart the delivery timeout.
+  useEffect(() => {
+    if (!outgoing) return;
+    if (outgoing.failed) {
+      const input = whisperInputRef.current;
+      const box = input?.getBoundingClientRect();
+      // Leave readers alone if they have switched tabs or scrolled away.
+      if (box && box.height && box.bottom > 0 && box.top < window.innerHeight) {
+        input?.scrollIntoView({ block: 'nearest' });
+      }
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setOutgoing(current => current === outgoing ? { ...current, failed: true } : current);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [outgoing]);
+
   const handleSubmitWhisper = (e: React.FormEvent) => {
     e.preventDefault();
     const clean = whisperDraft.trim();
-    if (!clean) return;
-    onSendWhisper(clean);
-    setWhisperDraft('');
+    if (!clean || (outgoing && !outgoing.failed)) return;
+    const id = outgoing?.text === clean ? outgoing.id : createPrivateId();
+    setOutgoing({ id, text: clean, failed: false });
+    onSendWhisper(clean, id);
   };
 
   const visibleWhispers = showAllWhispers ? whispers : whispers.slice(0, 2);
@@ -571,7 +600,7 @@ export function QuietPresencePanel({
                   value={whisperDraft}
                   onChange={(e) => setWhisperDraft(e.target.value)}
                   placeholder={t(lang, '给 TA 留一句话…', 'Leave a short note...')}
-                  className="flex-1 min-w-0 min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm"
+                  className="flex-1 min-w-0 min-h-[44px] scroll-mb-40 px-3.5 rounded-xl text-base sm:text-sm"
                   style={{
                     backgroundColor: 'var(--bg-muted)',
                     color: 'var(--ink)',
@@ -579,15 +608,21 @@ export function QuietPresencePanel({
                 />
                 <button
                   type="submit"
-                  disabled={!whisperDraft.trim()}
+                  disabled={!whisperDraft.trim() || Boolean(outgoing && !outgoing.failed)}
                   className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-xl text-xs font-semibold cursor-pointer transition-transform active:scale-95 disabled:opacity-45 shrink-0"
                   style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>{t(lang, '留纸条', 'Send')}</span>
+                  <span>{outgoing && !outgoing.failed ? t(lang, '发送中', 'Sending') :
+                    outgoing?.text === whisperDraft.trim() ? t(lang, '重试', 'Retry') : t(lang, '留纸条', 'Send')}</span>
                 </button>
               </form>
 
+              {outgoing?.failed && (
+                <p role="status" className="text-xs" style={{ color: 'var(--terracotta)' }}>
+                  {t(lang, '还没确认送达，文字已留在这里。请重试。', 'Delivery unconfirmed. Your draft is still here. Please retry.')}
+                </p>
+              )}
               {latestIsOwn && partner && !partner.online && (
                 <button
                   type="button"

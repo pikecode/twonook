@@ -1,6 +1,6 @@
 # TwoNook 系统设计与全栈架构手册
 
-> 适用版本：`v2.10`（`https://twonook.com`）｜最后更新：2026-12-17
+> 适用版本为 `v2.13.2`｜最后更新：2026-12-17
 > 本文档面向后续接手开发、架构评审或 AI 协作，完整说明 TwoNook 的产品设计原则、前后端架构、实时双通道同步、首屏性能优化、SQLite 数据模型、音频/出图引擎与安全隐私边界。
 
 ---
@@ -132,7 +132,7 @@ twonook/
 针对微信内置 WebView 及国内弱网环境偶尔阻塞 `wss://` 握手的问题，TwoNook 设计了 **HTTP/2 秒开 + WebSocket 实时升级 + 无缝降级** 的双通道引擎（[useNookSocket.ts](file:///Users/peakom/peak/twonook/src/web/lib/useNookSocket.ts)）：
 
 1. **首屏秒开（Bootstrap via HTTP/2）**：进入房间后立即复用意图已有 HTTPS 连接调用 `POST /api/rooms/:id/join`，百毫秒内拿到完整 `RoomSnapshot` 渲染窗台，不阻塞在 WebSocket 握手上。
-2. **后台升级 WebSocket**：并行建立 `wss://twonook.com/ws/:roomId`，连上后接管低延迟实时同步（涂鸦笔触流式广播、光标、微碰、打字态），并通过 20 秒心跳 + 8 秒 `pong` 超时检测死连接自动重连。
+2. **后台升级 WebSocket**：并行建立 `wss://twonook.com/ws/:roomId`，连上后接管低延迟实时同步（涂鸦笔触流式广播、光标、微碰、打字态），并通过 25 秒心跳 + 8 秒 `pong` 超时检测死连接自动重连。
 3. **自动降级与增量 `rev` 轮询**：若 `wss://` 受限，自动切至 HTTPS 轮询模式（`GET /api/rooms/:id/snapshot?since=<rev>`）。服务端维护复合版本号 `rev`，无变更时仅返回约 91 字节的 `{ unchanged: true, rev, serverNow }`，极大降低流量与 CPU 开销。
 4. **精准在线判定与防误判**：
    - 在线判定综合 **有效 WebSocket 连接** 与 **15 秒内 HTTP 心跳**；
@@ -144,12 +144,14 @@ twonook/
 
 ## 5. Durable Object SQLite 数据模型
 
-`NookRoom` 类复用于 3 种角色（普通双人房、走廊单例、反馈单例），在构造阶段通过 `CREATE TABLE IF NOT EXISTS` 自动初始化 9 张表（[NookRoom.ts](file:///Users/peakom/peak/twonook/src/worker/NookRoom.ts)）：
+快照的 `revision` 由每次实例唤醒后首次使用时递增的持久化序号和实例内操作序号组成。复合 `rev` 另含在线、专注、解锁与同时按住状态，供 HTTP 判断是否省略响应正文。WS 接管后忽略旧的初始化、轮询与操作响应。纸条重发沿用同一 `requestId`，在最近 12 条记录内按成员和请求编号去重。
+
+`NookRoom` 类复用于双人房、走廊、反馈、角落簿与专属名索引，在构造阶段通过 `CREATE TABLE IF NOT EXISTS` 自动初始化 9 张表（[NookRoom.ts](file:///Users/peakom/peak/twonook/src/worker/NookRoom.ts)）：
 
 | 表名 | 归属 DO 实例 | 核心字段与用途 |
 | :--- | :--- | :--- |
 | `kv` | 双人房 | 房间配置与实时状态键值表：`vibe`、4 位口令 `passcode_hash`、`locked`、`warmth_points`、`soundscape`、`focus_timer`、`prompt_round`、`window_scene`、`festive_theme`、`doodle_template`、`lamp_on`、`recent_nudge`、`recent_cat_pet`、`last_activity_at` |
-| `members` | 双人房 | 成员表（上限 2 人）：`id`、`name`、`avatar`、`mood`、`joined_at`、`last_seen_at`、`last_active_at` |
+| `members` | 双人房 | 成员表（上限 2 人）：`id`、`name`、`avatar`、`mood`、`joined_at`、`last_seen_at`、`last_active_at`、`seat_code` |
 | `prompt_history` | 双人房 | 已翻牌盲答历史归档（最多保留近期记录，含双方答案与贴纸反应） |
 | `doodle_strokes` | 双人房 | 当前画布上的矢量笔触序列（支持按成员撤销本人最后一笔） |
 | `wall_notes` | 双人房 | 涂鸦纸条墙（保留最近 12 张画作快照） |
@@ -159,9 +161,13 @@ twonook/
 | `feedback_items` | `__feedback_inbox__` | 用户意见收件箱（`category`、`message`、`contact`、`page_path`、`device_hint`、`created_at`） |
 
 ### 服务端隐私与边界保护
+- 房间的 `kv` 新增 `seat:<memberId>`、`allow_seat_correction`、`revision_epoch`。房主由服务端发证，新访客首次入座通过安全随机数生成凭据，HTTP 和 WS 共用同一份，服务端在允许新入座时绑定。通过个人座位码回座会换发凭据并关闭原连接。凭据不得进入房间快照或邀请链接。
+- 独立角落簿与专属名实例分别使用 `vault` 和 `vault_alias`。各自从最后更新时间计算 180 天有效期，Alarm 清理并在读取时兜底。角落簿保留最近 30 个角落及其可用座位凭据。云端移除后保留最多 60 条房号和移除时间以阻止离线旧列表回写。重新访问后可再次备份。
+- `MemoryTimeline` 只读取当前快照中可见的已揭晓或已解锁事件。生成时光卡时只传入最近六条的日期和事件类型。
+
 - **盲答翻牌前脱敏**：`buildSnapshotFor(viewerId)` 在双方未同时锁定答案前，绝不下发对方真实答案文本，仅下发已提交成员 ID 列表。
 - **慢递信到期前脱敏**：未到 `unlockAt` 时间戳前，服务端屏蔽对方信件正文，防止前端抓包偷看。
-- **列表状态成员鉴权**：`POST /api/rooms/status` 转发 `memberId` 给 `/internal/meta`，仅当 `memberId` 确属本房成员时，才返回留言摘要、未看微碰、对方轻状态与待翻牌提示；未加入该房间的外部请求只拿到最基础的房主昵称与人数。
+- **列表状态成员鉴权**：`POST /api/rooms/status` 按房号读取 `memberIds` 和 `seatTokens`，在 `/internal/meta` 验证成员与私密凭据匹配后，才返回留言摘要、未看微碰、对方轻状态与待翻牌提示；未加入该房间的外部请求只拿到最基础的房主昵称与人数。
 
 ---
 
@@ -174,11 +180,13 @@ twonook/
 | `GET /api/health` | 健康检查，返回 `{ ok: true, service: 'twonook' }` |
 | `POST /api/rooms` | 创建新双人角落（生成 8 位高熵房号，初始化 DO） |
 | `GET /api/rooms/:id` | 获取公开房间元信息（供受邀加入页展示房主、人数、是否需口令） |
-| `POST /api/rooms/status` | 批量查询最多 12 个角落的实时状态（驱动首页列表与顶部未读徽章） |
-| `POST /api/rooms/:id/reclaim` | 满员房间通过选择成员名（+ 4 位口令校验）找回座位 |
-| `POST /api/rooms/:id/join` | HTTP/2 通道入房与首屏快照拉取 |
-| `GET /api/rooms/:id/snapshot` | HTTP/2 增量快照轮询（支持 `since=<rev>` 省流） |
-| `POST /api/rooms/:id/action` | HTTP/2 通道提交交互指令（与 WS 指令格式完全统一） |
+| `POST /api/rooms/status` | 批量查询最多 30 个角落的实时状态（驱动首页列表与顶部未读徽章） |
+| `POST /api/rooms/:id/reclaim` | 本人 4 位座位码，设有房间口令时同时校验口令 |
+| `POST /api/rooms/:id/join` | 与 WS 的 join 共用 seatToken 校验，首次访客标记 newSeat |
+| `GET /api/rooms/:id/snapshot` | 携带 `X-Seat-Token` 增量快照轮询（支持 `since=<rev>` 省流） |
+| `POST /api/rooms/:id/action` | 携带 `X-Seat-Token` 提交交互指令（与 WS 指令格式完全统一） |
+| `POST /api/vault/restore-alias` | 专属名验证后预览，返回恢复码、数量与可选的当前座位状态 |
+| `POST /api/vault/sync` | `preview: true` 只读备份摘要。确认合并后上传本机记录，绑定后可自动同步 |
 | `GET /ws/:id` | WebSocket 实时长连接升级入口 |
 | `GET /r/:id` | 房间页入口：真实浏览器直出静态 SPA；社交/微信爬虫经 `HTMLRewriter` 动态注入悬念 OG 标题 |
 | `GET / POST /api/hallway` | 读取亮灯走廊列表 / 发布新窗台（强制过 `safety.ts` 风控校验） |
@@ -187,7 +195,7 @@ twonook/
 
 ### WebSocket 核心消息类型（[src/shared/protocol.ts](file:///Users/peakom/peak/twonook/src/shared/protocol.ts)）
 - **成员与状态**：`join`、`update_profile`、`set_mood`、`set_lock`、`set_passcode`、`ping`
-- **陪伴与窗台**：`nudge`、`set_soundscape`、`focus_control`、`set_window_scene`、`set_festive_theme`、`poke_sill`、`pet_cat`、`add_whisper`、`delete_whisper`、`heart_whisper`
+- **陪伴与窗台**：`nudge`、`set_soundscape`、`focus_control`、`set_window_scene`、`set_festive_theme`、`poke_sill`、`pet_cat`、`send_whisper`、`delete_whisper`、`heart_whisper`
 - **慢递信**：`create_capsule`、`seal_capsule`、`delete_capsule`
 - **盲盒翻牌**：`draw_prompt`、`prompt_typing`、`submit_answer`、`react_prompt`
 - **同屏涂鸦**：`set_doodle_template`、`stroke_start`、`stroke_point`、`stroke_end`、`stroke_commit`、`undo_stroke`、`clear_canvas`、`pin_note`、`delete_note`
@@ -207,3 +215,62 @@ twonook/
 位于 [src/web/lib/polaroidExport.ts](file:///Users/peakom/peak/twonook/src/web/lib/polaroidExport.ts)，纯前端零成本输出 `1080×1440`（3:4）高清 PNG：
 - 支持 7 类卡片：**默契翻牌拍立得**、**5 连测合拍战报**、**《灵魂画手鉴定书》**、**五子棋奖牌证书**、**同屏涂鸦明信片**、**跨平台二维码邀请函（含初见破冰测试风卡片 + 醒目房号）**、**TwoNook 品牌安利与云端备份二维码海报**；
 - 内置 CJK + Latin 智能断行、手绘矢量头像、本地打包字体防乱码，并在微信内置浏览器中自动切换为长按保存引导（[PolaroidPreviewModal.tsx](file:///Users/peakom/peak/twonook/src/web/components/PolaroidPreviewModal.tsx)）。
+
+### v2.11.2 角落簿预览与回座确认
+
+两条预览接口都返回 `count` 和 `credentialCount`。后者只统计成员编号、昵称和凭据格式齐全的条目。首页不逐房查询。房内管理或指定房间找回时附带 `targetRoomId`，服务端仅对这一个房间核验。预览不上传本机列表，也不返回房间列表、成员资料或座位凭据。
+
+| `targetSeat` | 根据合并前的备份判断 |
+| --- | --- |
+| `missing` | 未收录这个角落 |
+| `needs_key` | 旧记录缺少完整凭据 |
+| `expired` | 当前房间已无法验证该成员及凭据 |
+| `verified` | 当前成员与凭据匹配，回座时仍须正常加入 |
+| `unchecked` | 房间暂时无法核验，合并后尝试正常加入 |
+
+角落簿 DO 通过内部 POST `/internal/seat/check` 验证成员与凭据，响应只含布尔值。这条路由没有外部入口，不触发进房、心跳或房间续期。预览和同步等待上限为 15 秒。合并时保护已核验的目标座位，保留本机其他成员的身份隔离。用个人钥匙回座后，收到本人快照、本机完成写入才刷新已绑定的角落簿。响应里的房号、成员和凭据必须与当前座位一致，才显示备份已更新。
+
+## 8. v2.12 个人钥匙与分设备座位
+
+协议由 [personalKey.ts](../src/shared/personalKey.ts) 定义。Worker 仅开放 `POST /api/key/*`，从请求来源确定 WebAuthn RP ID 和 origin。所有响应禁用缓存。密钥和凭据放在 JSON 请求体中。
+
+| 操作 | 范围 |
+| --- | --- |
+| create | 随机生成身份、首台设备和恢复卡。卡片中含 64 位身份标识与 128 位随机秘密，秘密用于校验，身份标识仅定位记录 |
+| preview、options、authenticate、confirm | 通过卡片或系统验证，先发 5 分钟一次性票据与关联总数。确认时换取独立设备会话。WebAuthn 使用可发现凭据，挑战 2 分钟过期并单次消费 |
+| status、link、pull、remove | 设备会话授权。按 16 个一批核验座位，单房失败独立返回。当前设备先关联，其他设备按需获取独立凭据。云端移除后保留当前设备的单房凭据，撤销其他设备对该座位的访问 |
+| register、registered、forget、rotate | 添加通行密钥、移除通行密钥或换卡前需要当前卡或新的系统验证。新卡生效后原卡与未使用的预览票据失效，设备和通行密钥仍可独立管理 |
+| revoke、continue、logout | 先停止目标设备的同步，再分批撤销各房间令牌与 WebSocket。页面中断时由 Alarm 继续，用户也可重试 |
+
+`__key_*` 的 DO Storage 保存私有记录、秘密和会话的摘要、通行密钥公钥及计数器、房间授权和设备列表。授权按房号和成员生成，个人记录不保存房内消息或客户端座位令牌。`__key_challenge_*` 只存短期挑战期限。房间 DO 的私有 KV 保存对应成员的授权和设备凭据。单房应急回座会清除该房旧授权，已绑定设备用新令牌补验后才能再次关联。上述对象共用 NookRoom 类，无新增 Cloudflare 迁移。
+
+新会话仅在本机保存，备用恢复码仅在创建或换码时展示。旧版角落簿仍走原协议。恢复卡 QR 使用 `#sync=` 片段，进入后从地址栏清理。初次恢复只下拉，明确开启或导入后才上行既有本机记录。当前客户端每把钥匙最多 100 个座位，最多 20 个已登记设备和 10 枚通行密钥。房间状态批查仍限制最近 30 条。
+
+## 9. v2.13 专属名与个人密码
+
+沿用 v2.12 会话、短期票据和分设备座位。个人密码和备用恢复码独立管理。新接口统一使用同源 JSON POST，凭据只进入请求体。
+
+| /api/key/ 操作 | 约束 |
+| --- | --- |
+| setup | 创建随机身份，校验专属名和新密码，串行占用名称，发放首个设备会话。默认没有恢复卡 |
+| password-preview | 经内部专属名索引定位身份，在身份对象内再次检查名称并验证密码。成功返回限时单次票据，不返回房号和座位令牌 |
+| confirm | 沿用预览票据换取独立设备会话。正常密码恢复自动执行。已有旧簿或设备达到上限时，用户需确认，设备清单改变会拒绝错误替换 |
+| set-password | 需要设备会话和当前密码、有效恢复卡或刚验证的票据。允许补设或更新密码。专属名设置后固定。清除待使用的验证票据和注册挑战 |
+| register、forget、rotate、revoke | 有效会话之外，可重新输入当前密码完成敏感操作。初次主动生成卡片也使用 rotate |
+
+专属名经 NFKC 规范化、去除首尾空白，允许 2–24 个字母、数字、短横线或下划线。索引使用小写名称的 SHA-256 摘要，独立于旧版角落簿别名。内部索引对象 `__key_name_*` 仅保存身份编号和有效期。活跃身份每天最多续期一次，密码更新也会续期。索引最长保留 182 天以覆盖续期间隔，身份闲置 180 天后停止验证。索引清理由 DO Alarm 处理。
+
+密码使用每次独立生成的 16 字节随机盐，记录 PBKDF2-HMAC-SHA256 的 600,000 次迭代参数与 256 位派生值，参数参考 [OWASP 密码存储指南](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)。使用恒定时间比较。每个身份在 15 分钟窗口内密码连续失败 5 次后暂停密码验证至窗口结束。失败不延长身份有效期。浏览器的应用存储只留下设备会话及各房独立凭据，禁止在 URL、应用日志及反馈中记录密码。
+
+## 10. v2.13.1 旧角落簿座位核验
+
+- 旧版 `/api/vault/sync` 在确认合并、重新检查和升级时带 `checkSeats`。预览仍只返回汇总与指定角落的状态。合并前的预览不作为最终入座依据。
+- 旧簿 DO 串行执行读取、核验、保存。沿用原来的删除记录与 30 条上限。后台仅核验新增或变更的候选凭证，完整检查每房最多发一次内部请求。一台设备的旧时间戳不影响凭证验证。房间只读检查成员和令牌，无需入房或延长保留期。
+- 完整核验返回 `seatStates`。已验证、缺失、失效、暂不可查、成员冲突分别对应 `verified`、`needs_key`、`expired`、`unchecked`、`conflict`。目标房号不在结果中时显示未收录。遇到冲突保留云端原成员和本机另一成员。原始凭证不写入报告和日志。
+- 切换到个人钥匙前由客户端再核对旧簿，过滤隐藏、未验证、已由其他个人钥匙管理的座位。核验超时或无可用座位时不发起开户。只有可关联的座位进入原有分批流程，每个房间继续验证授权。个人钥匙找回不上传新设备其他角落。
+
+## 11. v2.13.2 数字密码兼容与改密
+
+找回表单在提交时根据输入格式选择单一验证接口。4–6 位数字走 `/api/vault/restore-alias`，使用旧簿专属名、数字密码、预览标记和可选目标房号。新版个人密码仍走 `/api/key/password-preview`。不在按键、失焦、验证失败时额外发请求。只有用户明确确认后才执行旧簿合并。
+
+`POST /api/vault/change-pin` 只接受旧簿改密。请求体包含专属名、当前旧簿授权码和新数字密码。复用旧版别名 DO，检查别名与旧簿授权一致，不创建新别名或角落簿，不触发房间同步。成功后只返回成功标志。旧版别名验证和更新按对象串行执行，避免过期请求回写旧摘要。保留旧版接口的失败次数限制。凭据禁止放在 URL、应用日志和文档中。

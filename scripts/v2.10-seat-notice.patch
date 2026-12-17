@@ -1,0 +1,31 @@
+--- a/src/web/components/RoomView.tsx
++++ b/src/web/components/RoomView.tsx
+@@ -1529,5 +1529,15 @@
+         {/* TAB 1: HOME (窗台) — Ultra-clean Solo Waiting Room or 2-Person Living Sanctuary */}
+         <div className={activeTab === 'home' ? 'space-y-4' : 'hidden'}>
++          <button
++            type="button"
++            onClick={() => { setSettingsTab('me'); setShowSettings(true); }}
++            className="block w-full min-h-[44px] rounded-2xl p-3 text-left text-sm leading-relaxed"
++            style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--ink)' }}
++          >
++            {t(lang,
++              '升级后，回到这个角落可能需要个人座位码。点这里查看并私下保存你的 4 位座位码。',
++              'After the update you may need your personal seat code to come back. Tap to view your 4 digits and keep them private.')}
++          </button>
+           {snapshot.members.length < 2 ? (
+             <SoloConnectCard
+               lang={lang}
+--- a/src/web/components/RoomModals.tsx
++++ b/src/web/components/RoomModals.tsx
+@@ -474,8 +474,8 @@
+               <p className="leading-relaxed">
+                 {t(
+                   lang,
+-                  '换手机或从微信切到 Safari？用上方 4 位座位码，或复制下方专属回归链接打开，即可精准回到你的座位、绝不串成对方身份。',
+-                  'Switching devices or moving from WeChat to Safari? Use your 4-digit seat code above or copy your personal return link below so you never mix up seats.'
++                  '请分别保存每个角落的个人座位码。升级后，旧回归链接和旧备份可能还需要它来验证身份。请勿转发。',
++                  'Save the private code above for this nook. After the update, old return links and backups may require it to verify your seat.'
+                 )}
+               </p>
+             </div>

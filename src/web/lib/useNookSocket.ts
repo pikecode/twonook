@@ -22,6 +22,8 @@ export interface UseNookSocketOptions {
   roomId: string;
   identity: {
     memberId: string;
+    seatToken?: string;
+    newSeat?: boolean;
     nickname: string;
     avatar: AvatarId;
     passcode?: string;
@@ -69,6 +71,8 @@ export function useNookSocket({
   const lastNudgeIdRef = useRef<string | null>(null);
   const lastCatPetAtRef = useRef<number | null>(null);
   const lastSillPokeIdRef = useRef<string | null>(null);
+  const revisionRef = useRef(-1);
+  const connectionRef = useRef(0);
   const lastRevRef = useRef<string | null>(null);
   const strokeTransportRef = useRef<Map<string, 'ws' | 'http'>>(new Map());
   const pendingHttpStrokesRef = useRef<Map<string, { board: DoodleBoardId; stroke: DoodleStroke }>>(
@@ -96,6 +100,8 @@ export function useNookSocket({
   identityRef.current = identity;
 
   const applySnapshot = useCallback((next: RoomSnapshot, viewerId: string, fromPoll = false) => {
+    if (next.revision < revisionRef.current) return;
+    revisionRef.current = next.revision;
     lastRevRef.current = next.rev ?? null;
     setSelfId(viewerId);
     setSnapshot(next);
@@ -143,10 +149,11 @@ export function useNookSocket({
     async (msg: ClientMessage) => {
       const id = identityRef.current;
       if (!roomId || !id) return;
+      const connection = connectionRef.current;
       try {
         const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/action`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'X-Seat-Token': id.seatToken ?? '' },
           body: JSON.stringify({ memberId: id.memberId, message: msg }),
         });
         if (!res.ok) return;
@@ -158,6 +165,7 @@ export function useNookSocket({
           catPetted?: { byId: string; byName: string; at: number } | null;
           sillPoked?: SillPokeEvent | null;
         };
+        if (connection !== connectionRef.current || wsReadyRef.current || fatalErrorRef.current) return;
         if (data.ok && data.snapshot && data.selfId) {
           httpHealthyRef.current = true;
           if (data.nudgeEvent) {
@@ -259,6 +267,7 @@ export function useNookSocket({
     }
 
     let cancelled = false;
+    revisionRef.current = -1;
     fatalErrorRef.current = false;
     wsReadyRef.current = false;
     httpHealthyRef.current = false;
@@ -279,6 +288,7 @@ export function useNookSocket({
         code === 'PASSCODE_INVALID' ||
         code === 'ROOM_LOCKED' ||
         code === 'ROOM_FULL' ||
+        code === 'SEAT_REQUIRED' ||
         code === 'ROOM_NOT_FOUND' ||
         code === 'DUPLICATE_NICKNAME'
       ) {
@@ -325,6 +335,8 @@ export function useNookSocket({
             body: JSON.stringify({
               type: 'join',
               memberId: id.memberId,
+              seatToken: id.seatToken,
+              newSeat: id.newSeat,
               nickname: id.nickname,
               avatar: id.avatar,
               passcode: id.passcode,
@@ -341,6 +353,7 @@ export function useNookSocket({
           code?: string;
           message?: string;
         };
+        if (cancelled || wsReadyRef.current || fatalErrorRef.current) return;
         if (res.status === 404 || data.code === 'ROOM_NOT_FOUND') {
           handleFatalCode('ROOM_NOT_FOUND', data.message || 'Room not found');
           return;
@@ -362,9 +375,11 @@ export function useNookSocket({
       const id = identityRef.current;
       if (cancelled || fatalErrorRef.current || wsReadyRef.current || !id || document.hidden) return;
       try {
-        const sinceQuery = lastRevRef.current ? `&since=${encodeURIComponent(lastRevRef.current)}` : '';
+        const since = lastRevRef.current;
+        const sinceQuery = since ? `&since=${encodeURIComponent(since)}` : '';
         const res = await fetch(
-          `/api/rooms/${encodeURIComponent(roomId)}/snapshot?memberId=${encodeURIComponent(id.memberId)}${sinceQuery}`
+          `/api/rooms/${encodeURIComponent(roomId)}/snapshot?memberId=${encodeURIComponent(id.memberId)}${sinceQuery}`,
+          { headers: { 'X-Seat-Token': id.seatToken ?? '' } }
         );
         if (cancelled || wsReadyRef.current || fatalErrorRef.current) return;
         if (res.status === 404) {
@@ -383,6 +398,7 @@ export function useNookSocket({
           snapshot?: RoomSnapshot;
           selfId?: string;
         };
+        if (cancelled || wsReadyRef.current || fatalErrorRef.current || lastRevRef.current !== since) return;
         if (data.ok && data.unchanged) {
           httpHealthyRef.current = true;
           if (data.rev) lastRevRef.current = data.rev;
@@ -470,6 +486,8 @@ export function useNookSocket({
             JSON.stringify({
               type: 'join',
               memberId: id.memberId,
+              seatToken: id.seatToken,
+              newSeat: id.newSeat,
               nickname: id.nickname,
               avatar: id.avatar,
               passcode: id.passcode,
@@ -594,7 +612,7 @@ export function useNookSocket({
         }
       };
 
-      ws.onclose = () => {
+      ws.onclose = (event) => {
         wsReadyRef.current = false;
         if (pingTimerRef.current) {
           window.clearInterval(pingTimerRef.current);
@@ -605,6 +623,10 @@ export function useNookSocket({
           pongTimerRef.current = null;
         }
         if (cancelled || fatalErrorRef.current) return;
+        if (event.code === 4001) {
+          handleFatalCode('SEAT_REQUIRED', 'Verify your seat again');
+          return;
+        }
         attemptsRef.current += 1;
         const delay = Math.min(2000 * Math.pow(1.7, attemptsRef.current - 1), 15000);
         if (!httpHealthyRef.current) {
@@ -622,6 +644,7 @@ export function useNookSocket({
 
     return () => {
       cancelled = true;
+      connectionRef.current++;
       wsReadyRef.current = false;
       document.removeEventListener('visibilitychange', onVisibility);
       if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
@@ -635,7 +658,7 @@ export function useNookSocket({
         wsRef.current = null;
       }
     };
-  }, [roomId, identity?.memberId, identity?.passcode, applySnapshot]);
+  }, [roomId, identity?.memberId, identity?.seatToken, identity?.passcode, applySnapshot]);
 
   return {
     status,

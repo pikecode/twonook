@@ -8,6 +8,7 @@ const CATEGORY_META: Record<
   FeedbackCategory,
   { emoji: string; label: string; bg: string; fg: string }
 > = {
+  report: { emoji: '⚑', label: '角落举报', bg: 'var(--terracotta-soft)', fg: 'var(--terracotta)' },
   idea: { emoji: '💡', label: '想要新功能', bg: 'var(--sage-soft)', fg: 'var(--sage)' },
   bug: { emoji: '🐛', label: '遇到小问题', bg: 'var(--terracotta-soft)', fg: 'var(--terracotta)' },
   love: { emoji: '🌿', label: '随便聊聊', bg: 'var(--amber-soft)', fg: 'var(--amber)' },
@@ -214,6 +215,7 @@ export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
               {(
                 [
                   { id: 'all', label: `全部 (${items.length})` },
+                  { id: 'report', label: `举报 (${items.filter((i) => i.category === 'report').length})` },
                   { id: 'idea', label: `💡 新功能 (${items.filter((i) => i.category === 'idea').length})` },
                   { id: 'bug', label: `🐛 问题 (${items.filter((i) => i.category === 'bug').length})` },
                   { id: 'love', label: `🌿 聊聊 (${items.filter((i) => i.category === 'love').length})` },

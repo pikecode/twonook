@@ -6,16 +6,20 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:web": "vite",
-    "dev:worker": "wrangler dev --port 8787 --local",
+    "dev:worker": "wrangler dev --port 8787 --local --infer-origin-from-routes=false",
     "build:web": "vite build",
     "build": "npm run build:web && npm run typecheck",
     "typecheck": "tsc -p tsconfig.web.json --noEmit && tsc -p tsconfig.worker.json --noEmit",
-    "preview": "npm run build:web && wrangler dev",
-    "deploy": "npm run build && wrangler deploy"
+    "preview": "npm run build:web && wrangler dev --infer-origin-from-routes=false",
+    "deploy": "npm run build && wrangler deploy",
+    "test": "npm run build && node scripts/regression.mjs",
+    "test:upgrade": "npm run build && node scripts/regression.mjs --upgrade"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.2.5",
     "@fontsource-variable/plus-jakarta-sans": "^5.2.5",
+    "@simplewebauthn/browser": "^13.3.0",
+    "@simplewebauthn/server": "^13.3.3",
     "@types/qrcode": "^1.5.6",
     "lucide-react": "^0.511.0",
     "qrcode": "^1.5.4",
@@ -28,6 +32,7 @@
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^4.7.0",
+    "playwright-core": "^1.66.0",
     "tailwindcss": "^4.1.7",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",

@@ -15,13 +15,15 @@ import { getUnlockedStageIndex, WINDOWSILL_MILESTONES } from '@shared/windowsill
 import { audioEngine } from '@web/lib/audioEngine';
 import type { ExportedPolaroid } from '@web/lib/polaroidExport';
 import {
+  backupRecoveredSeat,
+  loadVaultCode,
   clearRoomProfile,
   getRoomProfileStorageKey,
-  loadGlobalProfile,
   loadRecentRooms,
   loadRoomProfile,
   loadRoomSeenState,
   markNudgeSeen,
+  markSeatReminder,
   markWallNoteSeen,
   markWhisperSeen,
   recordRecentRoom,
@@ -38,6 +40,7 @@ import {
   Brush,
   Check,
   Grid3x3,
+  KeyRound,
   Home,
   Lamp,
   Moon,
@@ -53,7 +56,8 @@ import {
   Zap,
 } from 'lucide-react';
 import type { RemoteCursorState } from './DoodleWallPanel';
-import { JoinRoomView } from './JoinRoomView';
+import { isSession } from '@shared/personalKey';
+import { JoinRoomView, type JoinIdentity } from './JoinRoomView';
 import { NextActionBanner } from './NextActionBanner';
 import { NookSwitcher } from './NookSwitcher';
 import { NudgeStageOverlay } from './NudgeAnimations';
@@ -79,6 +83,9 @@ const FocusTimerCard = lazy(() =>
 );
 const DailyFortuneCard = lazy(() =>
   import('./DailyFortuneCard').then((m) => ({ default: m.DailyFortuneCard }))
+);
+const MemoryTimeline = lazy(() =>
+  import('./MemoryTimeline').then(m => ({ default: m.MemoryTimeline }))
 );
 const BucketListCard = lazy(() =>
   import('./BucketListCard').then((m) => ({ default: m.BucketListCard }))
@@ -135,17 +142,7 @@ interface RoomViewProps {
 }
 
 function resolveInitialIdentity(roomId: string) {
-  const params = new URLSearchParams(window.location.search);
-  const reclaimId = params.get('reclaim')?.trim();
-  if (reclaimId && /^[a-z0-9]{8,48}$/i.test(reclaimId)) {
-    const existing = loadRoomProfile(roomId) ?? loadGlobalProfile();
-    return {
-      memberId: reclaimId,
-      nickname: existing?.nickname || 'Member',
-      avatar: (existing?.avatar ?? 'cat') as AvatarId,
-      reclaim: true,
-    };
-  }
+  if (new URLSearchParams(location.search).has('reclaim') || location.hash.startsWith('#reclaim=')) return null;
   return loadRoomProfile(roomId);
 }
 
@@ -159,14 +156,7 @@ export function RoomView({
   onBackHome,
   onSwitchRoom,
 }: RoomViewProps) {
-  const [identity, setIdentity] = useState<{
-    memberId: string;
-    nickname: string;
-    avatar: AvatarId;
-    passcode?: string;
-    reclaim?: boolean;
-    allowDuplicateName?: boolean;
-  } | null>(() => resolveInitialIdentity(roomId));
+  const [identity, setIdentity] = useState<JoinIdentity | null>(() => resolveInitialIdentity(roomId));
 
   const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
     initialGoMode === 'quiz' || initialGoMode === 'pictionary' ? 'play' : 'home'
@@ -188,6 +178,7 @@ export function RoomView({
   const [justJoinedFromInvite, setJustJoinedFromInvite] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [showKeepsakes, setShowKeepsakes] = useState(false);
+  const [reminderFor, setReminderFor] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteInitialTab, setInviteInitialTab] = useState<'text' | 'card' | undefined>(undefined);
@@ -197,12 +188,18 @@ export function RoomView({
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : false
   );
-  const [autoOpenReclaim, setAutoOpenReclaim] = useState(false);
+  const [manualSeatCode] = useState(() => location.hash === '#reclaim=verify' || new URLSearchParams(location.search).has('reclaim'));
+  const [autoOpenReclaim, setAutoOpenReclaim] = useState(() =>
+    new URLSearchParams(location.search).has('reclaim') || location.hash.startsWith('#reclaim=') ||
+      (!identity && !!loadVaultCode() && loadRecentRooms().some(r => r.roomId === roomId))
+  );
   const [settingsTab, setSettingsTab] = useState<'me' | 'nook'>('me');
   const [showInviteFallback, setShowInviteFallback] = useState(false);
   const [polaroidPreview, setPolaroidPreview] = useState<ExportedPolaroid | null>(null);
   const [ripples, setRipples] = useState<ActiveRipple[]>([]);
   const [unlockToast, setUnlockToast] = useState<string | null>(null);
+  const [returnStatus, setReturnStatus] = useState<'returned' | 'saving' | 'saved' | 'failed' | null>(null);
+  const [backupAttempt, setBackupAttempt] = useState(0);
   const [arrivalToast, setArrivalToast] = useState<string | null>(null);
   const [focusToast, setFocusToast] = useState<string | null>(null);
   const [hasUnseenLiveWhisper, setHasUnseenLiveWhisper] = useState(false);
@@ -244,12 +241,14 @@ export function RoomView({
   );
   const membersRef = useRef<{ id: string; nickname: string }[]>([]);
   const selfIdRef = useRef<string | null>(identity?.memberId ?? null);
+  const recoveryBookRef = useRef<string | null>(null);
+  const lastVisitRef = useRef<string | null>(null);
   const lastSavedProfileKeyRef = useRef<string | null>(null);
   const serverClockOffsetRef = useRef(0);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.has('reclaim')) {
+    if (params.has('reclaim') || location.hash.startsWith('#reclaim=')) {
       window.history.replaceState({}, '', window.location.pathname);
     }
   }, [roomId]);
@@ -269,6 +268,7 @@ export function RoomView({
       try {
         const parsed = JSON.parse(e.newValue) as {
           memberId?: string;
+          seatToken?: string;
           nickname?: string;
           avatar?: AvatarId;
         };
@@ -276,10 +276,11 @@ export function RoomView({
           const nextAvatar = parsed.avatar ?? 'cat';
           lastSavedProfileKeyRef.current = `${parsed.memberId}:${parsed.nickname}:${nextAvatar}`;
           setIdentity((prev) =>
-            prev?.memberId === parsed.memberId
+            prev?.memberId === parsed.memberId && prev?.seatToken === parsed.seatToken
               ? prev
               : {
                   memberId: parsed.memberId!,
+                  seatToken: parsed.seatToken,
                   nickname: parsed.nickname!,
                   avatar: nextAvatar,
                   reclaim: true,
@@ -483,6 +484,22 @@ export function RoomView({
     onRemoteStrokeEnd: handleRemoteStrokeEnd,
   });
 
+  const seated = snapshot?.members.find(member => member.id === selfId);
+  const readyForReminder = Boolean(copiedInvite || seated?.lastActiveAt);
+  useEffect(() => {
+    if (!selfId || !seated?.seatCode || isSession(loadVaultCode())) return;
+    if ((showSettings && settingsTab === 'me') || identity?.reclaim) {
+      markSeatReminder(roomId, selfId, false);
+      setReminderFor(null);
+      return;
+    }
+    const seen = loadRoomSeenState(roomId).seatReminder;
+    if (seen?.memberId === selfId && (!seen.remindAfter || seen.remindAfter > Date.now())) return;
+    // Let the invitation and first interaction come first. Never open a modal automatically.
+    const timer = window.setTimeout(() => setReminderFor(selfId), readyForReminder ? 0 : 20_000);
+    return () => window.clearTimeout(timer);
+  }, [roomId, selfId, seated?.seatCode, readyForReminder, showSettings, settingsTab, identity?.reclaim]);
+
   useEffect(() => {
     if (selfId) selfIdRef.current = selfId;
   }, [selfId]);
@@ -504,8 +521,7 @@ export function RoomView({
   }, [snapshot, identity]);
 
   useEffect(() => {
-    if (!snapshot || !selfId) return;
-    if (identity?.memberId && selfId !== identity.memberId) return;
+    if (!snapshot || !selfId || !identity?.seatToken || selfId !== identity.memberId) return;
     const self = snapshot.members.find((m) => m.id === selfId);
     const partner = snapshot.members.find((m) => m.id !== selfId);
     if (self) {
@@ -514,13 +530,40 @@ export function RoomView({
         lastSavedProfileKeyRef.current = profileKey;
         saveRoomProfile(roomId, {
           memberId: self.id,
+          seatToken: identity?.seatToken,
           nickname: self.nickname,
           avatar: self.avatar,
-        });
+        }, { syncGlobal: !identity.reclaim });
       }
     }
-    recordRecentRoom(roomId, { partnerName: partner?.nickname, vibe: snapshot.vibe });
-  }, [roomId, snapshot?.members, snapshot?.vibe, selfId, identity?.memberId]);
+    const visit = JSON.stringify([roomId, selfId, partner?.nickname, snapshot.vibe]);
+    if (lastVisitRef.current !== visit) {
+      lastVisitRef.current = visit;
+      recordRecentRoom(roomId, { partnerName: partner?.nickname, vibe: snapshot.vibe });
+    }
+  }, [roomId, snapshot?.members, snapshot?.vibe, selfId, identity?.memberId, identity?.seatToken, identity?.reclaim]);
+
+  // Only report success after a server snapshot confirms the seat and the profile has been saved.
+  useEffect(() => {
+    if (!identity?.recovery || !identity.seatToken || seated?.id !== identity.memberId) return;
+    const code = recoveryBookRef.current;
+    if (!code) {
+      setReturnStatus('returned');
+      return;
+    }
+    let active = true;
+    setReturnStatus('saving');
+    void backupRecoveredSeat(code, roomId, identity.memberId, identity.seatToken)
+      .catch(() => false)
+      .then((ok) => { if (active) setReturnStatus(ok ? 'saved' : 'failed'); });
+    return () => { active = false; };
+  }, [identity, seated?.id, roomId, backupAttempt]);
+
+  useEffect(() => {
+    if (returnStatus !== 'returned' && returnStatus !== 'saved') return;
+    const timer = window.setTimeout(() => setReturnStatus(null), 5500);
+    return () => window.clearTimeout(timer);
+  }, [returnStatus]);
 
   useEffect(() => {
     const restoreTitle = () => {
@@ -884,6 +927,19 @@ export function RoomView({
     }
   }, []);
 
+  const playTabs = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (activeTab !== 'play') return;
+    const strip = playTabs.current;
+    const selected = strip?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (strip && selected) {
+      const delta = selected.getBoundingClientRect().left - strip.getBoundingClientRect().left;
+      if (delta < 0 || delta + selected.offsetWidth > strip.clientWidth) {
+        strip.scrollLeft += delta - (strip.clientWidth - selected.offsetWidth) / 2;
+      }
+    }
+  }, [activeTab, playActivity]);
+
   const handleSwitchTab = useCallback((next: ActiveTab) => {
     setRipples([]);
     setActiveTab(next);
@@ -1003,7 +1059,11 @@ export function RoomView({
 
   if (!identity || (status === 'error' && error)) {
     const errorMsg =
-      error?.code === 'PASSCODE_INVALID'
+      error?.code === 'SEAT_REQUIRED'
+        ? identity?.recovery?.via === 'book'
+          ? t(lang, '座位验证未通过，请重新检查。', 'Seat verification failed. Please check again.')
+          : t(lang, '请找回原来的座位，角落里的内容仍然保留。', 'Recover your seat to return to your saved nook.')
+        : error?.code === 'PASSCODE_INVALID'
         ? t(lang, '4 位口令不正确，请再确认一下哦', 'Incorrect 4-digit passcode')
         : error?.code === 'PASSCODE_REQUIRED'
         ? t(lang, '这个角落设有 4 位口令', 'This nook requires a 4-digit passcode')
@@ -1035,30 +1095,19 @@ export function RoomView({
           lang={lang}
           isDark={isDark}
           initialError={errorMsg}
-          initialShowReclaim={autoOpenReclaim}
+          manualSeatCode={autoOpenReclaim && manualSeatCode}
+          skipAutomaticCheck={identity?.recovery?.via === 'book'}
+          initialShowReclaim={autoOpenReclaim || error?.code === 'SEAT_REQUIRED'}
           onToggleLang={onToggleLang}
           onToggleTheme={onToggleTheme}
           onBackHome={onBackHome}
           onConfirmJoin={(nextId) => {
             setAutoOpenReclaim(false);
-            lastSavedProfileKeyRef.current = `${nextId.memberId}:${nextId.nickname}:${nextId.avatar}`;
-            saveRoomProfile(
-              roomId,
-              {
-                memberId: nextId.memberId,
-                nickname: nextId.nickname,
-                avatar: nextId.avatar,
-              },
-              { syncGlobal: !nextId.reclaim }
-            );
-            if (nextId.reclaim) {
-              setArrivalToast(
-                lang === 'zh'
-                  ? `已以「${nextId.nickname}」的身份回到角落（若不是你，点右上角设置切回）`
-                  : `Returned as ${nextId.nickname} (tap Settings to switch if needed)`
-              );
-              window.setTimeout(() => setArrivalToast(null), 5000);
-            }
+            // Store a new seat only after the server confirms the join.
+            lastSavedProfileKeyRef.current = null;
+            lastVisitRef.current = null;
+            recoveryBookRef.current = nextId.recovery?.via === 'key' ? loadVaultCode() : null;
+            setReturnStatus(null);
             if (!nextId.reclaim) {
               setJustJoinedFromInvite(true);
             }
@@ -1073,9 +1122,13 @@ export function RoomView({
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-4 px-5 text-center">
         <img src="/icon.svg" alt="TwoNook" className="w-12 h-12 rounded-2xl animate-pulse" />
-        <p className="text-sm font-medium" style={{ color: 'var(--ink-soft)' }}>
+        <p role="status" className="text-sm font-medium" style={{ color: 'var(--ink-soft)' }}>
           {connectTimedOut
             ? t(lang, '连接有点慢，可能网络不稳定或这个角落已过期', 'Taking longer than usual — check your connection or room link')
+            : identity.recovery?.via === 'book'
+            ? t(lang, `已合并 ${identity.recovery.count} 个角落，正在验证你的座位…`, `Merged ${identity.recovery.count} nooks. Verifying your seat…`)
+            : identity.recovery
+            ? t(lang, '钥匙已验证，正在回到原座位…', 'Key verified. Returning to your seat…')
             : t(lang, '正在点亮你们的窗台…', 'Connecting to your nook...')}
         </p>
         {connectTimedOut && (
@@ -1386,6 +1439,26 @@ export function RoomView({
           </div>
         )}
       </header>
+      {returnStatus && identity.recovery && (
+        <div className="mx-auto max-w-2xl px-3.5 pt-3">
+          <div role="status" className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm leading-relaxed"
+            style={{ backgroundColor: 'var(--sage-soft)' }}>
+            <span className="flex-1">
+              {returnStatus === 'saving' ? t(lang, '已回到原座位，正在更新云端备份…', 'Seat restored. Updating your backup…')
+                : returnStatus === 'saved' ? t(lang, '已回到原座位，云端备份已更新。', 'Seat restored and backed up.')
+                : returnStatus === 'failed' ? t(lang, '已回到原座位，云端备份尚未确认。', 'Seat restored. Backup not confirmed.')
+                : identity.recovery.via === 'book'
+                ? t(lang, `已合并 ${identity.recovery.count} 个角落，已回到原座位。`, `Merged ${identity.recovery.count} nooks. Seat restored.`)
+                : t(lang, '已回到原座位。', 'You’re back in your seat.')}
+            </span>
+            {returnStatus === 'failed' && (
+              <button type="button" className="min-h-11 px-2 font-semibold" onClick={() => setBackupAttempt(n => n + 1)}>
+                {t(lang, '重试备份', 'Retry backup')}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Main Sanctuary: Single-Column on Mobile, Split Sticky Windowsill + Right Content on Desktop (lg:) */}
       <main className="max-w-2xl lg:max-w-5xl mx-auto px-3.5 sm:px-4 pt-3.5 lg:pt-5 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start space-y-4 lg:space-y-0">
@@ -1621,7 +1694,7 @@ export function RoomView({
             localVolume={localVolume}
             localMuted={localMuted}
             onSendNudge={(nudgeId) => send({ type: 'send_nudge', nudgeId })}
-            onSendWhisper={(text) => send({ type: 'send_whisper', text })}
+            onSendWhisper={(text, requestId) => send({ type: 'send_whisper', text, requestId })}
             onDeleteWhisper={(whisperId) => send({ type: 'delete_whisper', whisperId })}
             onToggleWhisperLike={(whisperId) => send({ type: 'toggle_whisper_like', whisperId })}
             onToggleSound={handleToggleSound}
@@ -1633,6 +1706,31 @@ export function RoomView({
             }}
             onToggleMute={handleToggleMute}
           />
+
+          {reminderFor === selfId && !isSession(loadVaultCode()) && seated?.seatCode && (
+            <aside className="px-2 flex gap-3 items-start">
+              <KeyRound aria-hidden="true" className="mt-1 shrink-0" size={17} style={{ color: 'var(--sage)' }} />
+              <div className="min-w-0">
+                <p className="text-sm font-semibold">{t(lang, '给自己留一把钥匙', 'Keep a key for your next visit')}</p>
+                <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                  {t(lang, '设置专属名和个人密码，换手机也能找回所有已关联的角落。',
+                    'Set a personal name and password to recover linked nooks on a new device.')}
+                </p>
+                <div className="flex gap-3 items-center">
+                  <button type="button" className="min-h-[44px] text-xs font-semibold cursor-pointer"
+                    style={{ color: 'var(--sage)' }}
+                    onClick={() => { setSettingsTab('me'); setShowInviteFallback(false); setShowSettings(true); }}>
+                    {t(lang, '查看个人钥匙', 'View my key')}
+                  </button>
+                  <button type="button" className="min-h-[44px] px-2 text-xs cursor-pointer"
+                    style={{ color: 'var(--ink-soft)' }}
+                    onClick={() => { markSeatReminder(roomId, selfId, true); setReminderFor(null); }}>
+                    {t(lang, '稍后再说', 'Later')}
+                  </button>
+                </div>
+              </div>
+            </aside>
+          )}
 
           {/* Daily Sill Fortune belongs on the Home windowsill (only once both are seated!) */}
           {snapshot.members.length >= 2 && (
@@ -1669,6 +1767,7 @@ export function RoomView({
         <div className={activeTab === 'play' ? 'space-y-4' : 'hidden'}>
           <div
             role="tablist"
+            ref={playTabs}
             aria-label={t(lang, '一起玩项目切换', 'Choose a game')}
             className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 -mx-0.5 px-0.5"
           >
@@ -1909,6 +2008,7 @@ export function RoomView({
               </div>
             }
           >
+            <MemoryTimeline lang={lang} snapshot={snapshot} onPreview={setPolaroidPreview} />
             <BucketListCard
               lang={lang}
               items={snapshot.bucketList ?? []}
@@ -2083,6 +2183,7 @@ export function RoomView({
 
         {showSettings && (
           <SettingsModal
+            key={selfId}
             lang={lang}
             isDark={isDark}
             snapshot={snapshot}
@@ -2105,6 +2206,8 @@ export function RoomView({
             onReleasePartnerSeat={() => send({ type: 'release_partner_seat' })}
             onSwitchSeat={() => {
               lastSavedProfileKeyRef.current = null;
+              lastVisitRef.current = null;
+              removeRecentRoom(snapshot.roomId);
               clearRoomProfile(snapshot.roomId);
               setAutoOpenReclaim(true);
               setShowSettings(false);
@@ -2161,7 +2264,7 @@ export function RoomView({
         {showVaultModal && (
           <NookVaultModal
             lang={lang}
-            onSynced={() => {}}
+            targetRoomId={roomId}
             onClose={() => setShowVaultModal(false)}
           />
         )}

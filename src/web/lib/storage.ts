@@ -1,7 +1,9 @@
+import { isSession, PERSONAL_ROOM_LIMIT } from '@shared/personalKey';
 import { APP_VERSION } from '@shared/changelog';
 import type { AvatarId, Lang, VaultRoomEntry, VaultSyncResponse } from '@shared/protocol';
 
 export interface LocalProfile {
+  seatToken?: string;
   memberId: string;
   nickname: string;
   avatar: AvatarId;
@@ -19,6 +21,16 @@ const PROFILE_KEY = 'twonook:profile:v1';
 const ROOM_PROFILE_PREFIX = 'twonook:room-profile:v1:';
 const ROOM_SEEN_PREFIX = 'twonook:room-seen:v1:';
 const RECENT_ROOMS_KEY = 'twonook:recent-rooms:v1';
+const HIDDEN_KEY = 'twonook:hidden:v1';
+
+function hiddenRooms(): Set<string> {
+  try {
+    return new Set<string>(JSON.parse(localStorage.getItem(HIDDEN_KEY) || '[]'));
+  } catch {
+    return new Set();
+  }
+}
+
 const VAULT_CODE_KEY = 'twonook:vault-code:v1';
 const VAULT_ALIAS_KEY = 'twonook:vault-alias:v1';
 const LANG_KEY = 'twonook:lang:v1';
@@ -28,15 +40,24 @@ export interface RoomSeenState {
   lastNudgeId?: string;
   lastWhisperAt?: number;
   lastWallNoteAt?: number;
+  seatReminder?: { memberId: string; remindAfter?: number };
 }
 
 export type ThemePreference = 'auto' | 'light' | 'dark';
 
+// getRandomValues is also available in older mobile WebViews without randomUUID.
+export function createPrivateId(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  return Array.from(bytes, (value, i) =>
+    ([4, 6, 8, 10].includes(i) ? '-' : '') + value.toString(16).padStart(2, '0')
+  ).join('');
+}
+
 export function createMemberId(): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-    return crypto.randomUUID().replace(/-/g, '').slice(0, 16);
-  }
-  return Math.random().toString(36).slice(2, 18);
+  return createPrivateId().replace(/-/g, '').slice(0, 16);
 }
 
 export function loadGlobalProfile(): LocalProfile | null {
@@ -102,7 +123,7 @@ export function loadRecentRooms(): RecentRoom[] {
     const raw = localStorage.getItem(RECENT_ROOMS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as RecentRoom[];
-    return Array.isArray(parsed) ? parsed.slice(0, 30) : [];
+    return Array.isArray(parsed) ? parsed.slice(0, PERSONAL_ROOM_LIMIT) : [];
   } catch {
     return [];
   }
@@ -114,6 +135,8 @@ export function recordRecentRoom(
 ): void {
   try {
     const cleanId = roomId.toLowerCase();
+    const hidden = hiddenRooms();
+    if (hidden.delete(cleanId)) localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hidden]));
     const existingList = loadRecentRooms();
     const prev = existingList.find((r) => r.roomId === cleanId);
     const list = existingList.filter((r) => r.roomId !== cleanId);
@@ -124,7 +147,8 @@ export function recordRecentRoom(
       vibe: meta?.vibe ?? prev?.vibe,
       lastVisitedAt: Date.now(),
     });
-    localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify(list.slice(0, 30)));
+    localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify(list.slice(0, PERSONAL_ROOM_LIMIT)));
+    queueSeat(cleanId);
     scheduleBackgroundVaultSync();
   } catch {
     // ignore
@@ -138,6 +162,7 @@ export function updateRecentRoomLabel(roomId: string, customLabel: string): void
   );
   try {
     localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify(list));
+    queueSeat(cleanId);
     scheduleBackgroundVaultSync();
   } catch {
     // ignore
@@ -149,7 +174,7 @@ export function removeRecentRoom(roomId: string): void {
   const list = loadRecentRooms().filter((r) => r.roomId !== cleanId);
   try {
     localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify(list));
-    scheduleBackgroundVaultSync([cleanId]);
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hiddenRooms().add(cleanId)]));
   } catch {
     // ignore
   }
@@ -184,6 +209,12 @@ function saveRoomSeenState(roomId: string, next: RoomSeenState): void {
   }
 }
 
+// Store only the reminder decision. The private four digits stay out of localStorage.
+export function markSeatReminder(roomId: string, memberId: string, later: boolean): void {
+  const reminder = { memberId, remindAfter: later ? Date.now() + 86_400_000 : undefined };
+  saveRoomSeenState(roomId, { ...loadRoomSeenState(roomId), seatReminder: reminder });
+}
+
 export function markNudgeSeen(roomId: string, nudgeId: string): void {
   const prev = loadRoomSeenState(roomId);
   if (prev.lastNudgeId === nudgeId) return;
@@ -200,6 +231,10 @@ export function markWallNoteSeen(roomId: string, createdAt: number): void {
   const prev = loadRoomSeenState(roomId);
   if ((prev.lastWallNoteAt ?? 0) >= createdAt) return;
   saveRoomSeenState(roomId, { ...prev, lastWallNoteAt: createdAt });
+}
+
+export function loadSeatTokens(roomIds: string[]): Record<string, string> {
+  return Object.fromEntries(roomIds.map(id => [id, loadRoomProfile(id)?.seatToken ?? '']));
 }
 
 export function loadRoomMemberIdMap(roomIds: string[]): Record<string, string> {
@@ -267,7 +302,9 @@ export function triggerHaptic(pattern: number | number[] = 18): void {
 
 export function loadVaultCode(): string | null {
   try {
-    const raw = localStorage.getItem(VAULT_CODE_KEY)?.trim().toUpperCase();
+    const stored = localStorage.getItem(VAULT_CODE_KEY)?.trim();
+    if (isSession(stored)) return stored;
+    const raw = stored?.toUpperCase();
     return raw && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(raw) ? raw : null;
   } catch {
     return null;
@@ -276,7 +313,8 @@ export function loadVaultCode(): string | null {
 
 export function saveVaultCode(code: string): void {
   try {
-    localStorage.setItem(VAULT_CODE_KEY, code.trim().toUpperCase());
+    if (code !== loadVaultCode()) localStorage.removeItem(VAULT_ALIAS_KEY);
+    localStorage.setItem(VAULT_CODE_KEY, isSession(code) ? code : code.trim().toUpperCase());
   } catch {
     // ignore
   }
@@ -319,14 +357,21 @@ export function collectLocalVaultEntries(): VaultRoomEntry[] {
       vibe: r.vibe,
       lastVisitedAt: r.lastVisitedAt,
       memberId: prof?.memberId,
+      seatToken: prof?.seatToken,
       nickname: prof?.nickname,
       avatar: prof?.avatar,
     };
   });
 }
 
-export function applyVaultEntriesLocally(entries: VaultRoomEntry[]): RecentRoom[] {
-  const nextRecent: RecentRoom[] = entries.slice(0, 30).map((e) => ({
+export function applyVaultEntriesLocally(entries: VaultRoomEntry[], explicit = false, personal = false, checked?: VaultSyncResponse['seatStates']): boolean {
+  const hidden = hiddenRooms();
+  if (explicit) {
+    for (const entry of entries) hidden.delete(entry.roomId.toLowerCase());
+    try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hidden])); } catch { /* storage unavailable */ }
+  }
+  entries = entries.filter(e => !hidden.has(e.roomId.toLowerCase()));
+  const nextRecent: RecentRoom[] = entries.slice(0, personal ? PERSONAL_ROOM_LIMIT : 30).map((e) => ({
     roomId: e.roomId.toLowerCase(),
     partnerName: e.partnerName,
     customLabel: e.customLabel,
@@ -334,18 +379,25 @@ export function applyVaultEntriesLocally(entries: VaultRoomEntry[]): RecentRoom[
     lastVisitedAt: e.lastVisitedAt || Date.now(),
   }));
 
+  if (personal) {
+    const ids = new Set(nextRecent.map(r => r.roomId));
+    nextRecent.push(...loadRecentRooms().filter(r => !ids.has(r.roomId)));
+    nextRecent.sort((a, b) => b.lastVisitedAt - a.lastVisitedAt);
+  }
   try {
     localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify(nextRecent));
     for (const e of entries) {
       if (e.memberId && e.nickname) {
         const cleanId = e.roomId.toLowerCase();
         const existingProf = loadRoomProfile(cleanId);
-        // Restore room seat credential if missing locally (or keep existing if already set)
-        if (!existingProf) {
+        const state = checked?.[cleanId];
+        if (state && state !== 'verified') continue;
+        if (!existingProf || ((explicit || personal || state === 'verified' || !existingProf.seatToken) && e.seatToken && existingProf.memberId === e.memberId)) {
           localStorage.setItem(
             `${ROOM_PROFILE_PREFIX}${cleanId}`,
             JSON.stringify({
               memberId: e.memberId,
+              seatToken: e.seatToken,
               nickname: e.nickname,
               avatar: e.avatar ?? 'cat',
             } satisfies LocalProfile)
@@ -368,9 +420,9 @@ export function applyVaultEntriesLocally(entries: VaultRoomEntry[]): RecentRoom[
       window.dispatchEvent(new CustomEvent('twonook:vault-updated'));
     }
   } catch {
-    // ignore
+    return false;
   }
-  return nextRecent;
+  return true;
 }
 
 export async function createCloudVault(): Promise<VaultSyncResponse> {
@@ -389,29 +441,74 @@ export async function createCloudVault(): Promise<VaultSyncResponse> {
   return data;
 }
 
+// Bound the wait for both response headers and the JSON body, including older WebViews.
+async function requestVault(endpoint: 'sync' | 'restore-alias' | 'change-pin', payload: object): Promise<VaultSyncResponse> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 15000);
+  try {
+    const res = await fetch(`/api/vault/${endpoint}`, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json()) as VaultSyncResponse;
+    return res.ok ? data : { ...data, ok: false };
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
 export async function syncCloudVault(
   explicitCode?: string,
-  options?: { removedRoomIds?: string[]; createIfMissing?: boolean }
+  options?: { confirmMerge?: boolean; removeRoomId?: string; checkSeats?: boolean; targetRoomId?: string }
 ): Promise<VaultSyncResponse> {
-  const code = (explicitCode ?? loadVaultCode() ?? '').trim();
+  const before = loadVaultCode();
+  const code = (explicitCode ?? before ?? '').trim();
   if (!code) {
     return { ok: false, errorCode: 'INVALID_CODE', error: 'Missing recovery code' };
   }
-  const res = await fetch('/api/vault/sync', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      code,
-      rooms: collectLocalVaultEntries(),
-      removedRoomIds: options?.removedRoomIds,
-      createIfMissing: options?.createIfMissing,
-    }),
+  if (!options?.confirmMerge && code !== before) return { ok: false, error: 'Confirm merge first' };
+  if (isSession(code)) {
+    const { syncPersonal } = await import('./personalSync');
+    return syncPersonal(code, { remove: options?.removeRoomId });
+  }
+  const rooms = collectLocalVaultEntries();
+  // An older device can still have a profile after a room fell off its recent list.
+  // Only include the requested room, never scan unrelated or deliberately hidden profiles.
+  const target = options?.targetRoomId?.toLowerCase();
+  if (target && !rooms.some(r => r.roomId === target) && !hiddenRooms().has(target)) {
+    const profile = loadRoomProfile(target);
+    if (profile?.seatToken) {
+      const {memberId, nickname, avatar, seatToken} = profile;
+      rooms.unshift({roomId:target, lastVisitedAt: Date.now(), memberId, nickname, avatar, seatToken});
+    }
+  }
+  const sent = new Map(rooms.map(room => [room.roomId, room.seatToken]));
+  const checkSeats = !!(options?.confirmMerge || options?.checkSeats);
+  const data = await requestVault('sync', {
+    code,
+    rooms,
+    checkSeats,
+    removedRoomIds: options?.removeRoomId ? [options.removeRoomId] : undefined,
   });
-  const data = (await res.json().catch(() => ({ ok: false, error: 'Network error' }))) as VaultSyncResponse;
-  if (res.ok && data.ok && data.code) {
+  if (before !== loadVaultCode()) return { ok: false, error: 'Binding changed' };
+  if (data.ok && data.code) {
     saveVaultCode(data.code);
+    if (loadVaultCode() !== data.code) return { ok: false, errorCode: 'LOCAL_STORAGE' };
     if (Array.isArray(data.rooms)) {
-      applyVaultEntriesLocally(data.rooms);
+      // A local visit or recovery in another tab may have replaced the profile during verification.
+      for (const entry of data.rooms) {
+        const id = entry.roomId;
+        const profile = loadRoomProfile(id);
+        if ((!profile && sent.get(id)) || (profile && ((entry.memberId && profile.memberId !== entry.memberId) ||
+            (profile.seatToken !== sent.get(id) && profile.seatToken !== entry.seatToken)))) {
+          (data.seatStates ??= {})[id] = 'conflict';
+        }
+      }
+      if (!applyVaultEntriesLocally(data.rooms, options?.confirmMerge, false, data.seatStates) && checkSeats) {
+        return { ok: false, errorCode: 'LOCAL_STORAGE' };
+      }
     }
   }
   return data;
@@ -439,45 +536,49 @@ export async function bindCloudVaultAlias(alias: string, pin: string): Promise<V
   return data;
 }
 
-export async function restoreCloudVaultByAlias(alias: string, pin: string): Promise<VaultSyncResponse> {
-  const res = await fetch('/api/vault/restore-alias', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      alias: alias.trim(),
-      pin: pin.trim(),
-      rooms: collectLocalVaultEntries(),
-    }),
-  });
-  const data = (await res.json().catch(() => ({ ok: false, error: 'Network error' }))) as VaultSyncResponse;
-  if (res.ok && data.ok && data.code) {
-    saveVaultCode(data.code);
-    if (data.alias) saveVaultAlias(data.alias);
-    if (Array.isArray(data.rooms)) {
-      applyVaultEntriesLocally(data.rooms);
-    }
-  }
-  return data;
+export function changeLegacyPin(alias: string, code: string, pin: string) {
+  return requestVault('change-pin', {alias, code, pin});
+}
+
+export async function previewCloudVault(
+  input: { code: string } | { alias: string; pin: string },
+  targetRoomId?: string
+): Promise<VaultSyncResponse> {
+  return requestVault('code' in input ? 'sync' : 'restore-alias', { ...input, preview: true, targetRoomId });
+}
+
+export function pendingSeatKey(code: string, id: string) {
+  return 'twonook:pending:' + code.split('.')[1] + ':' + id;
+}
+function queueSeat(roomId: string) {
+  const code = loadVaultCode();
+  if (isSession(code)) localStorage.setItem(pendingSeatKey(code, roomId), createPrivateId());
 }
 
 let vaultSyncTimer: number | null = null;
-let pendingRemovedIds = new Set<string>();
 
-export function scheduleBackgroundVaultSync(removedRoomIds?: string[]): void {
+// Replace the debounced save for this visit with a sync whose result the UI can verify.
+export async function backupRecoveredSeat(code: string, roomId: string, memberId: string, token: string) {
+  if (loadVaultCode() !== code || loadRoomProfile(roomId)?.seatToken !== token) return false;
+  if (vaultSyncTimer !== null) window.clearTimeout(vaultSyncTimer);
+  vaultSyncTimer = null;
+  const data = isSession(code)
+    ? await (await import('./personalSync')).syncPersonal(code, { roomId })
+    : await syncCloudVault(code);
+  return data.ok && loadVaultCode() === code && !!data.rooms?.some(
+    (room) => room.roomId === roomId && room.memberId === memberId && room.seatToken === token && room.nickname
+  );
+}
+
+export function scheduleBackgroundVaultSync(): void {
   if (typeof window === 'undefined') return;
   const code = loadVaultCode();
   if (!code) return;
-  if (removedRoomIds) {
-    for (const id of removedRoomIds) pendingRemovedIds.add(id);
-  }
-  if (vaultSyncTimer !== null) {
-    window.clearTimeout(vaultSyncTimer);
-  }
+  if (vaultSyncTimer !== null) window.clearTimeout(vaultSyncTimer);
   vaultSyncTimer = window.setTimeout(() => {
     vaultSyncTimer = null;
-    const removed = Array.from(pendingRemovedIds);
-    pendingRemovedIds = new Set();
-    void syncCloudVault(code, { removedRoomIds: removed, createIfMissing: true }).catch(() => {});
+    if (loadVaultCode() !== code) return;
+    void syncCloudVault(code).catch(() => {});
   }, 1200);
 }
 

@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import { buildInviteMessage, MOODS, NUDGES, t } from '@shared/i18n';
+import { isSession } from '@shared/personalKey';
 import type { Lang, RoomMetaResponse } from '@shared/protocol';
 import {
+  syncCloudVault,
   loadRoomProfile,
   loadRoomSeenState,
   triggerHaptic,
@@ -202,14 +204,22 @@ export function NookListContent({
     }
   };
 
-  const handleRequestRemove = (roomId: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (confirmDeleteId !== roomId) {
-      setConfirmDeleteId(roomId);
-      window.setTimeout(() => {
-        setConfirmDeleteId((curr) => (curr === roomId ? null : curr));
-      }, 3000);
-      return;
+  const [removing, setRemoving] = useState(false);
+  const [removeFailed, setRemoveFailed] = useState(false);
+
+  const removeEntry = async (roomId: string, cloud: boolean) => {
+    setRemoveFailed(false);
+    if (cloud && vaultCode) {
+      setRemoving(true);
+      try {
+        const result = await syncCloudVault(vaultCode, { removeRoomId: roomId });
+        if (!result.ok) throw new Error('Removal unconfirmed');
+      } catch {
+        setRemoveFailed(true);
+        return;
+      } finally {
+        setRemoving(false);
+      }
     }
     setConfirmDeleteId(null);
     onRemoveRoom(roomId);
@@ -257,7 +267,7 @@ export function NookListContent({
               }}
             >
               <Cloud className="w-3 h-3" />
-              <span>{vaultCode ? t(lang, '云端已连', 'Synced') : t(lang, '云端备份', 'Backup')}</span>
+              <span>{isSession(vaultCode) ? t(lang, '个人钥匙', 'My key') : vaultCode ? t(lang, '云端已绑定', 'Linked') : t(lang, '设置个人钥匙', 'Set up my key')}</span>
             </button>
           )}
           {onRefresh && (
@@ -398,6 +408,32 @@ export function NookListContent({
 
             const confirmingDel = confirmDeleteId === room.roomId;
             const copiedInvite = copiedInviteId === room.roomId;
+            if (confirmingDel) {
+              return (
+                <div key={room.roomId} className="rounded-2xl p-3 space-y-2 text-xs" style={{ backgroundColor: 'var(--bg-muted)' }}>
+                  <p className="leading-relaxed">
+                    {t(lang, `从列表移除「${displayName}」？房间和本机座位仍保留。再次进入会重新加入列表。`,
+                      `Remove “${displayName}” from the list? Your local seat and room stay intact. Returning adds it back.`)}
+                  </p>
+                  {isSession(vaultCode) && <p>{t(lang, '同时移除云端备份会让其他设备退出这个角落。', 'Removing the cloud backup also signs other devices out of this nook.')}</p>}
+                  {removeFailed && <p role="alert">{t(lang, '云端移除未确认，请重试。', 'Cloud removal unconfirmed. Please retry.')}</p>}
+                  <div className="flex gap-2 items-center flex-wrap font-semibold">
+                    <button type="button" disabled={removing} className="min-h-[44px] px-2" onClick={() => setConfirmDeleteId(null)}>
+                      {t(lang, '取消', 'Cancel')}
+                    </button>
+                    <button type="button" disabled={removing} className="min-h-[44px] px-2" onClick={() => void removeEntry(room.roomId, false)}>
+                      {t(lang, '仅移除本机列表项', 'Remove locally')}
+                    </button>
+                    {vaultCode && (
+                      <button type="button" disabled={removing} className="min-h-[44px] px-2" style={{color:'var(--terracotta)'}}
+                        onClick={() => void removeEntry(room.roomId, true)}>
+                        {t(lang, '同时移除云端备份', 'Also remove backup')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            }
 
             return (
               <div
@@ -526,19 +562,12 @@ export function NookListContent({
                   {!isCurrent && (
                     <button
                       type="button"
-                      onClick={(e) => handleRequestRemove(room.roomId, e)}
-                      aria-label={
-                        confirmingDel
-                          ? t(lang, `确认移除 ${displayName}`, `Confirm remove ${displayName}`)
-                          : t(lang, `从列表移除 ${displayName}`, `Remove ${displayName}`)
-                      }
-                      className="min-w-[34px] h-9 px-1.5 rounded-xl flex items-center justify-center text-[11px] font-semibold cursor-pointer transition-colors"
-                      style={{
-                        backgroundColor: confirmingDel ? 'var(--terracotta-fill)' : 'transparent',
-                        color: confirmingDel ? 'var(--on-terracotta)' : 'var(--ink-faint)',
-                      }}
+                      onClick={() => { setRemoveFailed(false); setConfirmDeleteId(room.roomId); }}
+                      aria-label={t(lang, `从列表移除 ${displayName}`, `Remove ${displayName}`)}
+                      className="w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer"
+                      style={{ color: 'var(--ink-faint)' }}
                     >
-                      {confirmingDel ? t(lang, '移除?', 'Drop?') : <X className="w-3.5 h-3.5" />}
+                      <X className="w-4 h-4" />
                     </button>
                   )}
                 </div>
@@ -551,8 +580,8 @@ export function NookListContent({
       <p className="text-[11px] px-1 pt-0.5 leading-relaxed" style={{ color: 'var(--ink-faint)' }}>
         {t(
           lang,
-          '列表按当前浏览器保存（最多 30 个）。如在微信或另一台设备建过角落，点开原邀请链接进一次就会自动收进这里。',
-          'Saved per browser (up to 30 nooks). Open any older invite link once on this browser to add it back here.'
+          '列表按当前浏览器保存（最多 100 个）。如在微信或另一台设备建过角落，点开原邀请链接进一次就会自动收进这里。',
+          'Saved per browser (up to 100 nooks). Open any older invite link once on this browser to add it back here.'
         )}
       </p>
     </div>

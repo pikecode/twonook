@@ -5,9 +5,12 @@ import {
   loadThemePref,
   saveLang,
   saveThemePref,
-  syncCloudVault,
+
   type ThemePreference,
 } from '@web/lib/storage';
+const NookVaultModal = lazy(() =>
+  import('./components/NookVaultModal').then(m => ({ default: m.NookVaultModal }))
+);
 const LandingView = lazy(() =>
   import('./components/LandingView').then((m) => ({ default: m.LandingView }))
 );
@@ -44,36 +47,21 @@ export function App() {
   );
   const [lang, setLang] = useState<Lang>(() => loadLang());
   const [themePref, setThemePref] = useState<ThemePreference>(() => loadThemePref());
-  const [vaultToast, setVaultToast] = useState<string | null>(null);
+  const [restoreCode, setRestoreCode] = useState(() =>
+    new URLSearchParams(location.hash.slice(1)).get('sync') || new URLSearchParams(location.search).get('sync')
+  );
   const [, setClockTick] = useState(0);
   const isDark = resolveIsDark(themePref);
 
-  // Support 1-tap Cloud Nook Book restoration links: https://twonook.com/?sync=XXXX-XXXX
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const syncCode = params.get('sync')?.trim();
-    if (!syncCode) return;
-    params.delete('sync');
-    const cleanQuery = params.toString();
-    window.history.replaceState({}, '', `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}`);
-    void syncCloudVault(syncCode, { createIfMissing: false }).then((res) => {
-      if (res.ok) {
-        const count = res.rooms?.length ?? 0;
-        setVaultToast(
-          lang === 'zh'
-            ? `已从云端角落簿恢复 ${count} 个 1 对 1 角落与座位 ✓`
-            : `Restored ${count} nooks & seats from Cloud Nook Book ✓`
-        );
-      } else {
-        setVaultToast(
-          lang === 'zh'
-            ? '云端恢复码无效或未找到对应角落簿，请核对链接'
-            : 'Invalid or unknown Cloud Nook Book recovery link'
-        );
-      }
-      window.setTimeout(() => setVaultToast(null), 5000);
-    });
-  }, []);
+    if (restoreCode) history.replaceState({}, '', location.pathname);
+    const onHashChange = () => {
+      const code = new URLSearchParams(location.hash.slice(1)).get('sync');
+      if (code) setRestoreCode(code);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [restoreCode]);
 
   useEffect(() => {
     if (themePref !== 'auto') return;
@@ -109,11 +97,11 @@ export function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  const navigateToRoom = (id: string, startMode?: 'quiz' | 'pictionary') => {
+  const navigateToRoom = (id: string, startMode?: 'quiz' | 'pictionary' | 'reclaim') => {
     const clean = id.toLowerCase();
-    window.history.pushState({}, '', `/r/${clean}`);
+    window.history.pushState({}, '', `/r/${clean}${startMode === 'reclaim' ? '#reclaim=verify' : ''}`);
     setIsAdminFeedback(false);
-    setInitialGoMode(startMode ?? null);
+    setInitialGoMode(startMode === 'reclaim' ? null : startMode ?? null);
     setRoomId(clean);
   };
 
@@ -179,15 +167,10 @@ export function App() {
 
   return (
     <>
-      {vaultToast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full text-xs font-semibold shadow-lg max-w-[92vw] text-center"
-          style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
-        >
-          {vaultToast}
-        </div>
+      {restoreCode && (
+        <Suspense fallback={null}>
+          <NookVaultModal key={restoreCode} lang={lang} initialCode={restoreCode} onClose={() => setRestoreCode(null)} />
+        </Suspense>
       )}
       <Suspense fallback={loadingFallback}>
         <LandingView

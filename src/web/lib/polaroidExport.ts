@@ -25,6 +25,7 @@ const SERIF_FONT = '"Fraunces Variable", Georgia, "Songti SC", "Noto Serif SC", 
 const SANS_FONT = '"Plus Jakarta Sans Variable", "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif';
 
 export interface ExportedPolaroid {
+  privateSaveOnly?: true;
   dataUrl: string;
   filename: string;
   title: string;
@@ -989,6 +990,7 @@ export async function generateInviteCard(input: InviteCardInput): Promise<Export
 }
 
 export interface VaultBackupCardInput {
+  personal?: boolean;
   lang: Lang;
   code: string;
   alias?: string | null;
@@ -1031,14 +1033,17 @@ export async function generateVaultBackupCard(
   ctx.fillStyle = '#1F2220';
   ctx.font = `600 44px ${SERIF_FONT}`;
   ctx.fillText(
-    input.lang === 'zh' ? '我的 TwoNook 云端角落簿' : 'My TwoNook Cloud Nook Book',
+    input.personal ? (input.lang === 'zh' ? '我的 TwoNook 个人钥匙' : 'My TwoNook personal key')
+      : input.lang === 'zh' ? '我的 TwoNook 云端角落簿' : 'My TwoNook Cloud Nook Book',
     WIDTH / 2,
     556
   );
 
   ctx.fillStyle = '#57534B';
   ctx.font = `500 26px ${SANS_FONT}`;
-  const subLine = input.alias
+  const subLine = input.personal
+    ? (input.lang === 'zh' ? '凭此卡可找回所有已关联的有效座位' : 'Recover all your linked seats with this card')
+    : input.alias
     ? input.lang === 'zh'
       ? `专属名：${input.alias}（密码已隐藏） · 当前已备份 ${input.count} 个角落`
       : `Name: ${input.alias} (PIN hidden) · ${input.count} nooks backed up`
@@ -1048,7 +1053,7 @@ export async function generateVaultBackupCard(
   ctx.fillText(subLine, WIDTH / 2, 608);
 
   // Recovery code pill box
-  const codeBoxW = 540;
+  const codeBoxW = input.personal ? 876 : 540;
   const codeBoxH = 112;
   const codeBoxX = (WIDTH - codeBoxW) / 2;
   const codeBoxY = 656;
@@ -1062,13 +1067,18 @@ export async function generateVaultBackupCard(
   ctx.fillStyle = '#3D5B4D';
   ctx.font = `600 21px ${SANS_FONT}`;
   ctx.fillText(
-    input.lang === 'zh' ? '8 位专属恢复码' : '8-CHARACTER RECOVERY CODE',
+    input.personal ? (input.lang === 'zh' ? '备用恢复码 · 请勿分享' : 'PRIVATE RECOVERY CODE')
+      : input.lang === 'zh' ? '8 位专属恢复码' : '8-CHARACTER RECOVERY CODE',
     WIDTH / 2,
     codeBoxY + 36
   );
   ctx.fillStyle = '#1F2220';
   ctx.font = `700 48px ui-monospace, SFMono-Regular, Menlo, monospace`;
-  ctx.fillText(input.code, WIDTH / 2, codeBoxY + 90);
+  if (input.personal) {
+    ctx.font = '700 34px ui-monospace, monospace';
+    ctx.fillText(input.code.slice(0,29), WIDTH/2,codeBoxY+69);
+    ctx.fillText(input.code.slice(30), WIDTH/2,codeBoxY+101);
+  } else ctx.fillText(input.code, WIDTH / 2, codeBoxY + 90);
 
   // Scannable QR Box
   const qrSize = 276;
@@ -1107,8 +1117,9 @@ export async function generateVaultBackupCard(
   ctx.fillStyle = '#3D5B4D';
   ctx.font = `600 26px ${SANS_FONT}`;
   ctx.fillText(
-    input.lang === 'zh'
-      ? '微信清缓存或换手机时，扫一扫即可一键找回全部角落'
+    input.personal ? (input.lang === 'zh' ? '换设备后，扫码或在首页选择「找回角落」' : 'Scan this card or choose Recover on the homepage')
+    : input.lang === 'zh'
+      ? '换设备后，扫码预览角落簿，再确认合并'
       : 'Scan anytime after clearing cache or switching devices',
     WIDTH / 2,
     hintY
@@ -1117,8 +1128,8 @@ export async function generateVaultBackupCard(
   ctx.font = `500 22px ${SANS_FONT}`;
   ctx.fillText(
     input.lang === 'zh'
-      ? '包含你的全部 1 对 1 列表与原座位身份 · 无需重新配对'
-      : 'Restores all your 1-on-1 nooks & exact seat identities',
+      ? '仅限本人使用 · 部分座位可能需要重新验证'
+      : 'Private to you · Some seats may require verification',
     WIDTH / 2,
     hintY + 42
   );
@@ -1132,8 +1143,10 @@ export async function generateVaultBackupCard(
 
   return {
     dataUrl: canvas.toDataURL('image/png'),
-    filename: `twonook-backup-${input.code.toLowerCase()}.png`,
-    title: input.lang === 'zh' ? 'TwoNook 云端备份卡（请勿转发）' : 'TwoNook Backup Card (Private)',
+    filename: 'twonook-private-backup.png',
+    privateSaveOnly: true,
+    title: input.personal ? (input.lang==='zh'?'个人恢复卡 · 请勿转发':'Private recovery card')
+      : input.lang === 'zh' ? 'TwoNook 云端备份卡（请勿转发）' : 'TwoNook Backup Card (Private)',
   };
 }
 
@@ -1646,4 +1659,81 @@ export function generateGomokuTrophyPolaroid(
     filename: `twonook-gomoku-medal-${Date.now().toString(36)}.png`,
     title: input.lang === 'zh' ? 'TwoNook 五子棋荣誉奖牌' : 'TwoNook Gomoku Honor Medal',
   };
+}
+
+export function generateMemoryCard(lang: Lang, events: {date: string; label: string}[]): ExportedPolaroid | null {
+  const canvas = document.createElement('canvas');
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+  const ctx = canvas.getContext('2d');
+  if (!ctx || !events.length) return null;
+  drawPaperBackdrop(ctx);
+  drawMiniWindowsillArt(ctx, WIDTH / 2, 170);
+  const title = lang === 'zh' ? '我们的时光' : 'Our time together';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#3D5B4D';
+  ctx.font = `600 64px ${SERIF_FONT}`;
+  ctx.fillText(title, WIDTH / 2, 340);
+  const recent = events.slice(0, 6).reverse();
+  const spacing = Math.min(205, 840 / recent.length);
+  const top = 801 - (recent.length - 1) * spacing / 2;
+  recent.forEach(({ date, label }, i) => {
+    const y = top + spacing * i;
+    ctx.fillStyle = '#9D5536';
+    ctx.font = `500 26px ${SANS_FONT}`;
+    ctx.fillText(date, WIDTH / 2, y - 22);
+    ctx.fillStyle = '#1F2220';
+    ctx.font = `600 40px ${SERIF_FONT}`;
+    ctx.fillText(label, WIDTH / 2, y + 35, 890);
+  });
+  ctx.fillStyle = '#3D5B4D';
+  ctx.font = `600 30px ${SERIF_FONT}`;
+  ctx.fillText(lang === 'zh' ? 'TwoNook  ·  两个人的安静角落' : 'TwoNook  ·  A quiet nook for two.', WIDTH / 2, 1324);
+  return { title, filename: 'twonook-memories.png', dataUrl: canvas.toDataURL('image/png') };
+}
+
+
+// Keep private card inputs separate from the room snapshot and shareable invitations.
+export function generateSeatRecoveryCard(
+  lang: Lang, roomId: string, seatCode: string, hasPasscode: boolean
+): ExportedPolaroid | null {
+  if (!/^[a-z0-9]{6,12}$/i.test(roomId) || !/^\d{4}$/.test(seatCode)) return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  drawPaperBackdrop(ctx);
+  drawMiniWindowsillArt(ctx, WIDTH / 2, 165);
+  const zh = lang === 'zh';
+  const title = zh ? '我的个人恢复卡' : 'My seat recovery card';
+  const line = (text: string, y: number, size: number, color: string, font = SANS_FONT) => {
+    ctx.textAlign = 'center';
+    ctx.font = `600 ${size}px ${font}`;
+    ctx.fillStyle = color;
+    ctx.fillText(text, WIDTH / 2, y, 885);
+  };
+  const green = '#3D5B4D';
+  const ink = '#1F2220';
+  const clay = '#9D5536';
+  line(title, 326, 64, green, SERIF_FONT);
+  line(zh ? '仅限本人保存 · 请勿转发' : 'For your eyes only · Do not share', 400, 34, clay);
+  drawRoundedRect(ctx, 105, 475, 870, 485, 42);
+  ctx.fillStyle = '#E5EEE8';
+  ctx.fill();
+  line(zh ? '房号' : 'Room code', 555, 34, green);
+  line(roomId.toUpperCase(), 651, 83, ink, 'monospace');
+  ctx.fillStyle = '#BDCEC3';
+  ctx.fillRect(176, 713, 728, 2);
+  line(zh ? '本房应急座位码' : 'Personal seat key', 793, 34, green);
+  line(seatCode.split('').join(' '), 902, 105, ink, 'monospace');
+  line(zh ? '打开 twonook.com，选择「找回角落」' : 'Open twonook.com and choose Recover', 1070, 39, green);
+  line(zh ? '输入房号，再用座位码回到原座位。' : 'Enter your room code, then your seat key.', 1140, 35, ink);
+  line(hasPasscode
+    ? (zh ? '这个角落还需要单独输入角落口令。' : 'You’ll also need the separate room passcode.')
+    : (zh ? '如设有角落口令，请另行保管。' : 'Keep any room passcode separately.'), 1205, 30, clay);
+  line(zh ? 'TwoNook  ·  两个人的安静角落' : 'TwoNook  ·  A quiet nook for two.', 1324, 31, green, SERIF_FONT);
+  const dataUrl = canvas.toDataURL('image/png');
+  if (!dataUrl.startsWith('data:image/png')) return null;
+  return { title, privateSaveOnly: true, filename: 'twonook-private-seat.png', dataUrl };
 }

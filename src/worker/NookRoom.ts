@@ -1,3 +1,7 @@
+import { VALID_AVATARS, clampText } from './fields';
+import { hasSeatCredential, reconcileVault, type VaultRecord } from './vault';
+import { nameRequest, challengeRequest, personalAlarm, personalRequest } from './personalKey';
+import { validToken } from './seat';
 import { DurableObject } from 'cloudflare:workers';
 import type {
   AvatarId,
@@ -42,6 +46,7 @@ import type {
   SyncHoldState,
   TimeCapsule,
   VaultRoomEntry,
+  VaultSeatStatus,
   WallNote,
   WhisperNote,
   WindowSceneId,
@@ -80,11 +85,17 @@ interface RoomMetaStored {
   festiveTheme?: FestiveThemeId;
 }
 
-interface WsAttachment {
-  memberId: string | null;
+interface SeatAccess {
+  grant: string;
+  devices: Record<string, string>;
 }
 
-const VALID_AVATARS = new Set<AvatarId>(['cat', 'rabbit', 'bear', 'cloud', 'star', 'teacup']);
+interface WsAttachment {
+  seatToken?: string;
+  memberId: string | null;
+  verified?: true;
+}
+
 const VALID_CAT_ACCESSORIES = new Set<CatAccessoryId>(['none', 'scarf', 'bow', 'glasses', 'santa']);
 const GOMOKU_SIZE = 11;
 const GOMOKU_PRIZES: { medalEmoji: string; prizeZh: string; prizeEn: string }[] = [
@@ -181,11 +192,6 @@ const HALLWAY_DO_NAME = '__hallway_registry__';
 const VALID_REACTIONS = new Set(['heart', 'leaf', 'sparkle', 'laugh']);
 const VALID_INTENTS = new Set<HallwayIntent>(['prompt', 'rain', 'doodle', 'quiet']);
 
-function clampText(value: unknown, maxLen: number): string {
-  if (typeof value !== 'string') return '';
-  return value.trim().slice(0, maxLen);
-}
-
 async function hashPasscode(code: string): Promise<string> {
   const data = new TextEncoder().encode(`twonook:v1:${code}`);
   const digest = await crypto.subtle.digest('SHA-256', data);
@@ -199,7 +205,37 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
   private activeStrokes = new Map<string, { board: DoodleBoardId; stroke: DoodleStroke }>();
   private syncHolders = new Map<string, number>();
   private httpHeartbeats = new Map<string, number>();
-  private stateSeq = Math.floor(Date.now() % 1_000_000_000);
+  private stateSeq = 0;
+
+  // Allocate a fresh monotonically ordered epoch once per wake, without a write per stroke.
+  private get revision(): number {
+    if (!this.epoch) {
+      this.epoch = (this.getKV<number>('revision_epoch') ?? 0) + 1;
+      this.setKV('revision_epoch', this.epoch);
+    }
+    return this.epoch * 1_000_000_000 + this.stateSeq;
+  }
+
+  private epoch = 0;
+
+  private verifies(id: string, token: unknown): boolean {
+    if (!validToken(token)) return false;
+    const primary = this.getKV<string>(`seat:${id}`);
+    return primary === token || (primary === 'linked' &&
+      Object.values(this.getKV<SeatAccess>(`access:${id}`)?.devices ?? {}).includes(token));
+  }
+
+  private issueToken(id: string, token: string): void {
+    this.sql.exec('DELETE FROM kv WHERE key = ?', `access:${id}`);
+    this.setKV(`seat:${id}`, token);
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment() as WsAttachment | null;
+      if (att?.memberId === id) {
+        ws.serializeAttachment({ memberId: null });
+        ws.close(4001, 'Seat renewed');
+      }
+    }
+  }
 
   constructor(ctx: DurableObjectState, env: { NOOK_ROOMS?: DurableObjectNamespace<NookRoom> }) {
     super(ctx, env);
@@ -295,6 +331,16 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     } catch {
       return null;
     }
+  }
+
+  // Older alarms did not clean up objects without room metadata.
+  private getVaultRecord<T extends { updatedAt: number }>(key: 'vault' | 'vault_alias'): T | null {
+    const record = this.getKV<T>(key);
+    if (record && record.updatedAt + NINETY_DAYS_MS * 2 <= Date.now()) {
+      this.sql.exec('DELETE FROM kv WHERE key = ?', key);
+      return null;
+    }
+    return record;
   }
 
   private setKV(key: string, value: unknown): void {
@@ -396,7 +442,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     const set = new Set<string>();
     for (const ws of this.ctx.getWebSockets()) {
       const att = ws.deserializeAttachment() as WsAttachment | null;
-      if (att?.memberId) {
+      if (att?.verified && att.memberId) {
         set.add(att.memberId);
       }
     }
@@ -662,7 +708,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       .sort()
       .join(',');
     const holdKey = Array.from(this.syncHolders.keys()).sort().join(',');
-    return `${this.stateSeq}:${onlineKey}:${focus.active ? 1 : 0}:${unlockedCapsules}:${holdKey}`;
+    return `${this.revision}:${onlineKey}:${focus.active ? 1 : 0}:${unlockedCapsules}:${holdKey}`;
   }
 
   private buildSnapshotFor(viewerId: string): RoomSnapshot | null {
@@ -754,6 +800,9 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       vibe: meta.vibe,
       createdAt: meta.createdAt,
       rev,
+      revision: this.revision,
+      canReleaseSeat: members.length === 2 && members[0].id === viewerId &&
+        this.getKV<boolean>('allow_seat_correction') === true,
       serverNow: Date.now(),
       hasPasscode: Boolean(meta.passcodeHash),
       locked: meta.locked,
@@ -808,7 +857,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
   private broadcastSnapshots(): void {
     for (const ws of this.ctx.getWebSockets()) {
       const att = ws.deserializeAttachment() as WsAttachment | null;
-      if (!att?.memberId) continue;
+      if (!att?.verified || !att.memberId) continue;
       const snapshot = this.buildSnapshotFor(att.memberId);
       if (snapshot) {
         this.sendTo(ws, { type: 'snapshot', snapshot, selfId: att.memberId });
@@ -821,7 +870,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     for (const ws of this.ctx.getWebSockets()) {
       if (excludeWs && ws === excludeWs) continue;
       const att = ws.deserializeAttachment() as WsAttachment | null;
-      if (!att?.memberId) continue;
+      if (!att?.verified || !att.memberId) continue;
       try {
         ws.send(serialized);
       } catch {
@@ -854,7 +903,18 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
 
   async alarm(): Promise<void> {
     const meta = this.getMeta();
-    if (!meta) return;
+    if (!meta) {
+      await this.ctx.blockConcurrencyWhile(() => personalAlarm(this.ctx.storage, this.env.NOOK_ROOMS!));
+      await this.ctx.storage.delete('deadline');
+      for (const key of ['vault', 'vault_alias']) {
+        const record = this.getKV<{ updatedAt: number }>(key);
+        if (!record) continue;
+        const expiry = record.updatedAt + NINETY_DAYS_MS * 2;
+        if (expiry <= Date.now()) this.sql.exec('DELETE FROM kv WHERE key = ?', key);
+        else await this.ctx.storage.setAlarm(expiry);
+      }
+      return;
+    }
     if (this.ctx.getWebSockets().length > 0) {
       await this.ctx.storage.setAlarm(Date.now() + NINETY_DAYS_MS);
       return;
@@ -874,8 +934,214 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     }
   }
 
+  private manageSeat(input: {
+    op: 'link' | 'pull' | 'remove' | 'revoke';
+    memberId: string; grant: string; device: string; token?: string;
+  }): Response {
+    const { op, memberId, grant, device, token } = input;
+    const key = `access:${memberId}`;
+    let access = this.getKV<SeatAccess>(key);
+    const reject = () => Response.json({ ok: false });
+    if (op === 'remove' || op === 'revoke') {
+      if (access?.grant !== grant) return Response.json({ ok: true });
+      const lost = op === 'remove'
+        ? Object.entries(access.devices).filter(([id]) => id !== device).map(([, value]) => value)
+        : [access.devices[device]];
+      if (op === 'remove') {
+        this.setKV(`seat:${memberId}`, access.devices[device] ?? 'released');
+        this.sql.exec('DELETE FROM kv WHERE key = ?', key);
+      } else {
+        delete access.devices[device];
+        this.setKV(key, access);
+      }
+      for (const ws of this.ctx.getWebSockets()) {
+        const att = ws.deserializeAttachment() as WsAttachment | null;
+        if (att?.memberId === memberId && (!att.seatToken || lost.includes(att.seatToken))) {
+          ws.serializeAttachment({ memberId: null });
+          ws.close(4001, 'Device removed');
+        }
+      }
+      return Response.json({ ok: true });
+    }
+    const meta = this.getMeta();
+    if (!meta || (access && access.grant !== grant)) return reject();
+    const members = this.getMembers();
+    const self = members.find(m => m.id === memberId);
+    if (!self) return reject();
+    if (op === 'link') {
+      if (!validToken(token) || !this.verifies(memberId, token)) return reject();
+      if (access && access.devices[device] !== token) return reject();
+      if (!access) {
+        access = { grant, devices: { [device]: token } };
+        this.setKV(`seat:${memberId}`, 'linked');
+        this.setKV(key, access);
+      }
+    }
+    if (!access) return reject();
+    if (!access.devices[device]) {
+      access.devices[device] = crypto.randomUUID();
+      this.setKV(key, access);
+    }
+    return Response.json({ ok: true, entry: {
+      memberId, seatToken: access.devices[device], nickname: self.nickname, avatar: self.avatar,
+      partnerName: members.find(m => m.id !== memberId)?.nickname, vibe: meta.vibe,
+    } });
+  }
+
+  private async vaultAliasRequest(request: Request, url: URL): Promise<Response> {
+    // Cloud Nook Book Memorable Alias + PIN pointer (rate-limited against brute force)
+    if (url.pathname === '/internal/vault-alias/bind' && request.method === 'POST') {
+      let body: { alias?: string; pin?: string; recoveryCode?: string; changeOnly?: boolean };
+      try {
+        body = (await request.json()) as { alias?: string; pin?: string; recoveryCode?: string; changeOnly?: boolean };
+      } catch {
+        return Response.json({ ok: false, error: 'Invalid JSON' }, { status: 400 });
+      }
+      const alias = clampText(body.alias, 24);
+      const pin = clampText(body.pin, 6);
+      const recoveryCode = clampText(body.recoveryCode, 12).toUpperCase();
+      if (alias.length < 2 || !/^\d{4,6}$/.test(pin) || !recoveryCode) {
+        return Response.json({ ok: false, errorCode: 'INVALID_PIN', error: 'Invalid alias or PIN' }, { status: 400 });
+      }
+
+      type AliasRecord = {
+        alias: string;
+        pinSalt: string;
+        pinHash: string;
+        recoveryCode: string;
+        failCount: number;
+        lockedUntil: number;
+        updatedAt: number;
+      };
+      const now = Date.now();
+      const existing = this.getVaultRecord<AliasRecord>('vault_alias');
+      if (body.changeOnly && (!existing || existing.recoveryCode !== recoveryCode)) {
+        return Response.json({ok:false, errorCode:'INVALID_CODE'}, {status:403});
+      }
+      if (existing) {
+        if (existing.recoveryCode === recoveryCode) {
+          if (body.changeOnly && await hashPasscode(`${existing.pinSalt}:${pin}`) === existing.pinHash) {
+            return Response.json({ok:false, errorCode:'PIN_UNCHANGED'}, {status:400});
+          }
+          const pinSalt = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+          const pinHash = await hashPasscode(`${pinSalt}:${pin}`);
+          this.setKV('vault_alias', {
+            alias,
+            pinSalt,
+            pinHash,
+            recoveryCode,
+            failCount: 0,
+            lockedUntil: 0,
+            updatedAt: now,
+          } satisfies AliasRecord);
+          await this.ctx.storage.setAlarm(now + NINETY_DAYS_MS * 2);
+          if (body.changeOnly) return Response.json({ok:true});
+          return Response.json({ ok: true, alias, recoveryCode, updated: true });
+        }
+        // A different book must go through preview and explicit restore.
+        return Response.json(
+          { ok: false, errorCode: 'ALIAS_TAKEN', error: 'Alias already linked' },
+          { status: 409 }
+        );
+      }
+
+      const pinSalt = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+      const pinHash = await hashPasscode(`${pinSalt}:${pin}`);
+      this.setKV('vault_alias', {
+        alias,
+        pinSalt,
+        pinHash,
+        recoveryCode,
+        failCount: 0,
+        lockedUntil: 0,
+        updatedAt: now,
+      } satisfies AliasRecord);
+      await this.ctx.storage.setAlarm(now + NINETY_DAYS_MS * 2);
+      return Response.json({ ok: true, alias, recoveryCode, created: true }, { status: 201 });
+    }
+
+    if (url.pathname === '/internal/vault-alias/resolve' && request.method === 'POST') {
+      let body: { pin?: string };
+      try {
+        body = (await request.json()) as { pin?: string };
+      } catch {
+        return Response.json({ ok: false, error: 'Invalid JSON' }, { status: 400 });
+      }
+      const pin = clampText(body.pin, 6);
+      if (!/^\d{4,6}$/.test(pin)) {
+        return Response.json({ ok: false, errorCode: 'INVALID_PIN', error: 'PIN must be 4–6 digits' }, { status: 400 });
+      }
+      type AliasRecord = {
+        alias: string;
+        pinSalt: string;
+        pinHash: string;
+        recoveryCode: string;
+        failCount: number;
+        lockedUntil: number;
+        updatedAt: number;
+      };
+      const now = Date.now();
+      const existing = this.getVaultRecord<AliasRecord>('vault_alias');
+      if (!existing) {
+        return Response.json(
+          { ok: false, errorCode: 'ALIAS_NOT_FOUND', error: 'No Cloud Nook Book found for this name' },
+          { status: 404 }
+        );
+      }
+      if (existing.lockedUntil > now) {
+        return Response.json(
+          { ok: false, errorCode: 'RATE_LIMITED', error: 'Too many wrong attempts, please wait 15 minutes' },
+          { status: 429 }
+        );
+      }
+      const checkHash = await hashPasscode(`${existing.pinSalt}:${pin}`);
+      if (checkHash !== existing.pinHash) {
+        const nextFail = (existing.failCount ?? 0) + 1;
+        this.setKV('vault_alias', {
+          ...existing,
+          failCount: nextFail >= 5 ? 0 : nextFail,
+          lockedUntil: nextFail >= 5 ? now + 15 * 60 * 1000 : 0,
+        });
+        return Response.json(
+          {
+            ok: false,
+            errorCode: nextFail >= 5 ? 'RATE_LIMITED' : 'PIN_INVALID',
+            error: nextFail >= 5 ? 'Too many wrong attempts, locked for 15 minutes' : 'Incorrect PIN',
+          },
+          { status: nextFail >= 5 ? 429 : 403 }
+        );
+      }
+      this.setKV('vault_alias', { ...existing, failCount: 0, lockedUntil: 0, updatedAt: now });
+      await this.ctx.storage.setAlarm(now + NINETY_DAYS_MS * 2);
+      return Response.json({
+        ok: true,
+        alias: existing.alias,
+        recoveryCode: existing.recoveryCode,
+      });
+    }
+
+    return new Response(null, {status:404});
+  }
+
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
+
+    if (url.pathname === '/internal/key-name' || url.pathname === '/internal/personal-key' || url.pathname === '/internal/key-challenge') {
+      // Serialize one identity's bounded batch, including WebAuthn verification and revocations.
+      return this.ctx.blockConcurrencyWhile(async () => {
+        try {
+          if (url.pathname === '/internal/key-name') return await nameRequest(this.ctx.storage, request);
+          return url.pathname === '/internal/key-challenge'
+            ? await challengeRequest(this.ctx.storage, request)
+            : await personalRequest(this.ctx.storage, this.env.NOOK_ROOMS!, request);
+        } catch {
+          return Response.json({ ok: false, error: 'INVALID' }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
+        }
+      });
+    }
+    if (url.pathname === '/internal/key-seat' && request.method === 'POST') {
+      return this.manageSeat(await request.json());
+    }
 
     // Internal feedback inbox endpoints (only invoked on singleton '__feedback_inbox__' DO)
     if (url.pathname === '/internal/feedback' && request.method === 'POST') {
@@ -896,7 +1162,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       if (content.length < 2) {
         return Response.json({ ok: false, error: 'Feedback is too short' }, { status: 400 });
       }
-      const validCategories = new Set<FeedbackCategory>(['idea', 'bug', 'love']);
+      const validCategories = new Set<FeedbackCategory>(['idea', 'bug', 'love', 'report']);
       const category: FeedbackCategory = validCategories.has(body.category as FeedbackCategory)
         ? (body.category as FeedbackCategory)
         : 'idea';
@@ -1016,24 +1282,42 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       return Response.json({ ok: true });
     }
 
+    // Internal only. Checking a backup must not join, refresh presence or extend room lifetime.
+    if (url.pathname === '/internal/seat/check' && request.method === 'POST') {
+      const { memberId, seatToken, tokens } = await request.json<{ memberId: string; seatToken?: string; tokens?: string[] }>();
+      const member = this.getMeta() && this.getMembers().find(m => m.id === memberId);
+      const index = member ? (tokens ?? [seatToken]).findIndex(token => this.verifies(memberId, token)) : -1;
+      if (index < 0 || !member) return Response.json({ verified: false, index: -1 });
+      return Response.json({
+        verified: true, index, nickname: member.nickname,
+        linked: this.getKV<string>(`seat:${memberId}`) === 'linked',
+      });
+    }
+
     // Cloud Nook Book (Zero-signup personal room list + seat credential vault)
     if (url.pathname === '/internal/vault/sync' && request.method === 'POST') {
       let body: {
         rooms?: VaultRoomEntry[];
         removedRoomIds?: string[];
         createIfMissing?: boolean;
+        preview?: boolean;
+        targetRoomId?: string;
+        checkSeats?: boolean;
       };
       try {
         body = (await request.json()) as {
           rooms?: VaultRoomEntry[];
           removedRoomIds?: string[];
           createIfMissing?: boolean;
+          preview?: boolean;
+          targetRoomId?: string;
+          checkSeats?: boolean;
         };
       } catch {
         return Response.json({ ok: false, error: 'Invalid JSON' }, { status: 400 });
       }
 
-      const existing = this.getKV<{ rooms: VaultRoomEntry[]; updatedAt: number }>('vault');
+      const existing = this.getVaultRecord<VaultRecord>('vault');
       if (!existing && !body.createIfMissing) {
         return Response.json(
           { ok: false, errorCode: 'VAULT_NOT_FOUND', error: 'Recovery code not found' },
@@ -1042,221 +1326,62 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       }
 
       const now = Date.now();
-      const map = new Map<string, VaultRoomEntry>();
-      if (existing && Array.isArray(existing.rooms)) {
-        for (const r of existing.rooms) {
-          if (r && typeof r.roomId === 'string' && /^[a-z0-9]{6,12}$/i.test(r.roomId)) {
-            map.set(r.roomId.toLowerCase(), { ...r, roomId: r.roomId.toLowerCase() });
+      if (body.preview) {
+        const rooms = existing?.rooms ?? [];
+        const id = body.targetRoomId;
+        let targetSeat: VaultSeatStatus | undefined;
+        if (typeof id === 'string' && /^[a-z0-9]{6,12}$/i.test(id)) {
+          const target = rooms.find((room) => room.roomId.toLowerCase() === id.toLowerCase());
+          if (!target) targetSeat = 'missing';
+          else if (!hasSeatCredential(target)) targetSeat = 'needs_key';
+          else {
+            targetSeat = 'unchecked';
+            const ns = this.env.NOOK_ROOMS;
+            if (ns) {
+              try {
+                const res = await ns.get(ns.idFromName(id.toLowerCase())).fetch('https://nook.internal/internal/seat/check', {
+                  method: 'POST',
+                  body: JSON.stringify({ memberId: target.memberId, seatToken: target.seatToken }),
+                });
+                if (res.ok) targetSeat = (await res.json<{ verified: boolean }>()).verified ? 'verified' : 'expired';
+              } catch {
+                // Keep the book available even when the selected room cannot be reached.
+              }
+            }
           }
         }
+        return Response.json({ ok: true, count: rooms.length, credentialCount: rooms.filter(hasSeatCredential).length, targetSeat });
       }
-
-      if (Array.isArray(body.rooms)) {
-        for (const raw of body.rooms.slice(0, 30)) {
-          if (!raw || typeof raw.roomId !== 'string' || !/^[a-z0-9]{6,12}$/i.test(raw.roomId)) {
-            continue;
+      // Serialize read/check/write so a late merge cannot undo a removal or a newer credential.
+      return this.ctx.blockConcurrencyWhile(async () => {
+        const current = this.getVaultRecord<VaultRecord>('vault');
+        if (!current && !body.createIfMissing) {
+          return Response.json({ ok: false, errorCode: 'VAULT_NOT_FOUND' }, { status: 404 });
+        }
+        const full = body.checkSeats === true;
+        const { record, seatStates, linkedElsewhere } = await reconcileVault(
+          current, body.rooms, body.removedRoomIds, Date.now(), full,
+          async (id, memberId, tokens) => {
+            const ns = this.env.NOOK_ROOMS!;
+            const res = await ns.get(ns.idFromName(id)).fetch('https://nook.internal/internal/seat/check', {
+              method: 'POST', body: JSON.stringify({ memberId, tokens }), signal: AbortSignal.timeout(8000),
+            });
+            if (!res.ok) throw Error('Seat check unavailable');
+            return res.json<{index: number; nickname?: string; linked?: boolean}>();
           }
-          const cleanId = raw.roomId.toLowerCase();
-          const prev = map.get(cleanId);
-          const incomingVisited =
-            typeof raw.lastVisitedAt === 'number' && Number.isFinite(raw.lastVisitedAt)
-              ? raw.lastVisitedAt
-              : now;
-          const cleanAvatar =
-            raw.avatar && VALID_AVATARS.has(raw.avatar) ? raw.avatar : prev?.avatar;
-          const incomingIsNewer = !prev || incomingVisited >= prev.lastVisitedAt;
-
-          map.set(cleanId, {
-            roomId: cleanId,
-            partnerName:
-              (incomingIsNewer ? clampText(raw.partnerName, 24) : prev.partnerName) ||
-              prev?.partnerName ||
-              clampText(raw.partnerName, 24) ||
-              undefined,
-            customLabel:
-              raw.customLabel !== undefined && incomingIsNewer
-                ? clampText(raw.customLabel, 20) || undefined
-                : prev?.customLabel || clampText(raw.customLabel, 20) || undefined,
-            vibe: clampText(raw.vibe, 16) || prev?.vibe || undefined,
-            lastVisitedAt: Math.max(prev?.lastVisitedAt ?? 0, incomingVisited),
-            memberId:
-              (incomingIsNewer ? clampText(raw.memberId, 48) : prev.memberId) ||
-              prev?.memberId ||
-              clampText(raw.memberId, 48) ||
-              undefined,
-            nickname:
-              (incomingIsNewer ? clampText(raw.nickname, 24) : prev.nickname) ||
-              prev?.nickname ||
-              clampText(raw.nickname, 24) ||
-              undefined,
-            avatar: cleanAvatar,
-          });
-        }
-      }
-
-      if (Array.isArray(body.removedRoomIds)) {
-        for (const rid of body.removedRoomIds) {
-          if (typeof rid === 'string') {
-            map.delete(rid.trim().toLowerCase());
-          }
-        }
-      }
-
-      const merged = Array.from(map.values())
-        .sort((a, b) => b.lastVisitedAt - a.lastVisitedAt)
-        .slice(0, 30);
-
-      this.setKV('vault', { rooms: merged, updatedAt: now });
-      // Keep personal nook book alive for 180 days from last sync
-      await this.ctx.storage.setAlarm(now + NINETY_DAYS_MS * 2);
-
-      return Response.json({ ok: true, rooms: merged, updatedAt: now });
-    }
-
-    // Cloud Nook Book Memorable Alias + PIN pointer (rate-limited against brute force)
-    if (url.pathname === '/internal/vault-alias/bind' && request.method === 'POST') {
-      let body: { alias?: string; pin?: string; recoveryCode?: string };
-      try {
-        body = (await request.json()) as { alias?: string; pin?: string; recoveryCode?: string };
-      } catch {
-        return Response.json({ ok: false, error: 'Invalid JSON' }, { status: 400 });
-      }
-      const alias = clampText(body.alias, 24);
-      const pin = clampText(body.pin, 6);
-      const recoveryCode = clampText(body.recoveryCode, 12).toUpperCase();
-      if (alias.length < 2 || !/^\d{4,6}$/.test(pin) || !recoveryCode) {
-        return Response.json({ ok: false, errorCode: 'INVALID_PIN', error: 'Invalid alias or PIN' }, { status: 400 });
-      }
-
-      type AliasRecord = {
-        alias: string;
-        pinSalt: string;
-        pinHash: string;
-        recoveryCode: string;
-        failCount: number;
-        lockedUntil: number;
-        updatedAt: number;
-      };
-      const now = Date.now();
-      const existing = this.getKV<AliasRecord>('vault_alias');
-      if (existing) {
-        if (existing.recoveryCode === recoveryCode) {
-          const pinSalt = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
-          const pinHash = await hashPasscode(`${pinSalt}:${pin}`);
-          this.setKV('vault_alias', {
-            alias,
-            pinSalt,
-            pinHash,
-            recoveryCode,
-            failCount: 0,
-            lockedUntil: 0,
-            updatedAt: now,
-          } satisfies AliasRecord);
-          await this.ctx.storage.setAlarm(now + NINETY_DAYS_MS * 2);
-          return Response.json({ ok: true, alias, recoveryCode, updated: true });
-        }
-        if (existing.lockedUntil > now) {
-          return Response.json(
-            { ok: false, errorCode: 'RATE_LIMITED', error: 'Too many attempts, please wait 15 minutes' },
-            { status: 429 }
-          );
-        }
-        const checkHash = await hashPasscode(`${existing.pinSalt}:${pin}`);
-        if (checkHash === existing.pinHash) {
-          this.setKV('vault_alias', { ...existing, failCount: 0, lockedUntil: 0, updatedAt: now });
-          await this.ctx.storage.setAlarm(now + NINETY_DAYS_MS * 2);
-          return Response.json({
-            ok: true,
-            alias: existing.alias,
-            recoveryCode: existing.recoveryCode,
-            matchedExisting: true,
-          });
-        }
-        const nextFail = (existing.failCount ?? 0) + 1;
-        this.setKV('vault_alias', {
-          ...existing,
-          failCount: nextFail >= 5 ? 0 : nextFail,
-          lockedUntil: nextFail >= 5 ? now + 15 * 60 * 1000 : 0,
+        );
+        this.setKV('vault', record);
+        await this.ctx.storage.setAlarm(record.updatedAt + NINETY_DAYS_MS * 2);
+        return Response.json({
+          ok: true, rooms: record.rooms, updatedAt: record.updatedAt,
+          ...(full || Object.keys(seatStates).length ? { seatStates, linkedElsewhere } : {}),
         });
-        return Response.json(
-          { ok: false, errorCode: 'ALIAS_TAKEN', error: 'Alias already claimed with a different PIN' },
-          { status: 409 }
-        );
-      }
-
-      const pinSalt = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
-      const pinHash = await hashPasscode(`${pinSalt}:${pin}`);
-      this.setKV('vault_alias', {
-        alias,
-        pinSalt,
-        pinHash,
-        recoveryCode,
-        failCount: 0,
-        lockedUntil: 0,
-        updatedAt: now,
-      } satisfies AliasRecord);
-      await this.ctx.storage.setAlarm(now + NINETY_DAYS_MS * 2);
-      return Response.json({ ok: true, alias, recoveryCode, created: true }, { status: 201 });
-    }
-
-    if (url.pathname === '/internal/vault-alias/resolve' && request.method === 'POST') {
-      let body: { pin?: string };
-      try {
-        body = (await request.json()) as { pin?: string };
-      } catch {
-        return Response.json({ ok: false, error: 'Invalid JSON' }, { status: 400 });
-      }
-      const pin = clampText(body.pin, 6);
-      if (!/^\d{4,6}$/.test(pin)) {
-        return Response.json({ ok: false, errorCode: 'INVALID_PIN', error: 'PIN must be 4–6 digits' }, { status: 400 });
-      }
-      type AliasRecord = {
-        alias: string;
-        pinSalt: string;
-        pinHash: string;
-        recoveryCode: string;
-        failCount: number;
-        lockedUntil: number;
-        updatedAt: number;
-      };
-      const now = Date.now();
-      const existing = this.getKV<AliasRecord>('vault_alias');
-      if (!existing) {
-        return Response.json(
-          { ok: false, errorCode: 'ALIAS_NOT_FOUND', error: 'No Cloud Nook Book found for this name' },
-          { status: 404 }
-        );
-      }
-      if (existing.lockedUntil > now) {
-        return Response.json(
-          { ok: false, errorCode: 'RATE_LIMITED', error: 'Too many wrong attempts, please wait 15 minutes' },
-          { status: 429 }
-        );
-      }
-      const checkHash = await hashPasscode(`${existing.pinSalt}:${pin}`);
-      if (checkHash !== existing.pinHash) {
-        const nextFail = (existing.failCount ?? 0) + 1;
-        this.setKV('vault_alias', {
-          ...existing,
-          failCount: nextFail >= 5 ? 0 : nextFail,
-          lockedUntil: nextFail >= 5 ? now + 15 * 60 * 1000 : 0,
-        });
-        return Response.json(
-          {
-            ok: false,
-            errorCode: nextFail >= 5 ? 'RATE_LIMITED' : 'PIN_INVALID',
-            error: nextFail >= 5 ? 'Too many wrong attempts, locked for 15 minutes' : 'Incorrect PIN',
-          },
-          { status: nextFail >= 5 ? 429 : 403 }
-        );
-      }
-      this.setKV('vault_alias', { ...existing, failCount: 0, lockedUntil: 0, updatedAt: now });
-      await this.ctx.storage.setAlarm(now + NINETY_DAYS_MS * 2);
-      return Response.json({
-        ok: true,
-        alias: existing.alias,
-        recoveryCode: existing.recoveryCode,
       });
+    }
+
+    if (request.method === 'POST' && (url.pathname === '/internal/vault-alias/bind' || url.pathname === '/internal/vault-alias/resolve')) {
+      // An in-flight verification must not restore a superseded PIN hash after a change.
+      return this.ctx.blockConcurrencyWhile(() => this.vaultAliasRequest(request, url));
     }
 
     // Internal init endpoint called by Worker when creating a room
@@ -1264,6 +1389,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       const body = (await request.json()) as {
         roomId: string;
         memberId: string;
+        seatToken: string;
         nickname: string;
         avatar: AvatarId;
         vibe: RelationshipVibe;
@@ -1303,6 +1429,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       const nickname = clampText(body.nickname, 24) || 'Guest';
       const avatar = VALID_AVATARS.has(body.avatar) ? body.avatar : 'cat';
 
+      this.issueToken(body.memberId, body.seatToken);
+      this.setKV('allow_seat_correction', !body.isPublicHallway && !body.initialPrompt && !body.initialWhisper);
       const creatorSeatCode = this.generateSeatCode(new Set());
       this.sql.exec(
         'INSERT OR REPLACE INTO members (id, nickname, avatar, mood, joined_at, last_seen_at, seat_code) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -1423,7 +1551,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       const members = this.getMembers();
       const onlineCount = members.filter((m) => m.online).length;
       const viewerId = clampText(url.searchParams.get('viewerId'), 48);
-      const isMemberViewer = Boolean(viewerId && members.some((m) => m.id === viewerId));
+      const isMemberViewer = Boolean(viewerId && this.verifies(viewerId, request.headers.get('X-Seat-Token')) && members.some((m) => m.id === viewerId));
       const partnerMember = isMemberViewer ? members.find((m) => m.id !== viewerId) ?? null : null;
       const partnerOnline =
         members.length >= 2 &&
@@ -1476,7 +1604,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           )
       );
       const soundscape = this.getSoundscape();
-      const latestW = this.getWhispers()[0] ?? null;
+      const latestW = isMemberViewer ? this.getWhispers()[0] ?? null : null;
       const recentNudge = isMemberViewer ? this.getRecentNudge() : null;
       const isPrivateSealed = !isMemberViewer && (members.length >= 2 || meta.locked);
       const res: RoomMetaResponse = {
@@ -1615,9 +1743,12 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         return recordFail('SEAT_CODE_INVALID', 'Personal seat code does not match');
       }
 
+      const seatToken = crypto.randomUUID();
+      this.issueToken(byCode.member.id, seatToken);
       this.setKV('reclaim_guard', { failCount: 0, lockedUntil: 0 });
       return Response.json({
         ok: true,
+        seatToken,
         memberId: byCode.member.id,
         nickname: byCode.member.nickname,
         avatar: byCode.member.avatar,
@@ -1656,7 +1787,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       if (!memberId) {
         return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Missing memberId' }, { status: 400 });
       }
-      const exists = this.getMembers().some((m) => m.id === memberId);
+      const exists = this.verifies(memberId, request.headers.get('X-Seat-Token')) && this.getMembers().some((m) => m.id === memberId);
       if (!exists) {
         return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Not a member' }, { status: 403 });
       }
@@ -1696,7 +1827,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       if (!memberId || !msg || msg.type === 'join' || msg.type === 'ping') {
         return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Invalid action' }, { status: 400 });
       }
-      const isMember = this.getMembers().some((m) => m.id === memberId);
+      const isMember = this.verifies(memberId, request.headers.get('X-Seat-Token')) && this.getMembers().some((m) => m.id === memberId);
       if (!isMember) {
         return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Must join first' }, { status: 403 });
       }
@@ -1756,14 +1887,14 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         this.sendTo(ws, { type: 'error', code: res.code, message: res.message });
         return;
       }
-      ws.serializeAttachment({ memberId: res.memberId } satisfies WsAttachment);
+      ws.serializeAttachment({ memberId: res.memberId, verified: true, seatToken: msg.seatToken } satisfies WsAttachment);
       this.broadcastSnapshots();
       return;
     }
 
     const att = ws.deserializeAttachment() as WsAttachment | null;
     const memberId = att?.memberId;
-    if (!memberId) {
+    if (!att?.verified || !memberId) {
       this.sendTo(ws, { type: 'error', code: 'BAD_REQUEST', message: 'Must join first' });
       return;
     }
@@ -1792,6 +1923,10 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     let catPetted: { byId: string; byName: string; at: number } | undefined;
     let sillPoked: SillPokeEvent | undefined;
 
+    // Correction is available only for untouched new rooms. Existing rooms default closed.
+    if (msg.type !== 'release_partner_seat' && this.getKV<boolean>('allow_seat_correction')) {
+      this.setKV('allow_seat_correction', false);
+    }
     switch (msg.type) {
       case 'update_profile': {
         const nickname = clampText(msg.nickname, 24);
@@ -2287,8 +2422,13 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         const sender = members.find((m) => m.id === memberId);
         if (!sender) break;
 
+        const noteId = validToken(msg.requestId) ? `${memberId}:${msg.requestId}` : crypto.randomUUID().slice(0, 10);
+        if ([...this.sql.exec('SELECT id FROM whisper_notes WHERE id = ?', noteId)].length) {
+          this.broadcastSnapshots();
+          break;
+        }
         const whisper: WhisperNote = {
-          id: crypto.randomUUID().slice(0, 10),
+          id: noteId,
           authorId: sender.id,
           authorName: sender.nickname,
           authorAvatar: sender.avatar,
@@ -2490,10 +2630,12 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
 
       case 'release_partner_seat': {
         const members = this.getMembers();
-        if (members.length < 2) break;
+        if (members.length !== 2 || members[0].id !== memberId ||
+            !this.getKV<boolean>('allow_seat_correction')) break;
         const partner = members.find((m) => m.id !== memberId);
         if (!partner || partner.online) break;
         this.sql.exec('DELETE FROM members WHERE id = ?', partner.id);
+        this.issueToken(partner.id, 'released');
         this.httpHeartbeats.delete(partner.id);
         if (meta.locked) {
           meta.locked = false;
@@ -2551,10 +2693,11 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         if (!quiz || quiz.roundId !== msg.roundId) break;
         const pack = resolveQuizPack(quiz.quizId, quiz.questionIds);
         if (!pack) break;
+        if (quiz.revealed || quiz.submittedIds.includes(memberId)) break;
         const cleanPicks = Array.isArray(msg.picks)
           ? msg.picks.slice(0, pack.questions.length).map((p) => clampText(p, 8))
           : [];
-        if (cleanPicks.length < pack.questions.length || cleanPicks.some((p) => !p)) break;
+        if (pack.questions.some((q, i) => !q.options.some(o => o.id === cleanPicks[i]))) break;
 
         quiz.answers[memberId] = cleanPicks;
         if (!quiz.submittedIds.includes(memberId)) {
@@ -3084,6 +3227,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         code:
           | 'PASSCODE_REQUIRED'
           | 'PASSCODE_INVALID'
+          | 'SEAT_REQUIRED'
           | 'ROOM_LOCKED'
           | 'ROOM_FULL'
           | 'DUPLICATE_NICKNAME'
@@ -3099,10 +3243,24 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       return { ok: false, code: 'BAD_REQUEST', message: 'Missing nickname or memberId' };
     }
 
+    if (!validToken(msg.seatToken) || !/^[a-z0-9]{8,48}$/i.test(memberId)) {
+      return { ok: false, code: 'SEAT_REQUIRED', message: 'Verify your personal seat code' };
+    }
+    // Read membership after awaiting crypto so concurrent HTTP and WS joins see the same seat.
+    const candidateHash = meta.passcodeHash ? await hashPasscode(clampText(msg.passcode, 4)) : null;
+    const current = this.getMeta();
+    if (!current) return { ok: false, code: 'BAD_REQUEST', message: 'Room unavailable' };
+    meta = current;
     const existingRows = this.getMemberRowsWithCodes();
     const existingMembers = existingRows.map((x) => x.member);
     const isReturning = existingMembers.some((m) => m.id === memberId);
 
+    const mayJoin = isReturning
+      ? this.verifies(memberId, msg.seatToken)
+      : msg.newSeat && !this.getKV<string>(`seat:${memberId}`);
+    if (!mayJoin) {
+      return { ok: false, code: 'SEAT_REQUIRED', message: 'Verify your personal seat code' };
+    }
     if (!isReturning) {
       if (meta.locked) {
         return { ok: false, code: 'ROOM_LOCKED', message: 'This nook is locked to its two members' };
@@ -3126,8 +3284,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         if (!provided) {
           return { ok: false, code: 'PASSCODE_REQUIRED', message: 'Passcode required' };
         }
-        const providedHash = await hashPasscode(provided);
-        if (providedHash !== meta.passcodeHash) {
+        if (candidateHash !== meta.passcodeHash) {
           return { ok: false, code: 'PASSCODE_INVALID', message: 'Incorrect 4-digit passcode' };
         }
       }
@@ -3147,6 +3304,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         );
       }
     } else {
+      this.issueToken(memberId, msg.seatToken);
       const usedCodes = new Set(existingRows.map((r) => r.seatCode));
       const newSeatCode = this.generateSeatCode(usedCodes);
       this.sql.exec(
