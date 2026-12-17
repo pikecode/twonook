@@ -17,6 +17,7 @@ import {
   ChevronDown,
   Mountain,
   Share2,
+  SlidersHorizontal,
   Sparkles,
   SunMoon,
   TreePine,
@@ -97,29 +98,29 @@ function formatGentleAway(lang: Lang, lastSeenAt: number | undefined, nowMs: num
   if (!lastSeenAt || lastSeenAt <= 0) {
     return compact
       ? t(lang, '暂离', 'away')
-      : t(lang, '暂时离开 · 留盏灯等 TA', 'Away · lamp stays on');
+      : t(lang, '暂时离开 · 留盏灯', 'Away · lamp on');
   }
   const diffSec = Math.max(0, Math.floor((nowMs - lastSeenAt) / 1000));
   if (diffSec < 120) {
     return compact
       ? t(lang, '刚刚还在', 'just here')
-      : t(lang, '刚刚还在 · 留盏灯等 TA', 'Just stepped away');
+      : t(lang, '刚刚来过', 'Just here');
   }
   const mins = Math.floor(diffSec / 60);
   if (mins < 60) {
     return compact
       ? t(lang, `${mins}分钟前来过`, `${mins}m ago`)
-      : t(lang, `${mins} 分钟前来过`, `Here ${mins}m ago`);
+      : t(lang, `${mins} 分钟前来过`, `${mins}m ago`);
   }
   const hrs = Math.floor(mins / 60);
   if (hrs < 24) {
     return compact
       ? t(lang, `${hrs}小时前来过`, `${hrs}h ago`)
-      : t(lang, `${hrs} 小时前来过`, `Here ${hrs}h ago`);
+      : t(lang, `${hrs} 小时前来过`, `${hrs}h ago`);
   }
   return compact
     ? t(lang, '暂离', 'away')
-    : t(lang, '暂时离开 · 留盏灯等 TA', 'Away · lamp stays on');
+    : t(lang, '暂时离开 · 留盏灯', 'Away · lamp on');
 }
 
 export function WindowsillStage({
@@ -155,8 +156,27 @@ export function WindowsillStage({
   const [skyOverride, setSkyOverride] = useState<SkyOverride>('auto');
   const [aromaGlow, setAromaGlow] = useState(false);
   const [treeSparkle, setTreeSparkle] = useState(false);
+  const [decorOpen, setDecorOpen] = useState(false);
+  const [moodOpen, setMoodOpen] = useState(false);
+  const [hasPokedSill, setHasPokedSill] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('twonook:sill-tip-dismissed:v1') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [nowTick, setNowTick] = useState(() => Date.now());
   const isChristmas = festiveTheme === 'christmas';
+
+  const markSillTipSeen = () => {
+    if (hasPokedSill) return;
+    setHasPokedSill(true);
+    try {
+      localStorage.setItem('twonook:sill-tip-dismissed:v1', '1');
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowTick(Date.now()), 20_000);
@@ -164,6 +184,7 @@ export function WindowsillStage({
   }, []);
 
   const handleTapAroma = () => {
+    markSillTipSeen();
     setAromaGlow(true);
     triggerHaptic(10);
     onPokeSill('aroma');
@@ -171,6 +192,7 @@ export function WindowsillStage({
   };
 
   const handleTapTree = () => {
+    markSillTipSeen();
     setTreeSparkle(true);
     triggerHaptic(12);
     onPokeSill('tree');
@@ -302,7 +324,7 @@ export function WindowsillStage({
   }
 
   return (
-    <section className="nook-card rounded-[24px] overflow-hidden transition-colors duration-500">
+    <section className="nook-stage rounded-[24px] overflow-hidden transition-colors duration-500">
       {/* Top Illustrated SVG Windowsill */}
       <div className="relative select-none">
         <svg
@@ -1206,36 +1228,35 @@ export function WindowsillStage({
           </div>
         )}
 
-        {/* Top-left Quiet Keepsake Emblem (Compact & translucent so the windowsill breathes!) */}
+        {/* Minimal Canvas Overlays: 1 Quiet Keepsake Emblem + 1 Scene/Decor Toggle (>=36px tap targets) */}
         <button
           type="button"
           onClick={onOpenKeepsakes}
-          className="absolute top-2 left-2 flex items-center gap-1 min-h-[30px] max-w-[44%] px-2.5 rounded-full text-[11px] font-medium backdrop-blur-md transition-transform active:scale-95 cursor-pointer"
+          className="absolute top-2.5 left-2.5 flex items-center gap-1.5 min-h-[36px] max-w-[54%] px-3 rounded-full text-xs font-medium backdrop-blur-md transition-transform active:scale-95 cursor-pointer"
           style={{
-            backgroundColor: isDark ? 'rgba(28,31,29,0.68)' : 'rgba(253,251,247,0.78)',
+            backgroundColor: isDark ? 'rgba(25,28,26,0.72)' : 'rgba(253,251,247,0.82)',
             color: 'var(--ink)',
             border: '1px solid var(--border-warm)',
           }}
         >
-          <Sparkles className="w-3 h-3 shrink-0" style={{ color: 'var(--terracotta)' }} />
+          <Sparkles className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--terracotta)' }} />
           <span className="truncate">{t(lang, currentMilestone.title.zh, currentMilestone.title.en)}</span>
         </button>
 
-        {/* Top-right Quick Audio Mute (when playing) + Sky Mood Pill */}
-        <div className="absolute top-2 right-2 flex items-center gap-1">
+        <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
           {soundscape.active && (
             <button
               type="button"
               onClick={onToggleMute}
               aria-label={localMuted ? t(lang, '取消本地静音', 'Unmute local sound') : t(lang, '本地静音', 'Mute local sound')}
-              className="flex min-h-[30px] px-2 rounded-full text-[11px] font-medium backdrop-blur-md items-center gap-1 cursor-pointer transition-transform active:scale-95"
+              className="flex min-h-[36px] px-2.5 rounded-full text-xs font-medium backdrop-blur-md items-center gap-1 cursor-pointer transition-transform active:scale-95"
               style={{
-                backgroundColor: isDark ? 'rgba(28,31,29,0.68)' : 'rgba(253,251,247,0.78)',
+                backgroundColor: isDark ? 'rgba(25,28,26,0.72)' : 'rgba(253,251,247,0.82)',
                 color: localMuted ? 'var(--ink-faint)' : 'var(--sage)',
                 border: '1px solid var(--border-warm)',
               }}
             >
-              {localMuted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
+              {localMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
               <span>
                 {soundscape.track === 'rain' && t(lang, '细雨', 'Rain')}
                 {soundscape.track === 'ocean' && t(lang, '海浪', 'Ocean')}
@@ -1253,45 +1274,53 @@ export function WindowsillStage({
 
           <button
             type="button"
-            onClick={cycleSky}
-            title={t(lang, '轻点切换窗外天色', 'Switch window sky mood')}
-            aria-label={t(
-              lang,
-              `切换窗外天色（当前：${SKY_LABELS[skyOverride].zh}）`,
-              `Switch window sky mood (current: ${SKY_LABELS[skyOverride].en})`
-            )}
-            className="inline-flex items-center gap-1 min-h-[30px] px-2 rounded-full text-[11px] font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95"
+            onClick={() => setDecorOpen((v) => !v)}
+            aria-expanded={decorOpen}
+            aria-label={t(lang, '装扮窗台与切换窗景', 'Customize window sky, scene and decor')}
+            className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-full text-xs font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95"
             style={{
-              backgroundColor: isDark ? 'rgba(28,31,29,0.68)' : 'rgba(253,251,247,0.78)',
-              color: 'var(--ink-soft)',
-              border: '1px solid var(--border-warm)',
+              backgroundColor: decorOpen
+                ? 'var(--sage-fill)'
+                : isDark
+                ? 'rgba(25,28,26,0.72)'
+                : 'rgba(253,251,247,0.82)',
+              color: decorOpen ? 'var(--on-sage)' : 'var(--ink-soft)',
+              border: `1px solid ${decorOpen ? 'var(--sage-fill)' : 'var(--border-warm)'}`,
             }}
           >
-            <SunMoon className="w-3 h-3 shrink-0" />
-            <span>{t(lang, SKY_LABELS[skyOverride].zh, SKY_LABELS[skyOverride].en)}</span>
+            <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+            <span>{t(lang, '窗景', 'View')}</span>
           </button>
         </div>
+      </div>
 
-        {/* Bottom-left Window View & Festive Switchers (slim & airy so curtain/sill stay open!) */}
-        <div className="absolute bottom-2 left-2 flex items-center gap-1">
+      {/* Progressive Disclosure Window Decor Toolbar (Sky / Scene / Festive — cleanly off the artwork!) */}
+      {decorOpen && (
+        <div
+          className="px-3.5 py-2.5 flex items-center gap-1.5 flex-wrap"
+          style={{
+            backgroundColor: 'var(--bg-muted)',
+            borderTop: '1px solid var(--border-warm)',
+          }}
+        >
+          <button
+            type="button"
+            onClick={cycleSky}
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full text-xs font-medium cursor-pointer transition-transform active:scale-95"
+            style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink)' }}
+          >
+            <SunMoon className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--amber)' }} />
+            <span>{t(lang, `天色：${SKY_LABELS[skyOverride].zh}`, `Sky: ${SKY_LABELS[skyOverride].en}`)}</span>
+          </button>
+
           <button
             type="button"
             onClick={cycleScene}
-            title={t(lang, '轻点切换窗外风景（同步给对方）', 'Switch shared window view')}
-            aria-label={t(
-              lang,
-              `切换窗外风景（当前：${SCENE_LABELS[windowScene].zh}）`,
-              `Switch window scene (current: ${SCENE_LABELS[windowScene].en})`
-            )}
-            className="inline-flex items-center gap-1 min-h-[26px] px-2 rounded-full text-[11px] font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95"
-            style={{
-              backgroundColor: isDark ? 'rgba(28,31,29,0.62)' : 'rgba(253,251,247,0.74)',
-              color: 'var(--ink-soft)',
-              border: '1px solid var(--border-warm)',
-            }}
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full text-xs font-medium cursor-pointer transition-transform active:scale-95"
+            style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink)' }}
           >
-            <Mountain className="w-3 h-3 shrink-0" />
-            <span>{t(lang, SCENE_LABELS[windowScene].zh, SCENE_LABELS[windowScene].en)}</span>
+            <Mountain className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--sage)' }} />
+            <span>{t(lang, `窗外：${SCENE_LABELS[windowScene].zh}`, `View: ${SCENE_LABELS[windowScene].en}`)}</span>
           </button>
 
           <button
@@ -1301,33 +1330,32 @@ export function WindowsillStage({
               triggerHaptic(10);
               onToggleFestive(isChristmas ? 'none' : 'christmas');
             }}
-            title={t(lang, '开启或收起窗台圣诞装扮（双端同步）', 'Toggle shared Christmas windowsill decor')}
-            className="inline-flex items-center gap-1 min-h-[26px] px-2 rounded-full text-[11px] font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95"
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full text-xs font-medium cursor-pointer transition-transform active:scale-95"
             style={{
-              backgroundColor: isChristmas
-                ? isDark
-                  ? 'rgba(184,86,69,0.35)'
-                  : 'rgba(250,237,232,0.92)'
-                : isDark
-                ? 'rgba(28,31,29,0.72)'
-                : 'rgba(253,251,247,0.82)',
+              backgroundColor: isChristmas ? 'var(--terracotta-soft)' : 'var(--bg-card)',
               color: isChristmas ? 'var(--terracotta)' : 'var(--ink-soft)',
-              border: `1px solid ${isChristmas ? 'var(--terracotta)' : 'var(--border-warm)'}`,
+              border: isChristmas ? '1px solid var(--terracotta)' : '1px solid transparent',
             }}
           >
-            <TreePine className="w-3 h-3 shrink-0" />
-            <span>{t(lang, '圣诞', 'Xmas')}</span>
+            <TreePine className="w-3.5 h-3.5 shrink-0" />
+            <span>{isChristmas ? t(lang, '圣诞装扮 · 开', 'Xmas · On') : t(lang, '圣诞装扮', 'Xmas')}</span>
           </button>
         </div>
-      </div>
+      )}
 
-      {/* Presence Strip: Both Members + Quick Mood Selector */}
-      <div className="px-3.5 py-3 sm:px-5 space-y-2.5" style={{ borderTop: '1px solid var(--border-warm)' }}>
+      {/* Presence Strip: Both Members (Tap Self card to expand 4 Mood chips inline!) */}
+      <div className="px-3.5 py-3 sm:px-4 space-y-2.5" style={{ borderTop: '1px solid var(--border-warm)' }}>
         <div className="grid grid-cols-2 gap-2">
-          {/* Self Card */}
-          <div
-            className="flex items-center gap-2.5 p-2.5 rounded-2xl"
-            style={{ backgroundColor: 'var(--bg-muted)' }}
+          {/* Self Card — Tappable to pick current mood without crowding the default view */}
+          <button
+            type="button"
+            onClick={() => setMoodOpen((v) => !v)}
+            aria-expanded={moodOpen}
+            className="flex items-center gap-2.5 p-2.5 rounded-2xl text-left cursor-pointer transition-colors"
+            style={{
+              backgroundColor: moodOpen ? 'var(--sage-soft)' : 'var(--bg-muted)',
+              border: `1px solid ${moodOpen ? 'var(--sage)' : 'transparent'}`,
+            }}
           >
             <div className="relative shrink-0">
               <AvatarIcon avatar={selfMember?.avatar ?? 'cat'} size={36} />
@@ -1335,24 +1363,27 @@ export function WindowsillStage({
                 className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2"
                 style={{
                   backgroundColor: '#4D8B66',
-                  '--tw-ring-color': 'var(--bg-muted)',
+                  '--tw-ring-color': moodOpen ? 'var(--sage-soft)' : 'var(--bg-muted)',
                 } as React.CSSProperties}
               />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1">
                 <span className="text-sm font-semibold truncate">{selfMember?.nickname ?? 'You'}</span>
-                <span className="text-[11px] px-1.5 py-0.5 rounded-full" style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-soft)' }}>
+                <span className="text-[11px] px-1.5 py-0.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-soft)' }}>
                   {t(lang, '我', 'Me')}
                 </span>
               </div>
-              <p className="text-xs truncate" style={{ color: 'var(--ink-soft)' }}>
-                {selfMember && getMoodMeta(selfMember.mood)
-                  ? `${getMoodMeta(selfMember.mood)!.emoji} ${t(lang, getMoodMeta(selfMember.mood)!.zh, getMoodMeta(selfMember.mood)!.en)}`
-                  : t(lang, '在窗台待着', 'In the nook')}
+              <p className="text-xs truncate flex items-center gap-0.5" style={{ color: 'var(--ink-soft)' }}>
+                <span className="truncate">
+                  {selfMember && getMoodMeta(selfMember.mood)
+                    ? `${getMoodMeta(selfMember.mood)!.emoji} ${t(lang, getMoodMeta(selfMember.mood)!.zh, getMoodMeta(selfMember.mood)!.en)}`
+                    : t(lang, '点此设状态', 'Set mood')}
+                </span>
+                <ChevronDown className={`w-3 h-3 shrink-0 opacity-60 transition-transform ${moodOpen ? 'rotate-180' : ''}`} />
               </p>
             </div>
-          </div>
+          </button>
 
           {/* Partner Card */}
           {partnerMember ? (
@@ -1433,40 +1464,46 @@ export function WindowsillStage({
           )}
         </div>
 
-        {/* Light Mood Bubble Chips (4 passive states in one balanced row — zero orphan wrap) */}
-        <div
-          role="group"
-          aria-label={t(lang, '此刻状态', 'Current mood')}
-          className="grid grid-cols-4 gap-1.5"
-        >
-          {MOODS.map((m) => {
-            const active = selfMember?.mood === m.id;
-            return (
-              <button
-                key={m.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => onSelectMood(active ? 'none' : m.id)}
-                className="min-h-[36px] px-1.5 sm:px-2.5 rounded-full text-[11px] sm:text-xs flex items-center justify-center gap-1 transition-all cursor-pointer active:scale-95 truncate"
-                style={{
-                  backgroundColor: active ? 'var(--sage-soft)' : 'transparent',
-                  color: active ? 'var(--sage)' : 'var(--ink-soft)',
-                  border: `1px solid ${active ? 'var(--sage)' : 'var(--border-warm)'}`,
-                  fontWeight: active ? 600 : 400,
-                }}
-              >
-                <span aria-hidden="true">{m.emoji}</span>
-                <span className="truncate">{t(lang, m.zh, m.en)}</span>
-              </button>
-            );
-          })}
-        </div>
-        {/* Subtle discoverability cue for tappable windowsill props */}
-        {(isChristmas || unlockedStage >= 2) && (
-          <p className="text-[11px] text-center" style={{ color: 'var(--ink-faint)' }}>
+        {/* Progressive Disclosure Mood Picker (Appears inline when tapping Self card) */}
+        {moodOpen && (
+          <div
+            role="group"
+            aria-label={t(lang, '此刻状态', 'Current mood')}
+            className="grid grid-cols-4 gap-1.5 pt-0.5"
+          >
+            {MOODS.map((m) => {
+              const active = selfMember?.mood === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    onSelectMood(active ? 'none' : m.id);
+                    setMoodOpen(false);
+                  }}
+                  className="min-h-[38px] px-1.5 sm:px-2.5 rounded-full text-xs flex items-center justify-center gap-1 transition-all cursor-pointer active:scale-95 truncate"
+                  style={{
+                    backgroundColor: active ? 'var(--sage-soft)' : 'var(--bg-muted)',
+                    color: active ? 'var(--sage)' : 'var(--ink-soft)',
+                    border: `1px solid ${active ? 'var(--sage)' : 'transparent'}`,
+                    fontWeight: active ? 600 : 500,
+                  }}
+                >
+                  <span aria-hidden="true">{m.emoji}</span>
+                  <span className="truncate">{t(lang, m.zh, m.en)}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* First-run sill discoverability cue (auto-hides once user taps any sill prop!) */}
+        {!hasPokedSill && (isChristmas || unlockedStage >= 2) && (
+          <p className="text-xs text-center" style={{ color: 'var(--ink-faint)' }}>
             {isChristmas
-              ? t(lang, '小提示：轻点窗台上的小圣诞树与小物，双端都会亮灯发声', 'Tip: tap the mini tree & sill keepsakes — both windows respond')
-              : t(lang, '小提示：轻点窗台上的台灯、小猫或风铃，双端同步互动', 'Tip: tap the lamp, cat or wind chime on the sill to interact')}
+              ? t(lang, '轻点窗台上的小猫或圣诞树，双端都会亮灯发声', 'Tap the cat or mini tree on the sill — both windows respond')
+              : t(lang, '轻点窗台上的台灯、小猫或风铃，双端同步互动', 'Tap the lamp, cat or wind chime on the sill to interact')}
           </p>
         )}
       </div>

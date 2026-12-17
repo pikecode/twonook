@@ -154,7 +154,7 @@ export function GomokuPanel({
               <div className="text-xs font-semibold truncate">
                 {member?.nickname ?? t(lang, '等待对方入座', 'Waiting +1')}
               </div>
-              <div className="text-[10px] truncate" style={{ color: active ? color : 'var(--ink-faint)' }}>
+              <div className="text-[11px] truncate" style={{ color: active ? color : 'var(--ink-faint)' }}>
                 {active
                   ? member?.id === selfId
                     ? t(lang, '轮到你落子啦', 'Your turn!')

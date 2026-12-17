@@ -20,14 +20,14 @@
 }
 
 :root {
-  --bg-paper: #F6F1E8;
+  --bg-paper: #F2ECE1;
   --bg-card: #FDFBF7;
-  --bg-muted: #ECE5D9;
-  --bg-subtle: #E2D9C9;
+  --bg-muted: #E9E1D3;
+  --bg-subtle: #DFD5C3;
   --ink: #1F2220;
   --ink-soft: #57534B;
-  --ink-faint: #6A655C;
-  --placeholder: #6B665D;
+  --ink-faint: #615C54;
+  --placeholder: #615C54;
 
   /* Foreground text/icon accents (all >= 4.5:1 on paper/card/soft) */
   --terracotta: #9D5536;
@@ -44,16 +44,17 @@
   --amber-soft: #F3E9D8;
 
   --canvas-surface: #FAF6EF;
-  --border-warm: rgba(58, 66, 60, 0.14);
-  --shadow-card: 0 8px 24px -16px rgba(34, 30, 22, 0.14);
+  --border-warm: rgba(58, 66, 60, 0.13);
+  --shadow-card: 0 10px 28px -14px rgba(34, 30, 22, 0.14), 0 1px 2px rgba(34, 30, 22, 0.04);
+  --shadow-stage: 0 16px 36px -18px rgba(34, 30, 22, 0.18), 0 2px 6px rgba(34, 30, 22, 0.04);
   --focus-ring: #3D5B4D;
 }
 
 :root[data-theme="dark"] {
-  --bg-paper: #1C1F1D;
-  --bg-card: #252926;
-  --bg-muted: #2E332F;
-  --bg-subtle: #383E39;
+  --bg-paper: #191C1A;
+  --bg-card: #242825;
+  --bg-muted: #2D322E;
+  --bg-subtle: #373D38;
   --ink: #F2EDE3;
   --ink-soft: #C2BBB0;
   --ink-faint: #A49D91;
@@ -74,8 +75,9 @@
   --amber-soft: rgba(229, 181, 125, 0.16);
 
   --canvas-surface: #DDD5C7;
-  --border-warm: rgba(235, 212, 180, 0.14);
-  --shadow-card: 0 12px 30px -16px rgba(0, 0, 0, 0.45);
+  --border-warm: rgba(235, 212, 180, 0.13);
+  --shadow-card: 0 14px 32px -14px rgba(0, 0, 0, 0.48), 0 1px 2px rgba(0, 0, 0, 0.24);
+  --shadow-stage: 0 20px 44px -16px rgba(0, 0, 0, 0.56), 0 2px 8px rgba(0, 0, 0, 0.28);
   --focus-ring: #91B8A5;
 }
 
@@ -118,10 +120,19 @@ a:focus-visible,
   letter-spacing: -0.015em;
 }
 
+/* 3-tier surface system: elevated focal stage, calm paper card, and borderless editorial ground */
+.nook-stage {
+  background-color: var(--bg-card);
+  box-shadow: var(--shadow-stage);
+}
+
 .nook-card {
   background-color: var(--bg-card);
-  border: 1px solid var(--border-warm);
   box-shadow: var(--shadow-card);
+}
+
+.nook-editorial-band {
+  border-top: 1px solid var(--border-warm);
 }
 
 .no-scrollbar {

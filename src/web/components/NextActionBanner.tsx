@@ -127,19 +127,11 @@ export function NextActionBanner({
       };
     }
 
-    // 6. Calm default suggestion — 1 gentle invitation to play
-    return {
-      icon: Zap,
-      tone: 'sage' as const,
-      text: t(
-        lang,
-        '不知道先玩啥？30 秒默契 5 连测、你画我猜或五子棋都在「一起玩」',
-        'Try a 30s 5-round quiz, Pictionary, or Gomoku in Play'
-      ),
-      cta: t(lang, '一起玩', 'Play'),
-      target: { tab: 'play' as const, playMode: 'quiz' as const },
-    };
+    // No pending live action — return null instead of adding idle noise!
+    return null;
   })();
+
+  if (!suggestion) return null;
 
   const Icon = suggestion.icon;
   const isUrgent = suggestion.tone === 'terracotta';

@@ -464,7 +464,7 @@ export function NookListContent({
                       )}
                       {!isCurrent && partnerOnline && (
                         <span
-                          className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0"
+                          className="text-[11px] font-semibold px-1.5 py-0.5 rounded-full shrink-0"
                           style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}
                         >
                           {t(lang, '在线', 'Online')}
@@ -472,7 +472,7 @@ export function NookListContent({
                       )}
                       {!partnerJoined && meta?.exists && (
                         <span
-                          className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0"
+                          className="text-[11px] font-semibold px-1.5 py-0.5 rounded-full shrink-0"
                           style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}
                         >
                           {t(lang, '待接受', 'Invited')}

@@ -459,7 +459,7 @@ export function JoinRoomView({
           </div>
         </div>
 
-        <div className="nook-card rounded-[24px] p-5 sm:p-7 space-y-5">
+        <div className="nook-stage rounded-[24px] p-5 sm:p-7 space-y-5">
           {loading ? (
             <div className="py-10 text-center text-sm" style={{ color: 'var(--ink-soft)' }}>
               {t(lang, '正在推开窗台的门…', 'Opening the nook door...')}
@@ -558,6 +558,7 @@ export function JoinRoomView({
                 isDark={isDark}
                 initialRain={Boolean(meta.soundscapeActive && meta.soundscapeTrack === 'rain')}
                 compact
+                frameless
                 showRainToggle={false}
               />
 
@@ -818,7 +819,7 @@ export function JoinRoomView({
                           }}
                         >
                           <AvatarIcon avatar={a.id} size={28} />
-                          <span className="text-[10px]" style={{ color: 'var(--ink-soft)' }}>
+                          <span className="text-[11px]" style={{ color: 'var(--ink-soft)' }}>
                             {t(lang, a.zh, a.en)}
                           </span>
                         </button>
@@ -882,7 +883,7 @@ export function JoinRoomView({
 
               {meta.vibe === 'icebreaker' && (
                 <div
-                  className="flex items-center justify-center gap-1.5 text-[11px] text-center leading-relaxed px-2"
+                  className="flex items-center justify-center gap-1.5 text-xs text-center leading-relaxed px-2"
                   style={{ color: 'var(--ink-faint)' }}
                 >
                   <ShieldCheck className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--sage)' }} />
@@ -895,21 +896,21 @@ export function JoinRoomView({
                   </span>
                 </div>
               )}
-
-              {hostName && (
-                <button
-                  type="button"
-                  onClick={() => setShowReclaim(true)}
-                  className="w-full min-h-[38px] text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                  style={{ color: 'var(--ink-soft)' }}
-                >
-                  <UserCheck className="w-3.5 h-3.5" style={{ color: 'var(--sage)' }} />
-                  {t(lang, `我就是房主「${hostName}」换了浏览器回来？验证回原座位`, `Are you ${hostName} on a new browser? Verify seat`)}
-                </button>
-              )}
             </form>
           )}
         </div>
+
+        {!loading && meta?.exists && !meta.locked && (meta.memberCount ?? 0) < 2 && !showReclaim && hostName && (
+          <button
+            type="button"
+            onClick={() => setShowReclaim(true)}
+            className="w-full min-h-[38px] text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            style={{ color: 'var(--ink-faint)' }}
+          >
+            <UserCheck className="w-3.5 h-3.5" style={{ color: 'var(--sage)' }} />
+            {t(lang, `我就是房主「${hostName}」换了浏览器回来？验证回原座位`, `Are you ${hostName} on a new browser? Verify seat`)}
+          </button>
+        )}
       </div>
 
       {showVaultModal && (

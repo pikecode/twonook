@@ -14,7 +14,7 @@ import type {
   RoomMember,
 } from '@shared/protocol';
 import { type ExportedPolaroid, generatePromptPolaroid } from '@web/lib/polaroidExport';
-import { Check, Copy, Download, Edit3, Lock, PenLine, RefreshCw, Send, Share2, Sparkles, Zap } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Copy, Download, Edit3, Lock, PenLine, RefreshCw, Send, Share2, Sparkles, Zap } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
 import { SyncQuizPanel } from './SyncQuizPanel';
 
@@ -108,6 +108,7 @@ export function BlindPromptPanel({
   const [confirmCustomReplace, setConfirmCustomReplace] = useState(false);
   const [packSwitchHint, setPackSwitchHint] = useState<string | null>(null);
   const [showCustomInput, setShowCustomInput] = useState(false);
+  const [showPackDrawer, setShowPackDrawer] = useState(false);
   const [customDraft, setCustomDraft] = useState('');
   const [showHistory, setShowHistory] = useState(false);
   const typingTimeoutRef = useRef<number | null>(null);
@@ -432,164 +433,181 @@ export function BlindPromptPanel({
         />
       ) : (
         <>
-          {/* Pack Selector + Custom Prompt Toggle (Zero KPI Badge) */}
-          <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3">
-        <div>
-          <h2 className="font-serif-editorial text-lg font-semibold flex items-center gap-2">
-            <Sparkles className="w-4 h-4" style={{ color: 'var(--terracotta)' }} />
-            {t(lang, '盲盒默契翻牌', 'Blind Prompt Flip')}
-          </h2>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--ink-soft)' }}>
-            {t(
-              lang,
-              '各自悄悄作答，两人都锁好答案的瞬间同时翻牌，并可存下拍立得留念',
-              'Answer privately — both cards flip together once locked, ready to save as a Polaroid'
-            )}
-          </p>
-        </div>
-
-        {/* 7 Curated Packs (116 Bilingual Prompts with Permanent Deduplication & Progress!) */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-          {PROMPT_PACKS.map((pack) => {
-            const active = selectedPack === pack.id && !showCustomInput;
-            const isQuick = pack.id === 'quickpick';
-            const isHoliday = pack.id === 'christmas';
-            const packCards = getPromptsByPack(pack.id);
-            const doneInPack = packCards.filter((c) => permanentSeenPromptSet.has(c.id)).length;
-            const packAllDone = packCards.length > 0 && doneInPack >= packCards.length;
-            return (
+          {/* Compact 1-Line Pack Switcher & Custom Question Bar (Question Card sits right below at the top!) */}
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <button
-                key={pack.id}
                 type="button"
-                aria-pressed={active}
-                onClick={() => handleSelectPack(pack.id as Exclude<PromptPackId, 'custom'>)}
-                className={`min-h-[54px] p-2.5 rounded-xl text-left transition-all cursor-pointer active:scale-[0.97] ${
-                  isHoliday ? 'col-span-2 sm:col-span-3' : ''
-                }`}
+                aria-expanded={showPackDrawer}
+                onClick={() => setShowPackDrawer((v) => !v)}
+                className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-full text-xs font-semibold cursor-pointer transition-colors"
                 style={{
-                  backgroundColor: active
-                    ? 'var(--sage-soft)'
-                    : isHoliday
-                      ? 'var(--terracotta-soft)'
-                      : 'var(--bg-muted)',
-                  border: `1.5px solid ${
-                    active ? 'var(--sage)' : isHoliday ? 'var(--terracotta)' : 'transparent'
-                  }`,
+                  backgroundColor: showPackDrawer ? 'var(--sage-soft)' : 'var(--bg-card)',
+                  color: showPackDrawer ? 'var(--sage)' : 'var(--ink)',
+                  boxShadow: '0 1px 4px rgba(0,0,0,0.05)',
                 }}
               >
-                <div className="flex items-center justify-between gap-1">
-                  <span
-                    className="text-xs font-semibold truncate"
-                    style={{ color: active ? 'var(--sage)' : isHoliday ? 'var(--terracotta)' : 'var(--ink)' }}
-                  >
-                    {t(lang, pack.label.zh, pack.label.en)}
-                  </span>
-                  <div className="flex items-center gap-1 shrink-0">
-                    {doneInPack > 0 && (
-                      <span
-                        className="text-[10px] font-semibold tabular-nums px-1.5 py-0.5 rounded-full"
-                        style={{
-                          backgroundColor: packAllDone ? 'var(--sage-fill)' : 'var(--bg-card)',
-                          color: packAllDone ? 'var(--on-sage)' : 'var(--sage)',
-                        }}
-                      >
-                        {packAllDone ? '✓' : `${doneInPack}/${packCards.length}`}
-                      </span>
-                    )}
-                    {!packAllDone && (isQuick || isHoliday) && (
-                      <span
-                        className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
-                        style={{
-                          backgroundColor: isHoliday ? 'var(--bg-card)' : 'var(--terracotta-soft)',
-                          color: 'var(--terracotta)',
-                        }}
-                      >
-                        {isHoliday ? t(lang, '节日限定', 'Holiday') : t(lang, '免打字', 'Tap')}
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <div className="text-[11px] mt-0.5 line-clamp-1" style={{ color: 'var(--ink-soft)' }}>
-                  {packAllDone
-                    ? t(lang, `本包 ${packCards.length} 题已全部聊完 ✨`, `All ${packCards.length} cards completed ✨`)
-                    : t(lang, pack.tagline.zh, pack.tagline.en)}
-                </div>
+                <Sparkles className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--terracotta)' }} />
+                <span>
+                  {(() => {
+                    const activeMeta = PROMPT_PACKS.find((p) => p.id === selectedPack);
+                    return activeMeta
+                      ? `${t(lang, activeMeta.label.zh, activeMeta.label.en)} (${selectedPackStats.done}/${selectedPackStats.total})`
+                      : t(lang, '切换题库', 'Switch pack');
+                  })()}
+                </span>
+                {showPackDrawer ? <ChevronUp className="w-3.5 h-3.5 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 shrink-0" />}
               </button>
-            );
-          })}
-        </div>
 
-        {selectedPackStats.allDone && !showCustomInput && (
-          <div
-            className="rounded-xl px-3 py-2 text-xs leading-relaxed"
-            style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}
-          >
-            {t(
-              lang,
-              `✨ 这一套 ${selectedPackStats.total} 题你们都聊完啦！可以切换其它题包，或点「自己出题」写专属问题。`,
-              `✨ You’ve completed all ${selectedPackStats.total} cards in this pack! Try another pack or write your own prompt.`
-            )}
-          </div>
-        )}
-
-        {packSwitchHint && (
-          <p role="status" className="text-xs px-1" style={{ color: 'var(--sage)' }}>
-            {packSwitchHint}
-          </p>
-        )}
-
-        {/* Custom Question Composer */}
-        <div>
-          <button
-            type="button"
-            onClick={() => setShowCustomInput((v) => !v)}
-            className="inline-flex items-center gap-1.5 min-h-[36px] text-xs font-medium cursor-pointer"
-            style={{ color: 'var(--sage)' }}
-          >
-            <PenLine className="w-3.5 h-3.5" />
-            {showCustomInput
-              ? t(lang, '收起自定义出题', 'Close custom prompt')
-              : t(lang, '想问点更私人的？自己出一道盲答题', 'Want to ask your own? Write a custom prompt')}
-          </button>
-
-          {showCustomInput && (
-            <form onSubmit={handleLaunchCustom} className="mt-2 flex flex-col sm:flex-row gap-2">
-              <label htmlFor={customInputId} className="sr-only">
-                {t(lang, '输入自定义盲答题', 'Enter custom blind prompt')}
-              </label>
-              <input
-                id={customInputId}
-                type="text"
-                maxLength={140}
-                value={customDraft}
-                onChange={(e) => setCustomDraft(e.target.value)}
-                placeholder={t(lang, '写下想一起盲答的问题（如：明天最想吃什么？）', 'Type any question for both of you to answer blindly...')}
-                className="flex-1 min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm"
-                style={{
-                  backgroundColor: 'var(--bg-muted)',
-                  color: 'var(--ink)',
-                  border: '1px solid var(--border-warm)',
-                }}
-              />
               <button
-                type="submit"
-                disabled={!customDraft.trim()}
-                className="min-h-[44px] px-4 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer disabled:opacity-45 shrink-0"
+                type="button"
+                onClick={() => {
+                  setShowCustomInput((v) => !v);
+                  if (!showCustomInput) setShowPackDrawer(false);
+                }}
+                className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-full text-xs font-semibold cursor-pointer"
                 style={{
-                  backgroundColor: confirmCustomReplace ? 'var(--terracotta-fill)' : 'var(--sage-fill)',
-                  color: confirmCustomReplace ? 'var(--on-terracotta)' : 'var(--on-sage)',
+                  backgroundColor: showCustomInput ? 'var(--sage-soft)' : 'var(--bg-muted)',
+                  color: 'var(--sage)',
                 }}
               >
-                {confirmCustomReplace
-                  ? t(lang, '再点确认替换当前题', 'Tap again to replace')
-                  : t(lang, '发到桌面', 'Deal card')}
+                <PenLine className="w-3.5 h-3.5" />
+                <span>{showCustomInput ? t(lang, '收起出题', 'Close') : t(lang, '自己出题', 'Custom Q')}</span>
               </button>
-            </form>
-          )}
-        </div>
-      </section>
+            </div>
 
-      {/* Active Blind Prompt Card */}
+            {showPackDrawer && (
+              <div className="nook-card rounded-[20px] p-3.5 space-y-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {PROMPT_PACKS.map((pack) => {
+                    const active = selectedPack === pack.id && !showCustomInput;
+                    const isQuick = pack.id === 'quickpick';
+                    const isHoliday = pack.id === 'christmas';
+                    const packCards = getPromptsByPack(pack.id);
+                    const doneInPack = packCards.filter((c) => permanentSeenPromptSet.has(c.id)).length;
+                    const packAllDone = packCards.length > 0 && doneInPack >= packCards.length;
+                    return (
+                      <button
+                        key={pack.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          handleSelectPack(pack.id as Exclude<PromptPackId, 'custom'>);
+                          setShowPackDrawer(false);
+                        }}
+                        className={`min-h-[54px] p-2.5 rounded-xl text-left transition-all cursor-pointer active:scale-[0.97] ${
+                          isHoliday ? 'col-span-2 sm:col-span-3' : ''
+                        }`}
+                        style={{
+                          backgroundColor: active
+                            ? 'var(--sage-soft)'
+                            : isHoliday
+                              ? 'var(--terracotta-soft)'
+                              : 'var(--bg-muted)',
+                          border: `1.5px solid ${
+                            active ? 'var(--sage)' : isHoliday ? 'var(--terracotta)' : 'transparent'
+                          }`,
+                        }}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span
+                            className="text-xs font-semibold truncate"
+                            style={{ color: active ? 'var(--sage)' : isHoliday ? 'var(--terracotta)' : 'var(--ink)' }}
+                          >
+                            {t(lang, pack.label.zh, pack.label.en)}
+                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {doneInPack > 0 && (
+                              <span
+                                className="text-[11px] font-semibold tabular-nums px-1.5 py-0.5 rounded-full"
+                                style={{
+                                  backgroundColor: packAllDone ? 'var(--sage-fill)' : 'var(--bg-card)',
+                                  color: packAllDone ? 'var(--on-sage)' : 'var(--sage)',
+                                }}
+                              >
+                                {packAllDone ? '✓' : `${doneInPack}/${packCards.length}`}
+                              </span>
+                            )}
+                            {!packAllDone && (isQuick || isHoliday) && (
+                              <span
+                                className="text-[11px] font-semibold px-1.5 py-0.5 rounded-full"
+                                style={{
+                                  backgroundColor: isHoliday ? 'var(--bg-card)' : 'var(--terracotta-soft)',
+                                  color: 'var(--terracotta)',
+                                }}
+                              >
+                                {isHoliday ? t(lang, '限定', 'Holiday') : t(lang, '免打字', 'Tap')}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="text-xs mt-0.5 line-clamp-1" style={{ color: 'var(--ink-soft)' }}>
+                          {packAllDone
+                            ? t(lang, `本包 ${packCards.length} 题已全部聊完 ✨`, `All ${packCards.length} completed ✨`)
+                            : t(lang, pack.tagline.zh, pack.tagline.en)}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {selectedPackStats.allDone && !showCustomInput && (
+              <div
+                className="rounded-xl px-3 py-2 text-xs leading-relaxed"
+                style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}
+              >
+                {t(
+                  lang,
+                  `✨ 这一套 ${selectedPackStats.total} 题都聊完啦！点左上角切换其他题库，或点「自己出题」。`,
+                  `✨ Completed all ${selectedPackStats.total} cards here! Switch packs or write your own prompt.`
+                )}
+              </div>
+            )}
+
+            {packSwitchHint && (
+              <p role="status" className="text-xs px-1" style={{ color: 'var(--sage)' }}>
+                {packSwitchHint}
+              </p>
+            )}
+
+            {showCustomInput && (
+              <form onSubmit={handleLaunchCustom} className="nook-card rounded-2xl p-3 flex flex-col sm:flex-row gap-2">
+                <label htmlFor={customInputId} className="sr-only">
+                  {t(lang, '输入自定义盲答题', 'Enter custom blind prompt')}
+                </label>
+                <input
+                  id={customInputId}
+                  type="text"
+                  maxLength={140}
+                  value={customDraft}
+                  onChange={(e) => setCustomDraft(e.target.value)}
+                  placeholder={t(lang, '写下想一起盲答的问题（如：明天最想吃什么？）', 'Type any question for both of you to answer blindly...')}
+                  className="flex-1 min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm"
+                  style={{
+                    backgroundColor: 'var(--bg-muted)',
+                    color: 'var(--ink)',
+                  }}
+                />
+                <button
+                  type="submit"
+                  disabled={!customDraft.trim()}
+                  className="min-h-[44px] px-4 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer disabled:opacity-45 shrink-0"
+                  style={{
+                    backgroundColor: confirmCustomReplace ? 'var(--terracotta-fill)' : 'var(--sage-fill)',
+                    color: confirmCustomReplace ? 'var(--on-terracotta)' : 'var(--on-sage)',
+                  }}
+                >
+                  {confirmCustomReplace
+                    ? t(lang, '再点确认替换当前题', 'Tap again to replace')
+                    : t(lang, '发到桌面', 'Deal card')}
+                </button>
+              </form>
+            )}
+          </section>
+
+      {/* Active Blind Prompt Card — Immediately Above the Fold! */}
       <section className="flip-perspective">
         {!promptRound || !currentQuestion ? (
           <div className="nook-card rounded-[24px] p-7 text-center space-y-4">

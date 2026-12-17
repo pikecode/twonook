@@ -183,7 +183,7 @@ export function BucketListCard({
                         >
                           {item.text}
                         </div>
-                        <div className="text-[10px] mt-0.5" style={{ color: 'var(--ink-faint)' }}>
+                        <div className="text-[11px] mt-0.5" style={{ color: 'var(--ink-faint)' }}>
                           {item.done
                             ? t(
                                 lang,

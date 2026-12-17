@@ -66,7 +66,7 @@ export function DailyFortuneCard({
               🎋 {t(lang, todayCard.titleZh, todayCard.titleEn)}
             </span>
             <span
-              className="text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0"
+              className="text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0"
               style={{
                 backgroundColor: partnerDrawn ? 'var(--sage-soft)' : 'var(--bg-card)',
                 color: partnerDrawn ? 'var(--sage)' : 'var(--ink-faint)',

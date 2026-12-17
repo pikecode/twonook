@@ -21,7 +21,6 @@ import {
   loadRecentRooms,
   loadRoomProfile,
   loadRoomSeenState,
-  loadVaultCode,
   markNudgeSeen,
   markWallNoteSeen,
   markWhisperSeen,
@@ -38,12 +37,9 @@ import {
   BookHeart,
   Brush,
   Check,
-  Cloud,
   Grid3x3,
   Home,
-  KeyRound,
   Lamp,
-  MessageSquareHeart,
   Moon,
   Palette,
   RefreshCw,
@@ -51,9 +47,9 @@ import {
   Share2,
   Sparkles,
   Sun,
+  Timer,
   Volume2,
   WifiOff,
-  X,
   Zap,
 } from 'lucide-react';
 import type { RemoteCursorState } from './DoodleWallPanel';
@@ -98,9 +94,6 @@ const CatCompanionModal = lazy(() =>
   import('./CatCompanionModal').then((m) => ({ default: m.CatCompanionModal }))
 );
 
-const FeedbackModal = lazy(() =>
-  import('./FeedbackModal').then((m) => ({ default: m.FeedbackModal }))
-);
 const InviteShareModal = lazy(() =>
   import('./InviteShareModal').then((m) => ({ default: m.InviteShareModal }))
 );
@@ -199,18 +192,11 @@ export function RoomView({
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteInitialTab, setInviteInitialTab] = useState<'text' | 'card' | undefined>(undefined);
   const [showShareSite, setShowShareSite] = useState(false);
-  const [showFeedback, setShowFeedback] = useState(false);
   const [showVaultModal, setShowVaultModal] = useState(false);
-  const [dismissedSeatTip, setDismissedSeatTip] = useState<boolean>(() => {
-    try {
-      return (
-        Boolean(loadVaultCode()) ||
-        localStorage.getItem(`twonook:seat-tip-seen:v1:${roomId.toLowerCase()}`) === '1'
-      );
-    } catch {
-      return false;
-    }
-  });
+  const [wellnessMode, setWellnessMode] = useState<'focus' | 'move'>('focus');
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : false
+  );
   const [autoOpenReclaim, setAutoOpenReclaim] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'me' | 'nook'>('me');
   const [showInviteFallback, setShowInviteFallback] = useState(false);
@@ -873,15 +859,21 @@ export function RoomView({
     };
   }, []);
 
-  const handleSwitchTab = useCallback((next: ActiveTab) => {
-    setRipples([]);
-    setActiveTab(next);
-    setVisitedTabs((prev) => (prev.has(next) ? prev : new Set([...prev, next])));
-    if (next === 'play') {
-      setVisitedPromptGroup(true);
-    }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+    setIsDesktop(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
   }, []);
+
+  useEffect(() => {
+    if (snapshot?.workoutSession?.active) {
+      setWellnessMode('move');
+    } else if (snapshot?.focus?.active) {
+      setWellnessMode('focus');
+    }
+  }, [snapshot?.workoutSession?.active, snapshot?.focus?.active]);
 
   const handleSelectPlayActivity = useCallback((next: PlayActivity) => {
     setPlayActivity(next);
@@ -890,6 +882,16 @@ export function RoomView({
     } else {
       setVisitedDoodleGroup(true);
     }
+  }, []);
+
+  const handleSwitchTab = useCallback((next: ActiveTab) => {
+    setRipples([]);
+    setActiveTab(next);
+    setVisitedTabs((prev) => (prev.has(next) ? prev : new Set([...prev, next])));
+    if (next === 'play') {
+      setVisitedPromptGroup(true);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   // Gentle background prefetch of Play tab after Home settles so switching feels instant
@@ -1135,7 +1137,6 @@ export function RoomView({
     )
   );
   const partnerMember = snapshot.members.find((m) => m.id !== selfId);
-  const medalCount = (snapshot.wallNotes ?? []).filter((n) => n.trophy?.kind === 'gomoku').length;
   const unlockedStageCount = getUnlockedStageIndex(snapshot.warmthPoints) + 1;
 
   const navTabs = [
@@ -1158,12 +1159,24 @@ export function RoomView({
   ];
 
   const playActivityItems = [
-    { id: 'quiz' as const, icon: Zap, zh: '5 连测', en: '5-Q Sync', dot: quizNeedsMyAnswer, span: 'col-span-2' },
-    { id: 'single' as const, icon: Sparkles, zh: '单题翻牌', en: 'Blind Q', dot: singleNeedsMyAnswer, span: 'col-span-2' },
-    { id: 'pictionary' as const, icon: Brush, zh: '你画我猜', en: 'Draw', dot: pictionaryNeedsMe, span: 'col-span-2' },
-    { id: 'gomoku' as const, icon: Grid3x3, zh: '五子棋', en: 'Gomoku', dot: gomokuNeedsMe, span: 'col-span-3' },
-    { id: 'free' as const, icon: Palette, zh: '自由画板', en: 'Canvas', dot: Boolean(remoteCursor), span: 'col-span-3' },
+    { id: 'quiz' as const, icon: Zap, zh: '5 连测', en: '5-Q Sync', dot: quizNeedsMyAnswer },
+    { id: 'single' as const, icon: Sparkles, zh: '单题翻牌', en: 'Blind Q', dot: singleNeedsMyAnswer },
+    { id: 'pictionary' as const, icon: Brush, zh: '你画我猜', en: 'Draw', dot: pictionaryNeedsMe },
+    { id: 'gomoku' as const, icon: Grid3x3, zh: '五子棋', en: 'Gomoku', dot: gomokuNeedsMe },
+    { id: 'free' as const, icon: Palette, zh: '自由画板', en: 'Canvas', dot: Boolean(remoteCursor) },
   ];
+
+  const handleNavTabClick = (tabId: ActiveTab) => {
+    if (tabId === 'play') {
+      // Smart-route directly to the highest-priority pending partner activity (F22)
+      if (quizNeedsMyAnswer) handleSelectPlayActivity('quiz');
+      else if (pictionaryNeedsMe) handleSelectPlayActivity('pictionary');
+      else if (gomokuNeedsMe) handleSelectPlayActivity('gomoku');
+      else if (singleNeedsMyAnswer) handleSelectPlayActivity('single');
+      else if (remoteCursor) handleSelectPlayActivity('free');
+    }
+    handleSwitchTab(tabId);
+  };
 
   return (
     <div className="min-h-screen pb-24 sm:pb-12 relative">
@@ -1257,7 +1270,7 @@ export function RoomView({
           borderBottom: '1px solid var(--border-warm)',
         }}
       >
-        <div className="max-w-2xl mx-auto px-3.5 sm:px-4 h-14 flex items-center justify-between gap-2">
+        <div className="max-w-2xl lg:max-w-5xl mx-auto px-3.5 sm:px-4 h-14 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <button
               type="button"
@@ -1302,14 +1315,26 @@ export function RoomView({
               aria-label={t(lang, '分享角落或邀请对方', 'Share nook or invite partner')}
               className="inline-flex items-center gap-1 min-h-[40px] px-3 rounded-full text-xs font-semibold cursor-pointer transition-transform active:scale-95"
               style={{
-                backgroundColor: copiedInvite ? 'var(--sage-soft)' : 'var(--terracotta-soft)',
-                color: copiedInvite ? 'var(--sage)' : 'var(--terracotta)',
+                backgroundColor: copiedInvite
+                  ? 'var(--sage-soft)'
+                  : snapshot.members.length < 2
+                  ? 'var(--terracotta-soft)'
+                  : 'var(--bg-card)',
+                color: copiedInvite
+                  ? 'var(--sage)'
+                  : snapshot.members.length < 2
+                  ? 'var(--terracotta)'
+                  : 'var(--ink-soft)',
                 border: '1px solid var(--border-warm)',
               }}
             >
               {copiedInvite ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
-              <span className="hidden xs:inline sm:inline">
-                {copiedInvite ? t(lang, '已复制', 'Copied') : t(lang, '分享', 'Share')}
+              <span>
+                {copiedInvite
+                  ? t(lang, '已复制', 'Copied')
+                  : snapshot.members.length < 2
+                  ? t(lang, '邀请', 'Invite')
+                  : t(lang, '分享', 'Share')}
               </span>
             </button>
             <button
@@ -1362,110 +1387,112 @@ export function RoomView({
         )}
       </header>
 
-      {/* Main Single-Column Sanctuary */}
-      <main className="max-w-2xl mx-auto px-3.5 sm:px-4 pt-3.5 space-y-4">
-        {/* Shared Cozy Windowsill Hero Stage (Compact Strip on Prompts & Doodle so cards sit above the fold!) */}
-        <WindowsillStage
-          lang={lang}
-          warmthPoints={snapshot.warmthPoints}
-          members={snapshot.members}
-          selfId={selfId}
-          soundscape={snapshot.soundscape}
-          localMuted={localMuted}
-          isDark={isDark}
-          compact={activeTab !== 'home'}
-          lampOn={snapshot.lampOn ?? true}
-          windowScene={snapshot.windowScene ?? 'hills'}
-          festiveTheme={snapshot.festiveTheme ?? 'none'}
-          serverClockOffset={serverClockOffset}
-          partnerLocalActiveAt={partnerLocalActiveAt}
-          partnerDrawing={Boolean(remoteCursor)}
-          catWiggling={catWiggling}
-          catBubbleText={catBubbleText}
-          catCompanion={snapshot.catCompanion}
-          copiedInvite={copiedInvite}
-          onPetCat={() => send({ type: 'pet_cat' })}
-          onOpenCatModal={() => setShowCatModal(true)}
-          onPokeSill={(target) => send({ type: 'poke_sill', target })}
-          onChangeWindowScene={(scene) => send({ type: 'set_window_scene', scene })}
-          onToggleFestive={(festiveTheme) => send({ type: 'set_festive_theme', festiveTheme })}
-          onOpenKeepsakes={() => setShowKeepsakes(true)}
-          onSelectMood={(mood) => send({ type: 'set_mood', mood })}
-          onInvitePartner={handleOpenInvite}
-          onToggleMute={handleToggleMute}
-          onExpandSill={() => handleSwitchTab('home')}
-        />
+      {/* Main Sanctuary: Single-Column on Mobile, Split Sticky Windowsill + Right Content on Desktop (lg:) */}
+      <main className="max-w-2xl lg:max-w-5xl mx-auto px-3.5 sm:px-4 pt-3.5 lg:pt-5 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start space-y-4 lg:space-y-0">
+        {/* Left Stage Column: Sticky Full Windowsill on Desktop, Collapsible Strip on Non-Home Mobile Tabs */}
+        <div className="lg:col-span-5 lg:sticky lg:top-20 space-y-3.5">
+          <WindowsillStage
+            lang={lang}
+            warmthPoints={snapshot.warmthPoints}
+            members={snapshot.members}
+            selfId={selfId}
+            soundscape={snapshot.soundscape}
+            localMuted={localMuted}
+            isDark={isDark}
+            compact={!isDesktop && activeTab !== 'home'}
+            lampOn={snapshot.lampOn ?? true}
+            windowScene={snapshot.windowScene ?? 'hills'}
+            festiveTheme={snapshot.festiveTheme ?? 'none'}
+            serverClockOffset={serverClockOffset}
+            partnerLocalActiveAt={partnerLocalActiveAt}
+            partnerDrawing={Boolean(remoteCursor)}
+            catWiggling={catWiggling}
+            catBubbleText={catBubbleText}
+            catCompanion={snapshot.catCompanion}
+            copiedInvite={copiedInvite}
+            onPetCat={() => send({ type: 'pet_cat' })}
+            onOpenCatModal={() => setShowCatModal(true)}
+            onPokeSill={(target) => send({ type: 'poke_sill', target })}
+            onChangeWindowScene={(scene) => send({ type: 'set_window_scene', scene })}
+            onToggleFestive={(festiveTheme) => send({ type: 'set_festive_theme', festiveTheme })}
+            onOpenKeepsakes={() => setShowKeepsakes(true)}
+            onSelectMood={(mood) => send({ type: 'set_mood', mood })}
+            onInvitePartner={handleOpenInvite}
+            onToggleMute={handleToggleMute}
+            onExpandSill={() => handleSwitchTab('home')}
+          />
 
-        {/* Public Hallway Waiting Banner (host can unlist anytime; auto-unlists as soon as +1 steps in) */}
-        {snapshot.isPublicHallway && snapshot.members.length < 2 && (
-          <div
-            className="rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs"
-            style={{
-              backgroundColor: 'var(--amber-soft)',
-              border: '1px solid var(--border-warm)',
-            }}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <Lamp className="w-4 h-4 shrink-0" style={{ color: 'var(--amber)' }} />
-              <span className="leading-snug" style={{ color: 'var(--ink)' }}>
-                {t(
-                  lang,
-                  '这扇窗正亮灯挂在「偶遇走廊」等有缘人（第 2 人进来后自动转为私密）',
-                  'Lit in the public Hallway — automatically turns private once someone steps in'
-                )}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => send({ type: 'update_room_settings', unlistHallway: true })}
-              className="min-h-[34px] px-3 rounded-full text-xs font-semibold shrink-0 cursor-pointer"
+          {/* Public Hallway Waiting Banner (host can unlist anytime; auto-unlists as soon as +1 steps in) */}
+          {snapshot.isPublicHallway && snapshot.members.length < 2 && (
+            <div
+              className="rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs"
               style={{
-                backgroundColor: 'var(--bg-card)',
-                color: 'var(--ink-soft)',
+                backgroundColor: 'var(--amber-soft)',
                 border: '1px solid var(--border-warm)',
               }}
             >
-              {t(lang, '撤下', 'Unlist')}
-            </button>
-          </div>
-        )}
+              <div className="flex items-center gap-2 min-w-0">
+                <Lamp className="w-4 h-4 shrink-0" style={{ color: 'var(--amber)' }} />
+                <span className="leading-snug" style={{ color: 'var(--ink)' }}>
+                  {t(
+                    lang,
+                    '这扇窗正亮灯挂在「偶遇走廊」等有缘人（第 2 人进来后自动转为私密）',
+                    'Lit in the public Hallway — automatically turns private once someone steps in'
+                  )}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => send({ type: 'update_room_settings', unlistHallway: true })}
+                className="min-h-[34px] px-3 rounded-full text-xs font-semibold shrink-0 cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--bg-card)',
+                  color: 'var(--ink-soft)',
+                }}
+              >
+                {t(lang, '撤下', 'Unlist')}
+              </button>
+            </div>
+          )}
 
-        {/* Global Autoplay Unlock Banner (Visible on ALL tabs!) */}
-        {snapshot.soundscape.active && needsAudioTap && !localMuted && (
-          <button
-            type="button"
-            onClick={handleUnlockAudio}
-            className="w-full min-h-[48px] flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl text-xs font-medium cursor-pointer transition-opacity hover:opacity-95"
-            style={{
-              backgroundColor: 'var(--sage-soft)',
-              color: 'var(--sage)',
-              border: '1px solid var(--sage)',
-            }}
-          >
-            <span className="flex items-center gap-2 text-left">
-              <Volume2 className="w-4 h-4 shrink-0" />
-              {t(
-                lang,
-                '对方点亮了窗外声音，轻点此处加入同听',
-                'Your partner turned on the soundscape — tap to listen along'
-              )}
-            </span>
-            <span
-              className="px-3 py-1 rounded-full text-xs font-semibold shrink-0"
-              style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+          {/* Global Autoplay Unlock Banner */}
+          {snapshot.soundscape.active && needsAudioTap && !localMuted && (
+            <button
+              type="button"
+              onClick={handleUnlockAudio}
+              className="w-full min-h-[48px] flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl text-xs font-medium cursor-pointer transition-opacity hover:opacity-95"
+              style={{
+                backgroundColor: 'var(--sage-soft)',
+                color: 'var(--sage)',
+                border: '1px solid var(--sage)',
+              }}
             >
-              {t(lang, '加入同听', 'Listen')}
-            </span>
-          </button>
-        )}
+              <span className="flex items-center gap-2 text-left">
+                <Volume2 className="w-4 h-4 shrink-0" />
+                {t(
+                  lang,
+                  '对方点亮了窗外声音，轻点此处加入同听',
+                  'Your partner turned on the soundscape — tap to listen along'
+                )}
+              </span>
+              <span
+                className="px-3 py-1 rounded-full text-xs font-semibold shrink-0"
+                style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+              >
+                {t(lang, '加入同听', 'Listen')}
+              </span>
+            </button>
+          )}
+        </div>
 
-        {/* Desktop 4-Tab Segmented Switcher (Hidden on mobile where Bottom Thumb-Dock takes over!) */}
+        {/* Right Interactive Column: Top 4-Tab Nav on Tablet/Desktop + Active Panel */}
+        <div className="lg:col-span-7 space-y-4">
+        {/* Desktop/Tablet 4-Tab Segmented Switcher (Mobile uses Bottom Thumb-Dock) */}
         <nav
           aria-label={t(lang, '角落模块切换', 'Nook sections')}
-          className="hidden sm:grid grid-cols-4 gap-1.5 p-1.5 rounded-[18px]"
+          className="hidden sm:grid grid-cols-4 gap-1 p-1 rounded-[18px]"
           style={{
             backgroundColor: 'var(--bg-muted)',
-            border: '1px solid var(--border-warm)',
           }}
         >
           {navTabs.map((tab) => {
@@ -1476,12 +1503,12 @@ export function RoomView({
                 key={tab.id}
                 type="button"
                 aria-current={active ? 'page' : undefined}
-                onClick={() => handleSwitchTab(tab.id)}
+                onClick={() => handleNavTabClick(tab.id)}
                 className="relative flex items-center justify-center gap-1.5 min-h-[42px] rounded-2xl text-sm font-semibold transition-all cursor-pointer"
                 style={{
                   backgroundColor: active ? 'var(--bg-card)' : 'transparent',
                   color: active ? 'var(--ink)' : 'var(--ink-soft)',
-                  boxShadow: active ? '0 2px 10px rgba(0,0,0,0.06)' : 'none',
+                  boxShadow: active ? '0 2px 8px rgba(0,0,0,0.06)' : 'none',
                 }}
               >
                 <Icon className="w-4 h-4" />
@@ -1499,7 +1526,7 @@ export function RoomView({
 
         {/* Keep panels mounted via CSS hidden so switching tabs NEVER wipes drafts or canvas! */}
 
-        {/* TAB 1: HOME (窗台) — Ultra-clean right-now companionship (~1.5 mobile screens!) */}
+        {/* TAB 1: HOME (窗台) — Ultra-clean Solo Waiting Room or 2-Person Living Sanctuary */}
         <div className={activeTab === 'home' ? 'space-y-4' : 'hidden'}>
           {snapshot.members.length < 2 ? (
             <SoloConnectCard
@@ -1584,6 +1611,7 @@ export function RoomView({
           <QuietPresencePanel
             lang={lang}
             roomVibe={snapshot.vibe}
+            soloMode={snapshot.members.length < 2}
             soundscape={snapshot.soundscape}
             recentNudge={snapshot.recentNudge}
             whispers={snapshot.whispers ?? []}
@@ -1605,19 +1633,44 @@ export function RoomView({
             }}
             onToggleMute={handleToggleMute}
           />
+
+          {/* Daily Sill Fortune belongs on the Home windowsill (only once both are seated!) */}
+          {snapshot.members.length >= 2 && (
+            <Suspense fallback={null}>
+              <DailyFortuneCard
+                lang={lang}
+                roomId={snapshot.roomId}
+                selfId={selfId}
+                members={snapshot.members}
+                dailyFortune={snapshot.dailyFortune ?? null}
+                onDrawDailyFortune={() => send({ type: 'draw_daily_fortune' })}
+              />
+            </Suspense>
+          )}
+
+          {/* Live 3-Second Sync-Hold Fireworks Easter Egg — surfaces on Home when both are online! */}
+          {partnerMember?.online && (
+            <Suspense fallback={null}>
+              <div className="nook-card rounded-[20px] p-3.5 sm:p-4">
+                <SyncHoldOrb
+                  lang={lang}
+                  selfId={selfId}
+                  members={snapshot.members}
+                  syncHold={snapshot.syncHold ?? null}
+                  onSyncHold={(holding, burst) => send({ type: 'sync_hold', holding, burst })}
+                />
+              </div>
+            </Suspense>
+          )}
         </div>
 
-        {/* TAB 2: PLAY (一起玩) — Lazy-mounted on first visit, then kept mounted via CSS hidden! */}
+        {/* TAB 2: PLAY (一起玩) — Single-row scrollable activity pill bar */}
         {visitedTabs.has('play') && (
         <div className={activeTab === 'play' ? 'space-y-4' : 'hidden'}>
           <div
             role="tablist"
             aria-label={t(lang, '一起玩项目切换', 'Choose a game')}
-            className="grid grid-cols-6 gap-1.5 p-1.5 rounded-[20px]"
-            style={{
-              backgroundColor: 'var(--bg-muted)',
-              border: '1px solid var(--border-warm)',
-            }}
+            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 -mx-0.5 px-0.5"
           >
             {playActivityItems.map((item) => {
               const Icon = item.icon;
@@ -1632,19 +1685,21 @@ export function RoomView({
                     triggerHaptic(8);
                     handleSelectPlayActivity(item.id);
                   }}
-                  className={`${item.span} relative min-h-[40px] px-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all`}
+                  className="relative min-h-[40px] px-3.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-95"
                   style={{
-                    backgroundColor: active ? 'var(--bg-card)' : 'transparent',
-                    color: active ? 'var(--terracotta)' : 'var(--ink-soft)',
-                    boxShadow: active ? '0 1px 6px rgba(0,0,0,0.06)' : 'none',
+                    backgroundColor: active ? 'var(--sage-fill)' : 'var(--bg-card)',
+                    color: active ? 'var(--on-sage)' : 'var(--ink-soft)',
+                    boxShadow: active ? 'none' : '0 1px 4px rgba(0,0,0,0.05)',
                   }}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{t(lang, item.zh, item.en)}</span>
+                  <span>{t(lang, item.zh, item.en)}</span>
                   {item.dot && (
                     <span
                       className="w-2 h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: 'var(--terracotta-fill)' }}
+                      style={{
+                        backgroundColor: active ? 'var(--on-sage)' : 'var(--terracotta-fill)',
+                      }}
                     />
                   )}
                 </button>
@@ -1743,23 +1798,57 @@ export function RoomView({
               </div>
             )}
 
-            {/* 3-Second Dual Sync-Hold Fireworks Easter Egg */}
-            <div className="nook-card rounded-[20px] p-3.5 sm:p-4">
-              <SyncHoldOrb
-                lang={lang}
-                selfId={selfId}
-                members={snapshot.members}
-                syncHold={snapshot.syncHold ?? null}
-                onSyncHold={(holding, burst) => send({ type: 'sync_hold', holding, burst })}
-              />
-            </div>
           </Suspense>
         </div>
         )}
 
-        {/* TAB 3: WELLNESS (自律) — Lazy-mounted on first visit */}
+        {/* TAB 3: WELLNESS (自律) — Single-focused 2-segment switcher (Zero 20+ button wall!) */}
         {visitedTabs.has('wellness') && (
         <div className={activeTab === 'wellness' ? 'space-y-4' : 'hidden'}>
+          <div
+            role="tablist"
+            aria-label={t(lang, '自律模式切换', 'Routine mode')}
+            className="grid grid-cols-2 gap-1 p-1 rounded-2xl"
+            style={{ backgroundColor: 'var(--bg-muted)' }}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={wellnessMode === 'focus'}
+              onClick={() => setWellnessMode('focus')}
+              className="min-h-[40px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+              style={{
+                backgroundColor: wellnessMode === 'focus' ? 'var(--bg-card)' : 'transparent',
+                color: wellnessMode === 'focus' ? 'var(--ink)' : 'var(--ink-soft)',
+                boxShadow: wellnessMode === 'focus' ? '0 1px 4px rgba(0,0,0,0.07)' : 'none',
+              }}
+            >
+              <Timer className="w-3.5 h-3.5" style={{ color: 'var(--amber)' }} />
+              <span>{t(lang, '同屏专注钟', 'Quiet Focus')}</span>
+              {snapshot.focus.active && (
+                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--sage)' }} />
+              )}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={wellnessMode === 'move'}
+              onClick={() => setWellnessMode('move')}
+              className="min-h-[40px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+              style={{
+                backgroundColor: wellnessMode === 'move' ? 'var(--bg-card)' : 'transparent',
+                color: wellnessMode === 'move' ? 'var(--ink)' : 'var(--ink-soft)',
+                boxShadow: wellnessMode === 'move' ? '0 1px 4px rgba(0,0,0,0.07)' : 'none',
+              }}
+            >
+              <Activity className="w-3.5 h-3.5" style={{ color: 'var(--terracotta)' }} />
+              <span>{t(lang, '一起运动 · 饮食', 'Move & Meals')}</span>
+              {snapshot.workoutSession?.active && (
+                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--terracotta-fill)' }} />
+              )}
+            </button>
+          </div>
+
           <Suspense
             fallback={
               <div className="nook-card rounded-[20px] p-8 text-center text-xs" style={{ color: 'var(--ink-faint)' }}>
@@ -1767,46 +1856,50 @@ export function RoomView({
               </div>
             }
           >
-            <WellnessCompanionCard
-              lang={lang}
-              selfId={selfId}
-              members={snapshot.members}
-              serverNow={snapshot.serverNow}
-              workoutSession={snapshot.workoutSession ?? null}
-              workoutLogs={snapshot.workoutLogs ?? []}
-              mealLogs={snapshot.mealLogs ?? []}
-              onWorkoutAction={(action, payload) =>
-                send({
-                  type: 'workout_action',
-                  action,
-                  activity: payload?.activity,
-                  durationSec: payload?.durationSec,
-                  note: payload?.note,
-                })
-              }
-              onWorkoutCheer={(logId) => send({ type: 'workout_cheer', logId })}
-              onMealAdd={(mealType, tag, text) => send({ type: 'meal_add', mealType, tag, text })}
-              onMealCheer={(mealId, cheer) => send({ type: 'meal_cheer', mealId, cheer })}
-              onMealDelete={(mealId) => send({ type: 'meal_delete', mealId })}
-              onPlayRecommendedTrack={(track) => handleToggleSound(track, true)}
-            />
+            <div className={wellnessMode === 'focus' ? '' : 'hidden'}>
+              <FocusTimerCard
+                lang={lang}
+                focus={snapshot.focus}
+                members={snapshot.members}
+                selfId={selfId}
+                onStartFocus={(durationSec, label) =>
+                  send({ type: 'set_focus', action: 'start', durationSec, label })
+                }
+                onStopFocus={() => send({ type: 'set_focus', action: 'stop' })}
+                onCompleteFocus={handleCompleteFocus}
+              />
+            </div>
 
-            <FocusTimerCard
-              lang={lang}
-              focus={snapshot.focus}
-              members={snapshot.members}
-              selfId={selfId}
-              onStartFocus={(durationSec, label) =>
-                send({ type: 'set_focus', action: 'start', durationSec, label })
-              }
-              onStopFocus={() => send({ type: 'set_focus', action: 'stop' })}
-              onCompleteFocus={handleCompleteFocus}
-            />
+            <div className={wellnessMode === 'move' ? '' : 'hidden'}>
+              <WellnessCompanionCard
+                lang={lang}
+                selfId={selfId}
+                members={snapshot.members}
+                serverNow={snapshot.serverNow}
+                workoutSession={snapshot.workoutSession ?? null}
+                workoutLogs={snapshot.workoutLogs ?? []}
+                mealLogs={snapshot.mealLogs ?? []}
+                onWorkoutAction={(action, payload) =>
+                  send({
+                    type: 'workout_action',
+                    action,
+                    activity: payload?.activity,
+                    durationSec: payload?.durationSec,
+                    note: payload?.note,
+                  })
+                }
+                onWorkoutCheer={(logId) => send({ type: 'workout_cheer', logId })}
+                onMealAdd={(mealType, tag, text) => send({ type: 'meal_add', mealType, tag, text })}
+                onMealCheer={(mealId, cheer) => send({ type: 'meal_cheer', mealId, cheer })}
+                onMealDelete={(mealId) => send({ type: 'meal_delete', mealId })}
+                onPlayRecommendedTrack={(track) => handleToggleSound(track, true)}
+              />
+            </div>
           </Suspense>
         </div>
         )}
 
-        {/* TAB 4: MEMORIES (记忆) — Lazy-mounted on first visit */}
+        {/* TAB 4: MEMORIES (记忆) — Pure shared keepsakes: Bucket List, Slow Letters & Inline Wall Preview */}
         {visitedTabs.has('memories') && (
         <div className={activeTab === 'memories' ? 'space-y-4' : 'hidden'}>
           <Suspense
@@ -1816,15 +1909,6 @@ export function RoomView({
               </div>
             }
           >
-            <DailyFortuneCard
-              lang={lang}
-              roomId={snapshot.roomId}
-              selfId={selfId}
-              members={snapshot.members}
-              dailyFortune={snapshot.dailyFortune ?? null}
-              onDrawDailyFortune={() => send({ type: 'draw_daily_fortune' })}
-            />
-
             <BucketListCard
               lang={lang}
               items={snapshot.bucketList ?? []}
@@ -1849,21 +1933,49 @@ export function RoomView({
             />
           </Suspense>
 
-          {/* Keepsakes & Trophy Wall Quick Summary Card */}
+          {/* Keepsakes & Trophy Wall Preview Card (Shows recent pinned drawings & medals inline!) */}
           <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3">
-            <div className="flex items-center gap-2">
-              <Award className="w-4 h-4 shrink-0" style={{ color: 'var(--terracotta)' }} />
-              <h3 className="font-serif-editorial text-base font-semibold">
-                {t(lang, '角落珍藏与荣誉奖牌', 'Keepsakes & Trophy Wall')}
-              </h3>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Award className="w-4 h-4 shrink-0" style={{ color: 'var(--terracotta)' }} />
+                <h3 className="font-serif-editorial text-base font-semibold">
+                  {t(lang, '角落珍藏与钉子板', 'Keepsakes & Pin Wall')}
+                </h3>
+              </div>
+              <span className="text-xs" style={{ color: 'var(--ink-faint)' }}>
+                {unlockedStageCount}/{WINDOWSILL_MILESTONES.length} {t(lang, '件窗台小物', 'items')}
+              </span>
             </div>
-            <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-              {t(
-                lang,
-                `窗台已自然长出 ${unlockedStageCount}/${WINDOWSILL_MILESTONES.length} 件小物，钉子板上收着 ${snapshot.wallNotes.length} 张画作与 ${medalCount} 枚五子棋奖牌。`,
-                `${unlockedStageCount}/${WINDOWSILL_MILESTONES.length} windowsill keepsakes grown · ${snapshot.wallNotes.length} pinned notes & ${medalCount} Gomoku medals.`
-              )}
-            </p>
+
+            {snapshot.wallNotes.length > 0 ? (
+              <div className="space-y-1.5">
+                {snapshot.wallNotes.slice(0, 3).map((note) => (
+                  <div
+                    key={note.id}
+                    className="rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                    style={{ backgroundColor: 'var(--bg-muted)' }}
+                  >
+                    <span className="truncate font-medium">
+                      {note.trophy
+                        ? `${note.trophy.medalEmoji} ${t(lang, note.trophy.prizeZh, note.trophy.prizeEn)} · ${note.trophy.winnerName}`
+                        : note.caption || t(lang, `${note.authorName} 的画作纸条`, `${note.authorName}'s pinned sketch`)}
+                    </span>
+                    <span className="text-xs shrink-0" style={{ color: 'var(--ink-faint)' }}>
+                      {note.authorName}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                {t(
+                  lang,
+                  `窗台已自然长出 ${unlockedStageCount}/${WINDOWSILL_MILESTONES.length} 件小物；在「一起玩」钉上画作或赢下五子棋奖牌后都会珍藏在这里。`,
+                  `${unlockedStageCount}/${WINDOWSILL_MILESTONES.length} sill keepsakes grown. Pinned sketches & Gomoku medals will appear right here.`
+                )}
+              </p>
+            )}
+
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -1871,7 +1983,7 @@ export function RoomView({
                 className="min-h-[42px] px-3 rounded-xl text-xs font-semibold cursor-pointer"
                 style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}
               >
-                {t(lang, '打开窗台标本馆', 'Sill Keepsakes')}
+                {t(lang, '窗台标本馆', 'Sill Keepsakes')}
               </button>
               <button
                 type="button"
@@ -1880,110 +1992,18 @@ export function RoomView({
                   handleSwitchTab('play');
                 }}
                 className="min-h-[42px] px-3 rounded-xl text-xs font-semibold cursor-pointer"
-                style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}
+                style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink)' }}
               >
-                {t(lang, '去看钉子板与奖牌', 'Note & Medal Wall')}
+                {t(
+                  lang,
+                  `全部纸条与奖牌（${snapshot.wallNotes.length}）`,
+                  `All Notes & Medals (${snapshot.wallNotes.length})`
+                )}
               </button>
             </div>
           </section>
-
-          {/* Quiet, Non-Intrusive Cloud Backup & Seat Key Card (Lives calmly in Memory tab instead of interrupting Home!) */}
-          {(() => {
-            const selfSeatCode = snapshot.members.find((m) => m.id === selfId)?.seatCode;
-            if (dismissedSeatTip || !selfSeatCode || loadVaultCode()) return null;
-            return (
-              <div
-                className="rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs"
-                style={{
-                  backgroundColor: 'var(--sage-soft)',
-                  border: '1px solid var(--border-warm)',
-                }}
-              >
-                <div className="min-w-0 space-y-0.5">
-                  <div className="font-semibold flex items-center gap-1.5" style={{ color: 'var(--ink)' }}>
-                    <Cloud className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--sage)' }} />
-                    <span>{t(lang, '想把这间角落永久备份到云端？', 'Back up this nook to the cloud?')}</span>
-                  </div>
-                  <div className="text-[11px] flex items-center gap-1" style={{ color: 'var(--ink-soft)' }}>
-                    <KeyRound className="w-3 h-3 shrink-0" style={{ color: 'var(--sage)' }} />
-                    <span>
-                      {lang === 'zh' ? (
-                        <>
-                          本房个人钥匙 <strong className="font-mono">{selfSeatCode}</strong>（换手机用）
-                        </>
-                      ) : (
-                        <>
-                          Room seat key <strong className="font-mono">{selfSeatCode}</strong>
-                        </>
-                      )}
-                    </span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setShowVaultModal(true)}
-                    className="inline-flex items-center gap-1 min-h-[32px] px-3 rounded-full text-[11px] font-semibold cursor-pointer"
-                    style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
-                  >
-                    {t(lang, '设云端密码', 'Cloud sync')}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={t(lang, '知道了，不再提示', 'Dismiss tip')}
-                    onClick={() => {
-                      setDismissedSeatTip(true);
-                      try {
-                        localStorage.setItem(`twonook:seat-tip-seen:v1:${roomId.toLowerCase()}`, '1');
-                      } catch {
-                        // ignore
-                      }
-                    }}
-                    className="w-7 h-7 rounded-full flex items-center justify-center cursor-pointer"
-                    style={{ color: 'var(--ink-soft)' }}
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            );
-          })()}
         </div>
         )}
-
-        {/* Gentle Room Footer Feedback Strip (Visible at bottom of all tabs without crowding top fold) */}
-        <div className="pt-1 pb-1">
-          <button
-            type="button"
-            onClick={() => setShowFeedback(true)}
-            className="w-full rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer transition-all active:scale-[0.99]"
-            style={{
-              backgroundColor: 'var(--bg-muted)',
-              border: '1px solid var(--border-warm)',
-            }}
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <MessageSquareHeart className="w-4 h-4 shrink-0" style={{ color: 'var(--terracotta)' }} />
-              <div className="min-w-0">
-                <div className="text-xs font-semibold truncate">
-                  {t(lang, '用着有什么想法或小问题？', 'Have an idea or spotted a snag?')}
-                </div>
-                <div className="text-[11px] truncate" style={{ color: 'var(--ink-soft)' }}>
-                  {t(lang, '递张小纸条给作者，每一条都会认真看', 'Leave a note for the maker — every one is read')}
-                </div>
-              </div>
-            </div>
-            <span
-              className="text-xs font-semibold px-3 py-1.5 rounded-full shrink-0"
-              style={{
-                backgroundColor: 'var(--bg-card)',
-                color: 'var(--sage)',
-                border: '1px solid var(--border-warm)',
-              }}
-            >
-              {t(lang, '提建议', 'Feedback')}
-            </span>
-          </button>
         </div>
       </main>
 
@@ -2005,7 +2025,7 @@ export function RoomView({
                 key={tab.id}
                 type="button"
                 aria-current={active ? 'page' : undefined}
-                onClick={() => handleSwitchTab(tab.id)}
+                onClick={() => handleNavTabClick(tab.id)}
                 className="relative flex flex-col items-center justify-center gap-0.5 min-h-[48px] rounded-2xl text-xs font-semibold transition-all cursor-pointer active:scale-95"
                 style={{
                   backgroundColor: active ? 'var(--sage-soft)' : 'transparent',
@@ -2138,18 +2158,11 @@ export function RoomView({
           <ShareSiteModal lang={lang} onClose={() => setShowShareSite(false)} />
         )}
 
-        {showFeedback && (
-          <FeedbackModal lang={lang} page="room" onClose={() => setShowFeedback(false)} />
-        )}
-
         {showVaultModal && (
           <NookVaultModal
             lang={lang}
-            onSynced={() => setDismissedSeatTip(true)}
-            onClose={() => {
-              if (loadVaultCode()) setDismissedSeatTip(true);
-              setShowVaultModal(false);
-            }}
+            onSynced={() => {}}
+            onClose={() => setShowVaultModal(false)}
           />
         )}
       </Suspense>
