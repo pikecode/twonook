@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 
 export function credentials() {
   return { name: '风' + crypto.randomUUID().slice(0, 12), password: crypto.randomUUID() };
@@ -12,6 +13,15 @@ export async function enterCredentials(p, { name, password }, restore = false) {
 }
 
 export async function verifyPersonalKey({ page, tap, post, root, capture }) {
+  // Guard against Cloudflare Workers production Web Crypto PBKDF2 100,000-iteration hard ceiling.
+  const workerSource = fs.readFileSync(new URL('../src/worker/personalKey.ts', import.meta.url), 'utf8');
+  const iterMatch = workerSource.match(/PBKDF2_ITERATIONS\s*=\s*([0-9_]+)/);
+  assert.ok(iterMatch, 'PBKDF2_ITERATIONS constant must be defined');
+  const configuredIterations = Number(iterMatch[1].replace(/_/g, ''));
+  assert.ok(
+    configuredIterations >= 50_000 && configuredIterations <= 100_000,
+    `PBKDF2_ITERATIONS (${configuredIterations}) must stay within Cloudflare Workers 100,000 limit`
+  );
   const key = async (action, body) => (await post('key/' + action, body)).json();
   const nicknames = ['云朵', '小树'];
   const entries = [];

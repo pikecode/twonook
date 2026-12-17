@@ -4,6 +4,11 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.13.3] - 2026-12-17（已上线）
+
+- 修复 Cloudflare Workers 生产环境 Web Crypto PBKDF2 硬上限（`100,000` 次迭代）导致的线上致命回归：将 `src/worker/personalKey.ts` 中的 `PBKDF2_ITERATIONS` 由 `600000` 调整至 `100_000`（并补充回归断言与服务端异常日志），彻底修复线上 `setup`、`set-password` 与旧簿升级个人钥匙报 `INVALID` 的问题。
+- 优化 `PersonalKeyModal.tsx` 恢复卡体验：扫码 `/#sync=<48位恢复码>` 进入时直接在弹窗顶部突出恢复码预览区，且在主密码框直接粘贴 48 位恢复码时无需填写专属名即可直接预览恢复。
+
 ## [v2.13.2] - 2026-12-17（已上线）
 
 - 统一找回入口。填写专属名和 4–6 位旧版数字密码，直接进入旧角落簿预览，不再消耗新版个人密码的验证次数。仍需主动确认合并。

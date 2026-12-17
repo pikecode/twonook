@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.13.2';
+export const APP_VERSION = 'v2.13.3';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,20 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.13.3',
+    date: '2026-12-17',
+    titleZh: '修复线上个人钥匙设置与密码找回 · 扫码恢复卡直达预览',
+    titleEn: 'Fixed Live Personal Key Password Setup & Direct QR Card Preview',
+    itemsZh: [
+      '修复 Cloudflare Workers 生产环境 PBKDF2 迭代上限（100,000）导致线上设置个人密码、旧簿升级个人钥匙及修改密码报「验证未通过」的问题。',
+      '扫码个人恢复卡打开时直接置顶预览按钮，且在主输入框直接粘贴 48 位备用恢复码也能自动识别预览。',
+    ],
+    itemsEn: [
+      'Fixed production Cloudflare Workers PBKDF2 iteration ceiling (100,000) that caused password setup, upgrades and password changes to fail live.',
+      'Scanning a personal recovery QR card now foregrounds the preview button directly, and pasting a 48-char recovery code into the main form is auto-detected.',
+    ],
+  },
   {
     version: 'v2.13.2',
     date: '2026-12-17',
