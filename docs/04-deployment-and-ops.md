@@ -221,3 +221,8 @@ npm run build && npx wrangler deploy
 沿用 `NOOK_ROOMS` 与 `NookRoom`，无需新绑定、迁移或改写旧数据。运行 `npm run test:upgrade` 和 `npx wrangler deploy --dry-run`，再按常规流程发布。请勿用真实用户的专属名、个人密码、设备会话或卡片做冒烟测试。
 
 发布后检查首页双语找回、旧版入口及静态资源版本。若回退界面，应保留支持个人密码的 Worker 和对应找回入口，确保仅设置了密码的用户仍可登录。v2.12 旧版 Worker 缺少新密码接口。
+
+
+### v2.15.2 生产发布记录
+
+2026-12-18，北京时间 21:53 发布。业务提交为 `000f5e9`，Cloudflare 版本为 `b3ddd71c-b66d-4578-992d-7078bf3e1fe4`。主域名和 www 的健康接口及入口脚本与本地构建比对通过。构建和完整升级回归已通过，现有 Durable Object 迁移未改动。
