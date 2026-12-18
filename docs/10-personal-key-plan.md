@@ -149,3 +149,7 @@
 | 工程 | 构建、Web 与 Worker 类型检查、隔离回归、Wrangler 本地打包和迁移配置比较。未改变 wrangler.jsonc。界面检测仅提示原有暖米白品牌色，按设计规范保留 |
 
 常规用例见 [scripts/personal-key.mjs](../scripts/personal-key.mjs) 与 [scripts/regression.mjs](../scripts/regression.mjs)。中断清理、100 个座位上限与无通行密钥回退为额外本地专项检查。iOS、Android 和微信真机的通行密钥同步、扫码与长按存图尚未实测。
+
+## v2.15.2 旧簿找回补充
+
+已关联个人钥匙的有效座位仍可用个人密码统一找回。只有旧列表而无房间授权时，先在原设备同步有效凭证。仍缺少的房间使用单房座位码补验，设有房间口令时一并验证。更改旧簿数字密码不会为历史记录新增座位授权。

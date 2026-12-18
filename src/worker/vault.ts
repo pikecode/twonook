@@ -100,7 +100,7 @@ type VerifySeat = (
   roomId: string,
   memberId: string,
   tokens: string[],
-  options?: { migrateLegacy?: boolean }
+  options?: { resumeClaim?: boolean }
 ) => Promise<CheckedSeat>;
 
 // A timestamp orders visits, never proofs. Check changed credentials even during background sync.
@@ -144,9 +144,8 @@ export async function reconcileVault(
       if (!full && (!offered?.seatToken || offered.seatToken === saved?.seatToken)) return;
 
       // Never persist a replacement on timeout or failed verification.
-      // Only a seat that ALREADY existed in the server-side pre-v2.11 vault record without a token
-      // is eligible for one-time legacy token issuance — never an untrusted client-supplied room.
-      const trustedLegacySeat = Boolean(saved && saved.memberId === memberId && !saved.seatToken);
+      // The room alone can attest a recent issuance to this exact book.
+      const mayResumeClaim = Boolean(saved && saved.memberId === memberId && !saved.seatToken);
       room.seatToken = saved?.seatToken;
       room.memberId = memberId;
       try {
@@ -154,12 +153,12 @@ export async function reconcileVault(
           id,
           memberId,
           tokens,
-          !tokens.length && trustedLegacySeat ? { migrateLegacy: true } : undefined
+          !tokens.length && mayResumeClaim ? { resumeClaim: true } : undefined
         );
         const verifiedToken =
           result.index >= 0 && tokens[result.index]
             ? tokens[result.index]
-            : !tokens.length && trustedLegacySeat && validToken(result.migratedToken)
+            : !tokens.length && mayResumeClaim && validToken(result.migratedToken)
             ? result.migratedToken
             : null;
         if (!verifiedToken) {

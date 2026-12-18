@@ -1,3 +1,4 @@
+import { isReturnInWindow } from '../shared/returnWindow';
 import { VALID_AVATARS, clampText } from './fields';
 import { hasSeatCredential, reconcileVault, type VaultRecord } from './vault';
 import { nameRequest, challengeRequest, personalAlarm, personalRequest } from './personalKey';
@@ -291,6 +292,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           data TEXT NOT NULL,
           created_at INTEGER NOT NULL
         );
+        CREATE INDEX IF NOT EXISTS wall_notes_recent ON wall_notes(created_at DESC, id DESC);
         CREATE TABLE IF NOT EXISTS whisper_notes (
           id TEXT PRIMARY KEY,
           data TEXT NOT NULL,
@@ -324,6 +326,17 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         this.sql.exec("ALTER TABLE members ADD COLUMN seat_code TEXT NOT NULL DEFAULT ''");
       } catch {
         // Column already exists
+      }
+      // Repair a pre-v2.15.2 alarm that was deferred by an open end screen.
+      const room = this.getMeta();
+      if (room?.closed && room.closedAt) {
+        const deadline = room.closedAt + SEVEN_DAYS_MS;
+        if (deadline > Date.now()) {
+          const alarm = await ctx.storage.getAlarm();
+          if (alarm === null || alarm > deadline) await ctx.storage.setAlarm(deadline);
+        } else {
+          this.clearExpiredRoom();
+        }
       }
     });
   }
@@ -639,6 +652,10 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       .filter((x): x is WallNote => x !== null);
   }
 
+  private markWallChanged(): void {
+    this.setKV('wall_version', (this.getKV<number>('wall_version') ?? 0) + 1);
+  }
+
   private getWallNoteCount(): number {
     const rows = [...this.sql.exec<{ cnt: number }>('SELECT COUNT(*) as cnt FROM wall_notes')];
     return Number(rows[0]?.cnt ?? 0);
@@ -925,6 +942,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       doodleTemplate: this.getDoodleTemplate(),
       wallNotes: this.getWallNotes(16),
       wallNoteTotalCount: this.getWallNoteCount(),
+      wallVersion: this.getKV<number>('wall_version') ?? 0,
       whispers: this.getWhispers(),
       timeCapsules,
       lampOn: meta.lampOn ?? true,
@@ -1022,25 +1040,43 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       }
       return;
     }
-    if (this.ctx.getWebSockets().length > 0) {
-      await this.ctx.storage.setAlarm(Date.now() + NINETY_DAYS_MS);
+    const now = Date.now();
+    const lastActive = meta.lastActivityAt ?? meta.createdAt;
+    const deadline = meta.closed
+      ? (meta.closedAt ?? lastActive) + SEVEN_DAYS_MS
+      : lastActive + NINETY_DAYS_MS;
+    if (!meta.closed && this.ctx.getWebSockets().length > 0) {
+      await this.ctx.storage.setAlarm(now + NINETY_DAYS_MS);
       return;
     }
-    const lastActive = meta.lastActivityAt ?? meta.createdAt;
-    const closedExpired = Boolean(meta.closed && Date.now() - (meta.closedAt ?? lastActive) >= SEVEN_DAYS_MS - 60_000);
-    if (closedExpired || Date.now() - lastActive >= NINETY_DAYS_MS - 60_000) {
-      this.activeStrokes.clear();
-      this.sql.exec('DELETE FROM kv');
-      this.sql.exec('DELETE FROM members');
-      this.sql.exec('DELETE FROM prompt_history');
-      this.sql.exec('DELETE FROM doodle_strokes');
-      this.sql.exec('DELETE FROM wall_notes');
-      this.sql.exec('DELETE FROM whisper_notes');
-      this.sql.exec('DELETE FROM time_capsules');
-    } else if (meta.closed) {
-      await this.ctx.storage.setAlarm((meta.closedAt ?? lastActive) + SEVEN_DAYS_MS);
+    if (now >= deadline) {
+      this.clearExpiredRoom();
     } else {
-      await this.ctx.storage.setAlarm(lastActive + NINETY_DAYS_MS);
+      await this.ctx.storage.setAlarm(deadline);
+    }
+  }
+
+  private clearExpiredRoom(): void {
+    this.disconnectClosedRoom();
+    this.httpHeartbeats.clear();
+    this.syncHolders.clear();
+    this.activeStrokes.clear();
+    this.sql.exec('DELETE FROM kv');
+    this.sql.exec('DELETE FROM members');
+    this.sql.exec('DELETE FROM prompt_history');
+    this.sql.exec('DELETE FROM doodle_strokes');
+    this.sql.exec('DELETE FROM wall_notes');
+    this.sql.exec('DELETE FROM whisper_notes');
+    this.sql.exec('DELETE FROM time_capsules');
+  }
+
+  private disconnectClosedRoom(): void {
+    for (const socket of this.ctx.getWebSockets()) {
+      try {
+        socket.close(1000, 'Room closed');
+      } catch {
+        // A concurrent disconnect must not block cleanup.
+      }
     }
   }
 
@@ -1440,11 +1476,11 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
 
     // Internal only. Checking a backup must not join, refresh presence or extend room lifetime.
     if (url.pathname === '/internal/seat/check' && request.method === 'POST') {
-      const { memberId, seatToken, tokens, migrateLegacy, vaultClaimId } = await request.json<{
+      const { memberId, seatToken, tokens, resumeClaim, vaultClaimId } = await request.json<{
         memberId: string;
         seatToken?: string;
         tokens?: string[];
-        migrateLegacy?: boolean;
+        resumeClaim?: boolean;
         vaultClaimId?: string;
       }>();
       const member = this.getMeta() && this.getMembers().find(m => m.id === memberId);
@@ -1456,41 +1492,23 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           linked: this.getKV<string>(`seat:${memberId}`) === 'linked',
         });
       }
-      // One-time migration for pre-v2.11 seats backed by a server-verified legacy Cloud Nook Book.
-      // Idempotent for 10 minutes for the exact same vault DO in case a response/write drops mid-flight,
-      // and strictly invalidated by any token rotation, link, or revocation.
+      // Only finish an already-issued, room-bound v2.15.1 receipt after a dropped response.
+      // An old book may contain client-supplied identities. Its presence never mints a token.
       if (
-        migrateLegacy === true &&
+        resumeClaim === true &&
         typeof vaultClaimId === 'string' &&
         vaultClaimId.length >= 16 &&
         member &&
         candidates.length === 0
       ) {
         const now = Date.now();
-        const existingSeat = this.getKV<string>(`seat:${memberId}`);
-        if (existingSeat === null) {
-          const migratedToken = crypto.randomUUID();
-          this.issueToken(memberId, migratedToken);
-          this.setKV(`legacy_vault_claim:${memberId}`, {
-            vaultClaimId,
-            token: migratedToken,
-            issuedAt: now,
-          });
-          return Response.json({
-            verified: true,
-            index: -1,
-            migratedToken,
-            nickname: member.nickname,
-            linked: false,
-          });
-        }
         const claim = this.getKV<{ vaultClaimId: string; token: string; issuedAt: number }>(
           `legacy_vault_claim:${memberId}`
         );
         if (
           claim &&
           claim.vaultClaimId === vaultClaimId &&
-          now - claim.issuedAt <= 10 * 60 * 1000 &&
+          claim.issuedAt <= now && now - claim.issuedAt <= 10 * 60 * 1000 &&
           this.verifies(memberId, claim.token)
         ) {
           return Response.json({
@@ -1579,8 +1597,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
               body: JSON.stringify({
                 memberId,
                 tokens,
-                migrateLegacy: options?.migrateLegacy,
-                ...(options?.migrateLegacy ? { vaultClaimId: this.ctx.id.toString() } : {}),
+                resumeClaim: options?.resumeClaim,
+                ...(options?.resumeClaim ? { vaultClaimId: this.ctx.id.toString() } : {}),
               }),
               signal: AbortSignal.timeout(8000),
             });
@@ -1964,6 +1982,10 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         );
       }
 
+      const currentRoom = this.getMeta();
+      if (!currentRoom || currentRoom.closed || currentRoom.passcodeHash !== meta.passcodeHash) {
+        return Response.json({ ok: false, code: 'ROOM_LOCKED' }, { status: 403 });
+      }
       const memberRows = this.getMemberRowsWithCodes();
       const byCode = memberRows.find((r) => r.seatCode === providedSeatCode);
       if (!byCode) {
@@ -2029,7 +2051,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       const beforeCreatedAt = beforeRaw !== null && beforeRaw !== '' ? Number(beforeRaw) : null;
       const beforeId = clampText(url.searchParams.get('beforeId'), 64) || null;
       const page = this.getWallNotesPage(limit, beforeCreatedAt, beforeId);
-      return Response.json({ ok: true, ...page });
+      return Response.json({ ok: true, ...page, wallVersion: this.getKV<number>('wall_version') ?? 0 });
     }
 
     // HTTPS Fallback: Poll snapshot + heartbeat
@@ -2067,15 +2089,15 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
 
     // HTTPS Fallback: Apply any ClientMessage over HTTP/2 POST
     if (url.pathname === '/internal/action' && request.method === 'POST') {
-      const meta = this.getMeta();
-      if (!meta) {
-        return Response.json({ ok: false, code: 'ROOM_NOT_FOUND', message: 'Room not found' }, { status: 404 });
-      }
       let body: { memberId?: string; message?: ClientMessage };
       try {
         body = (await request.json()) as { memberId?: string; message?: ClientMessage };
       } catch {
         return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Invalid JSON' }, { status: 400 });
+      }
+      const meta = this.getMeta();
+      if (!meta) {
+        return Response.json({ ok: false, code: 'ROOM_NOT_FOUND', message: 'Room not found' }, { status: 404 });
       }
       const memberId = clampText(body.memberId, 48);
       const msg = body.message;
@@ -2105,6 +2127,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       if (!meta) {
         return new Response('Room not found', { status: 404 });
       }
+      if (meta.closed) return new Response('Room closed', { status: 410 });
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       this.ctx.acceptWebSocket(server);
@@ -2171,6 +2194,20 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       return {};
     }
     const now = Date.now();
+    // Bound replay state per member. Keep IDs across WebSocket/HTTP changes and DO sleep.
+    if ((msg.type === 'bucket_toggle' || msg.type === 'toggle_whisper_like' ||
+         msg.type === 'workout_cheer' || msg.type === 'meal_cheer' ||
+         msg.type === 'pin_note' || msg.type === 'bucket_add' || msg.type === 'meal_add' ||
+         msg.type === 'workout_action') && validToken(msg.requestId)) {
+      const key = `recent_actions:${memberId}`;
+      const ids = this.getKV<string[]>(key) ?? [];
+      const id = msg.type + ':' + msg.requestId;
+      if (ids.includes(id)) {
+        this.broadcastSnapshots();
+        return {};
+      }
+      this.setKV(key, [id, ...ids.slice(0, 127)]);
+    }
     this.stateSeq++;
     this.sql.exec('UPDATE members SET last_seen_at = ? WHERE id = ?', now, memberId);
     if (msg.type !== 'update_room_settings' && msg.type !== 'close_room') {
@@ -2187,13 +2224,13 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         }
       }
       const elapsed = now - meta.createdAt;
-      if (!meta.mNextDayReturn && elapsed >= 20 * 3600 * 1000 && elapsed < 48 * 3600 * 1000) {
+      if (!meta.mNextDayReturn && isReturnInWindow(elapsed)) {
         meta.mNextDayReturn = true;
         this.setKV('meta', meta);
         this.recordFunnelHit(meta.createdAt, 'next_day_return');
       }
     }
-    void this.touchActivityAndScheduleCleanup();
+    if (msg.type !== 'close_room') void this.touchActivityAndScheduleCleanup();
     let nudgeEvent: NudgeEvent | undefined;
     let catPetted: { byId: string; byName: string; at: number } | undefined;
     let sillPoked: SillPokeEvent | undefined;
@@ -2676,13 +2713,15 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           JSON.stringify(note),
           now
         );
+        this.markWallChanged();
         this.addWarmth(WARMTH_REWARDS.note);
         this.broadcastSnapshots();
         break;
       }
 
       case 'delete_note': {
-        this.sql.exec('DELETE FROM wall_notes WHERE id = ?', msg.noteId);
+        const deleted = this.sql.exec('DELETE FROM wall_notes WHERE id = ?', msg.noteId);
+        if (deleted.rowsWritten) this.markWallChanged();
         this.broadcastSnapshots();
         break;
       }
@@ -2757,7 +2796,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           try {
             const parsed = JSON.parse(rows[0].data) as WhisperNote;
             const liked = new Set(parsed.likedBy ?? []);
-            if (liked.has(memberId)) {
+            if (typeof msg.active === 'boolean' ? !msg.active : liked.has(memberId)) {
               liked.delete(memberId);
             } else {
               liked.add(memberId);
@@ -2873,6 +2912,16 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       }
 
       case 'update_room_settings': {
+        const clean = typeof msg.passcode === 'string' ? msg.passcode.trim() : undefined;
+        if (clean !== undefined && /^\d{4}$/.test(clean)) {
+          const hash = await hashPasscode(clean);
+          const latest = this.getMeta();
+          if (!latest || latest.closed) break;
+          meta = latest;
+          meta.passcodeHash = hash;
+        } else if (clean === '') {
+          meta.passcodeHash = null;
+        }
         if (typeof msg.locked === 'boolean') {
           meta.locked = msg.locked;
           if (msg.locked && meta.isPublicHallway) {
@@ -2886,14 +2935,6 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         }
         if (msg.vibe && VALID_VIBES.has(msg.vibe)) {
           meta.vibe = msg.vibe;
-        }
-        if (typeof msg.passcode === 'string') {
-          const clean = msg.passcode.trim();
-          if (clean === '') {
-            meta.passcodeHash = null;
-          } else if (/^\d{4}$/.test(clean)) {
-            meta.passcodeHash = await hashPasscode(clean);
-          }
         }
         this.setKV('meta', meta);
         this.broadcastSnapshots();
@@ -2940,9 +2981,11 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           this.setKV('workout_session', { ...curWorkout, active: false });
         }
         this.syncHolders.clear();
+        this.activeStrokes.clear();
         await this.ctx.storage.setAlarm(now + SEVEN_DAYS_MS);
         this.stateSeq++;
         this.broadcastSnapshots();
+        this.disconnectClosedRoom();
         break;
       }
 
@@ -3196,6 +3239,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
               JSON.stringify(trophyNote),
               now
             );
+            this.markWallChanged();
           }
           this.addWarmth(WARMTH_REWARDS.prompt);
         } else if (game.moveCount >= GOMOKU_SIZE * GOMOKU_SIZE) {
@@ -3367,7 +3411,14 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         const target = list.find((i) => i.id === msg.itemId);
         if (!target) break;
         const sender = this.getMembers().find((m) => m.id === memberId);
-        const nextDone = !target.done;
+        const nextDone = typeof msg.done === 'boolean' ? msg.done : !target.done;
+        const version = target.version ?? 0;
+        if (nextDone === target.done ||
+            (msg.expectedVersion !== undefined && msg.expectedVersion !== version)) {
+          this.broadcastSnapshots();
+          break;
+        }
+        target.version = version + 1;
         target.done = nextDone;
         if (nextDone) {
           target.doneAt = now;
@@ -3473,7 +3524,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         const target = logs.find((l) => l.id === msg.logId);
         if (!target) break;
         const set = new Set(target.cheeredBy ?? []);
-        if (set.has(memberId)) {
+        if (typeof msg.active === 'boolean' ? !msg.active : set.has(memberId)) {
           set.delete(memberId);
         } else {
           set.add(memberId);
@@ -3522,7 +3573,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         const target = logs.find((m) => m.id === msg.mealId);
         if (!target) break;
         target.cheers = { ...(target.cheers ?? {}) };
-        if (target.cheers[memberId] === msg.cheer) {
+        if (typeof msg.active === 'boolean' ? !msg.active : target.cheers[memberId] === msg.cheer) {
           delete target.cheers[memberId];
         } else {
           target.cheers[memberId] = msg.cheer;
@@ -3643,7 +3694,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     const now = Date.now();
     if (isReturning) {
       const elapsed = now - meta.createdAt;
-      if (!meta.mNextDayReturn && elapsed >= 20 * 3600 * 1000 && elapsed < 48 * 3600 * 1000) {
+      if (!meta.mNextDayReturn && isReturnInWindow(elapsed)) {
         meta.mNextDayReturn = true;
         this.setKV('meta', meta);
         this.recordFunnelHit(meta.createdAt, 'next_day_return');
@@ -3694,6 +3745,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
+    const meta = this.getMeta();
+    if (!meta || meta.closed) return;
     const att = ws.deserializeAttachment() as WsAttachment | null;
     if (att?.memberId) {
       // Flush any in-flight stroke owned by disconnecting user

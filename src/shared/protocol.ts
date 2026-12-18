@@ -390,6 +390,7 @@ export interface DailyFortuneState {
 }
 
 export interface BucketItem {
+  version?: number;
   id: string;
   text: string;
   createdBy: string;
@@ -476,6 +477,7 @@ export interface RoomSnapshot {
   wallNotes: WallNote[];
   /** Total saved wall notes & Gomoku trophies in SQLite (snapshot carries latest 16; older pages load on demand) */
   wallNoteTotalCount?: number;
+  wallVersion?: number;
   whispers: WhisperNote[];
   timeCapsules?: TimeCapsule[];
   lampOn?: boolean;
@@ -677,6 +679,7 @@ export type ClientMessage =
     }
   | {
       type: 'pin_note';
+      requestId?: string;
       caption: string;
     }
   | {
@@ -694,6 +697,8 @@ export type ClientMessage =
     }
   | {
       type: 'toggle_whisper_like';
+      active?: boolean;
+      requestId?: string;
       whisperId: string;
     }
   | {
@@ -780,6 +785,9 @@ export type ClientMessage =
     }
   | {
       type: 'bucket_toggle';
+      done?: boolean;
+      expectedVersion?: number;
+      requestId?: string;
       itemId: string;
       memoryNote?: string;
     }
@@ -798,6 +806,8 @@ export type ClientMessage =
     }
   | {
       type: 'workout_cheer';
+      active?: boolean;
+      requestId?: string;
       logId: string;
     }
   | {
@@ -809,6 +819,8 @@ export type ClientMessage =
     }
   | {
       type: 'meal_cheer';
+      active?: boolean;
+      requestId?: string;
       mealId: string;
       cheer: MealCheerId;
     }

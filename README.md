@@ -5,6 +5,8 @@
 
 ## 项目状态
 
+- **开发版本 v2.15.2** 已完成可靠性改造，见[九项实施与验证记录](docs/13-v2.15.2-reliability.md)。
+
 - **线上地址**：`https://twonook.com`（已绑定 `twonook.com` / `www.twonook.com` 自定义域）
 - **当前线上版本为 v2.15.1**（2026-12-17，详见 [CHANGELOG.md](CHANGELOG.md) 与 [v2.15 评估与路线](docs/11-v2.15-assessment-and-roadmap.md)）：
   - **v2.15.1**：修复 `www` 域名找回请求失败并保护已有本机数据、收紧 pre-v2.11 旧座位迁发归属边界、停止纪念墙超 16 条删旧并新增分页加载、修正匿名漏斗口径、补齐弱网保存失败回滚重试与纯轮询一致性；

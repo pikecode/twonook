@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.15.1';
+export const APP_VERSION = 'v2.15.2';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,22 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.15.2',
+    date: '2026-12-18',
+    titleZh: '安心关闭角落 · 完整回看纪念墙',
+    titleEn: 'Reliable closure and a more consistent memory wall',
+    itemsZh: [
+      '确认角落已关闭后才移除本机座位。即使对方停留在结束页，房间仍按关闭时间在七天后清理。',
+      '翻看旧画时，新作品不会挤掉已加载的记录。删除失败时仍可查看和导出原作。',
+      '网络不稳时，重试勾选心愿不会把它取消。找回旧簿时，缺少有效凭证的角落需单独验证。',
+    ],
+    itemsEn: [
+      'Your local seat stays until closure is confirmed. The seven-day cleanup still runs if the other person leaves the end screen open.',
+      'New drawings no longer displace earlier works while browsing. You can still view and export a work if deletion fails.',
+      'Retrying a completed wish keeps it complete. Older nooks without valid seat credentials require individual verification.',
+    ],
+  },
   {
     version: 'v2.15.1',
     date: '2026-12-17',
