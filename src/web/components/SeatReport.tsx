@@ -39,6 +39,13 @@ export function SeatReport({
           `${count} ${count === 1 ? 'seat' : 'seats'} verified across ${all.length} ${all.length === 1 ? 'nook' : 'nooks'}.`
         )}
       </p>
+      {pending.some(([, state]) => state === 'needs_key' || state === 'expired') && (
+        <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+          {t(lang,
+            '已验证的角落可以直接进入。其他角落请在还能进入的设备上同步，或单独用该房的座位码验证。',
+            'Verified nooks are ready. For other seats, sync from a device with access or verify that nook with its seat code.')}
+        </p>
+      )}
       {pending.length > 0 && (
         <details>
           <summary className="min-h-11 py-3 cursor-pointer text-xs font-semibold">

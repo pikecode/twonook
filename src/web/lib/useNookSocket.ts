@@ -1,3 +1,4 @@
+import { createPrivateId } from './storage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AvatarId,
@@ -134,6 +135,13 @@ export function useNookSocket({
     revisionRef.current = next.revision;
     lastRevRef.current = next.rev ?? null;
     lastConfirmedSnapshotRef.current = next;
+    if (next.closed) {
+      // Keep the final snapshot visible without polling or reconnecting.
+      fatalErrorRef.current = true;
+      if (pollTimerRef.current) window.clearInterval(pollTimerRef.current);
+      if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
+      wsRef.current?.close();
+    }
     setSelfId(viewerId);
     setSnapshot(next);
     setError(null);
@@ -219,7 +227,7 @@ export function useNookSocket({
           }
           return;
         }
-        if (isPersistent) setActionError(null);
+        if (isPersistent) setActionError((prev) => prev?.msg === msg ? null : prev);
         if (wsReadyRef.current) return;
         if (data.snapshot && data.selfId) {
           httpHealthyRef.current = true;
@@ -289,7 +297,7 @@ export function useNookSocket({
             whispers: (prev.whispers ?? []).map((w) => {
               if (w.id !== msg.whisperId) return w;
               const liked = new Set(w.likedBy ?? []);
-              if (liked.has(me)) liked.delete(me);
+              if (msg.active === false || (msg.active === undefined && liked.has(me))) liked.delete(me);
               else liked.add(me);
               return { ...w, likedBy: [...liked] };
             }),
@@ -303,7 +311,7 @@ export function useNookSocket({
           return {
             ...prev,
             bucketList: (prev.bucketList ?? []).map((item) =>
-              item.id === msg.itemId ? { ...item, done: !item.done } : item
+              item.id === msg.itemId ? { ...item, done: msg.done ?? !item.done } : item
             ),
           };
         case 'bucket_delete':
@@ -317,7 +325,7 @@ export function useNookSocket({
             workoutLogs: (prev.workoutLogs ?? []).map((log) => {
               if (log.id !== msg.logId) return log;
               const cheered = new Set(log.cheeredBy ?? []);
-              if (cheered.has(me)) cheered.delete(me);
+              if (msg.active === false || (msg.active === undefined && cheered.has(me))) cheered.delete(me);
               else cheered.add(me);
               return { ...log, cheeredBy: [...cheered] };
             }),
@@ -328,7 +336,7 @@ export function useNookSocket({
             mealLogs: (prev.mealLogs ?? []).map((meal) => {
               if (meal.id !== msg.mealId) return meal;
               const cheers = { ...(meal.cheers ?? {}) };
-              if (cheers[me] === msg.cheer) delete cheers[me];
+              if (msg.active === false || (msg.active === undefined && cheers[me] === msg.cheer)) delete cheers[me];
               else cheers[me] = msg.cheer;
               return { ...meal, cheers };
             }),
@@ -340,11 +348,7 @@ export function useNookSocket({
           };
         case 'set_doodle_template':
           return { ...prev, doodleTemplate: msg.template };
-        case 'delete_note':
-          return {
-            ...prev,
-            wallNotes: (prev.wallNotes ?? []).filter((n) => n.id !== msg.noteId),
-          };
+        // Keep saved works visible until a server snapshot confirms deletion.
         case 'update_room_settings':
           return {
             ...prev,
@@ -566,19 +570,17 @@ export function useNookSocket({
       let msg: ClientMessage = rawMsg;
       if (
         (rawMsg.type === 'bucket_add' ||
+          rawMsg.type === 'bucket_toggle' ||
+          rawMsg.type === 'pin_note' ||
+          rawMsg.type === 'toggle_whisper_like' ||
+          rawMsg.type === 'workout_cheer' ||
+          rawMsg.type === 'meal_cheer' ||
           rawMsg.type === 'meal_add' ||
           (rawMsg.type === 'workout_action' &&
             (rawMsg.action === 'log' || rawMsg.action === 'complete'))) &&
         !rawMsg.requestId
       ) {
-        const rid =
-          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-            ? crypto.randomUUID()
-            : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
-        msg = { ...rawMsg, requestId: rid } as ClientMessage;
-      }
-      if (!EPHEMERAL_ACTIONS.has(msg.type)) {
-        setActionError(null);
+        msg = { ...rawMsg, requestId: createPrivateId() } as ClientMessage;
       }
       applyOptimistic(msg);
 
@@ -652,13 +654,10 @@ export function useNookSocket({
   );
 
   const retryLastAction = useCallback(() => {
-    setActionError((prev) => {
-      if (prev) {
-        window.setTimeout(() => send(prev.msg), 0);
-      }
-      return null;
-    });
-  }, [send]);
+    if (!actionError) return;
+    setActionError(null);
+    send(actionError.msg);
+  }, [actionError, send]);
 
   const clearActionError = useCallback(() => setActionError(null), []);
 

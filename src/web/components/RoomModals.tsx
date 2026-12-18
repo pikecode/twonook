@@ -175,6 +175,7 @@ export function SettingsModal({
   const [confirmForget, setConfirmForget] = useState(false);
   const [confirmCloseRoom, setConfirmCloseRoom] = useState(false);
   const [closingRoom, setClosingRoom] = useState(false);
+  const [closeFailed, setCloseFailed] = useState(false);
   const [confirmReport, setConfirmReport] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
   const [showChangelog, setShowChangelog] = useState(false);
@@ -281,6 +282,7 @@ export function SettingsModal({
         </span>
       }
       onClose={onClose}
+      closeDisabled={closingRoom}
     >
       {/* 2-Tab Segmented Switcher */}
       <div
@@ -1003,11 +1005,17 @@ export function SettingsModal({
                         'Once closed, no new notes or interactions can be sent and the other person will see a gentle goodbye notice. Your local records are cleared now and room data is wiped after 7 days.'
                       )}
                     </p>
+                    {closeFailed && (
+                      <p role="alert" className="text-sm" style={{ color: 'var(--terracotta)' }}>
+                        {t(lang, '还没确认角落是否关闭。本机座位已保留，请检查网络后重试。',
+                          'Closure could not be confirmed. Your seat is saved here. Check your connection and retry.')}
+                      </p>
+                    )}
                     <div className="flex gap-2">
                       <button
                         type="button"
                         disabled={closingRoom}
-                        onClick={() => setConfirmCloseRoom(false)}
+                        onClick={() => { setCloseFailed(false); setConfirmCloseRoom(false); }}
                         className="flex-1 min-h-[40px] rounded-xl text-xs font-semibold cursor-pointer"
                         style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-soft)' }}
                       >
@@ -1018,8 +1026,11 @@ export function SettingsModal({
                         disabled={closingRoom}
                         onClick={async () => {
                           setClosingRoom(true);
+                          setCloseFailed(false);
                           try {
                             await onCloseRoom();
+                          } catch {
+                            setCloseFailed(true);
                           } finally {
                             setClosingRoom(false);
                           }
@@ -1029,7 +1040,7 @@ export function SettingsModal({
                       >
                         {closingRoom
                           ? t(lang, '正在关闭…', 'Closing…')
-                          : t(lang, '确认结束并关闭', 'Close this nook')}
+                          : closeFailed ? t(lang, '重试关闭', 'Retry closing') : t(lang, '确认结束并关闭', 'Close this nook')}
                       </button>
                     </div>
                   </div>

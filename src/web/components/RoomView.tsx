@@ -146,6 +146,32 @@ function resolveInitialIdentity(roomId: string) {
   return loadRoomProfile(roomId);
 }
 
+async function confirmRoomClosure(base: string, memberId: string, seatToken: string) {
+  // A lost response may follow a committed close. Reconcile once without replaying it.
+  for (const checkOnly of [false, true]) {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), checkOnly ? 5000 : 10000);
+    try {
+      const response = await fetch(checkOnly ? base : base + '/action', {
+        method: checkOnly ? 'GET' : 'POST',
+        cache: 'no-store',
+        signal: controller.signal,
+        headers: checkOnly ? {} : { 'Content-Type': 'application/json', 'X-Seat-Token': seatToken },
+        body: checkOnly ? undefined : JSON.stringify({ memberId, message: { type: 'close_room' } }),
+      });
+      if (!response.ok) continue;
+      const data = await response.json();
+      if (checkOnly ? data.exists === true && data.closed === true
+                    : data.ok === true && data.snapshot?.closed === true) return true;
+    } catch {
+      // Retain this profile unless either request confirms closure.
+    } finally {
+      window.clearTimeout(timeout);
+    }
+  }
+  return false;
+}
+
 export function RoomView({
   roomId,
   initialGoMode = null,
@@ -568,7 +594,7 @@ export function RoomView({
   }, [snapshot, identity]);
 
   useEffect(() => {
-    if (!snapshot || !selfId || !identity?.seatToken || selfId !== identity.memberId) return;
+    if (!snapshot || snapshot.closed || !selfId || !identity?.seatToken || selfId !== identity.memberId) return;
     const self = snapshot.members.find((m) => m.id === selfId);
     const partner = snapshot.members.find((m) => m.id !== selfId);
     if (self) {
@@ -1546,8 +1572,8 @@ export function RoomView({
               <span>
                 {t(
                   lang,
-                  '刚才的操作没能保存成功，已恢复原状态。',
-                  'Your last change could not be saved and was reverted.'
+                  actionError.msg.type === 'delete_note' ? '还没确认作品是否删除，请检查后重试。' : '还没确认刚才的更改是否保存，请检查后重试。',
+                  actionError.msg.type === 'delete_note' ? 'Deletion unconfirmed. Check the gallery and retry.' : 'Save unconfirmed. Check your changes and retry.'
                 )}
               </span>
               <div className="flex items-center gap-1.5 shrink-0">
@@ -1881,7 +1907,10 @@ export function RoomView({
             }}
             onSendWhisper={(text, requestId) => send({ type: 'send_whisper', text, requestId })}
             onDeleteWhisper={(whisperId) => send({ type: 'delete_whisper', whisperId })}
-            onToggleWhisperLike={(whisperId) => send({ type: 'toggle_whisper_like', whisperId })}
+            onToggleWhisperLike={(whisperId) => send({
+              type: 'toggle_whisper_like', whisperId,
+              active: !snapshot.whispers?.find((w) => w.id === whisperId)?.likedBy?.includes(selfId),
+            })}
             onToggleSound={handleToggleSound}
             onChangeVolume={(vol) => {
               setLocalVolume(vol);
@@ -2181,9 +2210,15 @@ export function RoomView({
                     note: payload?.note,
                   })
                 }
-                onWorkoutCheer={(logId) => send({ type: 'workout_cheer', logId })}
+                onWorkoutCheer={(logId) => send({
+                  type: 'workout_cheer', logId,
+                  active: !snapshot.workoutLogs?.find((entry) => entry.id === logId)?.cheeredBy?.includes(selfId),
+                })}
                 onMealAdd={(mealType, tag, text) => send({ type: 'meal_add', mealType, tag, text })}
-                onMealCheer={(mealId, cheer) => send({ type: 'meal_cheer', mealId, cheer })}
+                onMealCheer={(mealId, cheer) => send({
+                  type: 'meal_cheer', mealId, cheer,
+                  active: snapshot.mealLogs?.find((entry) => entry.id === mealId)?.cheers?.[selfId] !== cheer,
+                })}
                 onMealDelete={(mealId) => send({ type: 'meal_delete', mealId })}
                 onPlayRecommendedTrack={(track) => handleToggleSound(track, true)}
               />
@@ -2224,7 +2259,13 @@ export function RoomView({
               lang={lang}
               items={snapshot.bucketList ?? []}
               onAdd={(text) => send({ type: 'bucket_add', text })}
-              onToggle={(itemId, memoryNote) => send({ type: 'bucket_toggle', itemId, memoryNote })}
+              onToggle={(itemId, memoryNote) => {
+                const item = snapshot.bucketList?.find((entry) => entry.id === itemId);
+                if (item) send({
+                  type: 'bucket_toggle', itemId, memoryNote,
+                  done: !item.done, expectedVersion: item.version ?? 0,
+                });
+              }}
               onDelete={(itemId) => send({ type: 'bucket_delete', itemId })}
             />
 
@@ -2250,6 +2291,7 @@ export function RoomView({
               seatToken={identity?.seatToken}
               wallNotes={snapshot.wallNotes}
               wallNoteTotalCount={snapshot.wallNoteTotalCount}
+              wallVersion={snapshot.wallVersion}
               members={snapshot.members}
               unlockedStageCount={unlockedStageCount}
               totalStageCount={WINDOWSILL_MILESTONES.length}
@@ -2374,21 +2416,9 @@ export function RoomView({
               setIdentity(null);
             }}
             onCloseRoom={async () => {
-              try {
-                await fetch(`/api/rooms/${encodeURIComponent(snapshot.roomId)}/action`, {
-                  method: 'POST',
-                  headers: {
-                    'Content-Type': 'application/json',
-                    'X-Seat-Token': identity?.seatToken ?? '',
-                  },
-                  body: JSON.stringify({
-                    memberId: selfId,
-                    message: { type: 'close_room' },
-                  }),
-                });
-              } catch {
-                send({ type: 'close_room' });
-              }
+              const base = `/api/rooms/${encodeURIComponent(snapshot.roomId)}`;
+              const confirmed = await confirmRoomClosure(base, selfId, identity?.seatToken ?? '');
+              if (!confirmed) throw new Error('CLOSE_UNCONFIRMED');
               try {
                 sessionStorage.setItem('twonook:closed-nook-notice', '1');
               } catch {

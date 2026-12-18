@@ -6,7 +6,7 @@ import {
 } from './personal-key.mjs';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtemp, rm, mkdir, symlink } from 'node:fs/promises';
+import { cp, mkdtemp, rm, mkdir, readFile, writeFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
@@ -14,6 +14,17 @@ import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 import { summarizeRooms } from './cohort.mjs';
+import { hasCompleteWindow, isReturnInWindow } from '../src/shared/returnWindow.ts';
+
+const hour = 3600000;
+assert.equal(isReturnInWindow(20 * hour - 1), false);
+assert.equal(isReturnInWindow(20 * hour), true);
+assert.equal(isReturnInWindow(48 * hour - 1), true);
+assert.equal(isReturnInWindow(48 * hour), false);
+const midnight = Date.parse('2026-12-18T00:00:00+08:00');
+assert.equal(hasCompleteWindow('2026-12-15', midnight - 1), false);
+assert.equal(hasCompleteWindow('2026-12-15', midnight), true);
+console.log('✓ complete UTC+8 cohort and 20–48 hour boundaries');
 
 assert.deepEqual(
   summarizeRooms([
@@ -383,9 +394,10 @@ async function reportFlow() {
   await p.context().close();
   console.log('✓ immediate exit and retry after report service failure');
 }
-async function closeRoomAndMetricsFlow() {
+async function closeRoomAndMetricsFlow(accelerated = false) {
   const host = await page(),
     guest = await page();
+  if (accelerated) await host.setViewportSize({ width: 1280, height: 800 });
   const url = await create(host);
   const id = url.split('/').pop();
   await guest.goto(url);
@@ -393,17 +405,71 @@ async function closeRoomAndMetricsFlow() {
   await host.getByRole('button', { name: '角落设置与语言主题' }).tap();
   await tap(host, '角落与隐私');
   await tap(host, '和平结束本次相遇（关闭此角落）');
+  const profileExists = () => host.evaluate(
+    (id) => Boolean(localStorage.getItem('twonook:room-profile:v1:' + id)), id
+  );
+  assert.equal(await profileExists(), true);
+  const beforeWidth = await host.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  assert.equal(beforeWidth, true);
+  let closeRequests = 0;
+  await host.route('**/api/rooms/' + id + '/action', async (route) => {
+    if (route.request().postDataJSON()?.message?.type !== 'close_room') return route.continue();
+    closeRequests++;
+    if (closeRequests === 1) return route.fulfill({ status: 503, json: { ok: false } });
+    if (!accelerated) return route.continue();
+    // The server committed but the calling browser never received the response.
+    await route.fetch();
+    return route.abort();
+  });
   await tap(host, '确认结束并关闭');
+  await host.getByText(/还没确认角落是否关闭/).waitFor();
+  assert.equal(await profileExists(), true);
+  assert.equal(await host.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  assert.equal((await (await fetch(root + '/api/rooms/' + id)).json()).closed, false);
+  assert.equal(await host.getByText(/已安静结束本次相遇/).count(), 0);
+  if (!accelerated) {
+    await tap(host, '再留一会儿');
+    await tap(host, '和平结束本次相遇（关闭此角落）');
+    await tap(host, '确认结束并关闭');
+  } else await tap(host, '重试关闭');
   await host.getByText(/已安静结束本次相遇/).waitFor();
   assert.equal(await host.getByText('回到上次的角落').count(), 0);
   await guest.getByText('这次相遇已安静结束', { exact: true }).waitFor();
   const meta = await (await fetch(root + '/api/rooms/' + id)).json();
   assert.equal(meta.closed, true);
+  assert.equal(closeRequests, 2);
+  assert.equal(await profileExists(), false);
+  if (accelerated) {
+    const end = Date.now() + 14000;
+    while ((await (await fetch(root + '/api/rooms/' + id)).json()).exists) {
+      assert.ok(Date.now() < end, 'Closed room did not expire with guest still on end page');
+      await delay(400);
+    }
+    assert.equal(await guest.getByText('这次相遇已安静结束', { exact: true }).isVisible(), true);
+    console.log('✓ accelerated cleanup with end page open and lost close response');
+  }
   assert.equal((await fetch(root + '/api/admin/metrics')).status, 401);
   await host.context().close();
   await guest.context().close();
   console.log('✓ graceful encounter closure notifies partner, closes room, and protects admin metrics');
 }
+async function acceleratedCleanup() {
+  await stop();
+  const cwd = join(state, 'timer');
+  await mkdir(cwd);
+  for (const file of ['src', 'dist', 'wrangler.jsonc', 'package.json', 'tsconfig.worker.json']) {
+    await cp(join(process.cwd(), file), join(cwd, file), { recursive: true });
+  }
+  await symlink(join(process.cwd(), 'node_modules'), join(cwd, 'node_modules'), 'dir');
+  const worker = join(cwd, 'src/worker/NookRoom.ts');
+  const source = await readFile(worker, 'utf8');
+  const timer = 'const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;';
+  assert.ok(source.includes(timer));
+  await writeFile(worker, source.replace(timer, 'const SEVEN_DAYS_MS = 6000;'));
+  await start(cwd);
+  await closeRoomAndMetricsFlow(true);
+}
+
 async function personalRecovery() {
   const host = await page(),
     friend = await page(),
@@ -1077,8 +1143,19 @@ async function verifyUpgrade({ host, profile, seatCode, code, directHost, direct
   ).json();
   assert.equal(spoofAttempt.seatStates[host.roomId], 'needs_key');
   assert.equal(spoofAttempt.rooms[0].seatToken, undefined);
-  // Explicit seat check on the server-verified pre-v2.11 vault performs one-time migration.
-  const migrated = await (await post('vault/sync', { code, checkSeats: true })).json();
+  // Even after resync and persistence, identity-only rows cannot become authorization.
+  for (const book of [spoofCode, code]) {
+    const checked = await (await post('vault/sync', { code: book, checkSeats: true })).json();
+    assert.equal(checked.seatStates[host.roomId], 'needs_key');
+    assert.equal(checked.rooms[0].seatToken, undefined);
+  }
+  // v2.10 stored names and member IDs without proof. Complete verification once, then
+  // the book can restore this seat on every device without further prompts.
+  const proof = await (await post(base + '/reclaim', { seatCode, passcode: '2468' })).json();
+  assert.ok(proof.seatToken);
+  const migrated = await (await post('vault/sync', {
+    code, checkSeats: true, rooms: [{ ...backup.rooms[0], seatToken: proof.seatToken }]
+  })).json();
   assert.equal(migrated.seatStates[host.roomId], 'verified');
   const migratedToken = migrated.rooms[0].seatToken;
   assert.ok(migratedToken);
@@ -1086,6 +1163,7 @@ async function verifyUpgrade({ host, profile, seatCode, code, directHost, direct
   // Repeated checkSeats on the same vault is idempotent and does not rotate or overwrite the token.
   const repeated = await (await post('vault/sync', { code, checkSeats: true })).json();
   assert.equal(repeated.rooms[0].seatToken, migratedToken);
+  assert.equal((await (await post('vault/sync', { code: spoofCode, checkSeats: true })).json()).rooms[0].seatToken, undefined);
   // Once migrated, joining without seatToken is permanently rejected.
   assert.equal((await post(base + '/join', profile)).status, 403);
   const joined = await (await post(base + '/join', { ...profile, seatToken: migratedToken })).json();
@@ -1247,6 +1325,25 @@ async function v2151HardeningFlow() {
     1
   );
 
+  const wish = snapAfterDup.snapshot.bucketList[0];
+  const finishWish = {
+    type: 'bucket_toggle', itemId: wish.id, done: true, expectedVersion: 0,
+    requestId: crypto.randomUUID(), memoryNote: '清晨',
+  };
+  const writeWish = async (msg) => (await (await act(msg)).json()).snapshot;
+  const first = await writeWish(finishWish);
+  const replayed = await writeWish(finishWish);
+  assert.equal(replayed.bucketList[0].done, true);
+  assert.equal(replayed.bucketList[0].memoryNote, '清晨');
+  assert.equal(replayed.warmthPoints, first.warmthPoints);
+  await writeWish({ ...finishWish, done: false, expectedVersion: 1, requestId: crypto.randomUUID() });
+  for (const requestId of [finishWish.requestId, crypto.randomUUID()]) {
+    const late = await writeWish({ ...finishWish, requestId });
+    assert.equal(late.bucketList[0].done, false);
+    assert.equal(late.bucketList[0].version, 2);
+  }
+  console.log('✓ replayed and stale wish completions cannot undo newer changes');
+
   // Browser check for P1-2 rollback + retry AND P1-3 pure HTTP polling rev update (no WebSocket).
   const p = await page(true);
   let failAction = true;
@@ -1272,12 +1369,34 @@ async function v2151HardeningFlow() {
   await tap(p, '记忆');
   // P0-3 UI check: click "加载更早的纪念作品" in PolaroidGalleryWall and confirm older work #1 appears.
   await p.getByRole('button', { name: /加载更早的纪念作品/ }).click();
-  await p.getByText('第 2 张纪念画').waitFor();
+  const cards = p.locator('article').filter({ hasText: /第 [0-9]+ 张纪念画/ });
+  const card = (i) => cards.filter({ hasText: '第 ' + i + ' 张纪念画' });
+  await card(2).waitFor();
+  assert.equal(await cards.count(), 19);
+  const pin = { type: 'pin_note', caption: '第 21 张纪念画', requestId: crypto.randomUUID() };
+  await act(pin);
+  await act(pin);
+  await card(21).waitFor();
+  await card(2).waitFor();
+  assert.equal(await cards.count(), 20);
+  assert.equal(await card(5).count(), 1);
+  await card(2).getByRole('button', { name: '删除此纪念作品' }).click();
+  await tap(p, '确认删');
+  await p.getByText(/还没确认作品是否删除/).waitFor();
+  assert.equal(await cards.count(), 20);
+  assert.equal(await card(2).getByText('拍立得', { exact: true }).isVisible(), true);
+  failAction = false;
+  await tap(p, '重试');
+  await card(2).waitFor({ state: 'hidden' });
+  await card(3).waitFor();
+  assert.equal(await cards.count(), 19);
+  failAction = true;
+  console.log('✓ gallery boundary, duplicate pin, failed archive deletion and retry');
   await p.getByText('一起想做的小事清单').click();
   const bucketInput = p.getByPlaceholder(/写一件想一起做的小事/);
   await bucketInput.fill('周末去海边散步');
   await bucketInput.press('Enter');
-  await p.getByText('刚才的操作没能保存成功，已恢复原状态。').waitFor();
+  await p.getByText('还没确认刚才的更改是否保存，请检查后重试。').waitFor();
   assert.equal(await p.getByText('周末去海边散步').count(), 0);
   failAction = false;
   await tap(p, '重试');
@@ -1298,7 +1417,7 @@ async function v2151HardeningFlow() {
   await tap(p, '窗台');
   await p.getByText('小满').first().waitFor({ timeout: 8000 });
   await p.context().close();
-  console.log('✓ v2.15.1 P0/P1 hardening: www API, 20-work pagination, funnel accuracy, rollback/idempotency & poll rev verified');
+  console.log('✓ v2.15.2 reliability: www API, 20-work pagination, funnel accuracy, rollback/idempotency & poll rev verified');
 }
 
 try {
@@ -1327,6 +1446,7 @@ try {
   await reportFlow();
   await closeRoomAndMetricsFlow();
   await v2151HardeningFlow();
+  if (process.argv.includes('--upgrade')) await acceleratedCleanup();
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

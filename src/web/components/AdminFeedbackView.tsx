@@ -1,3 +1,4 @@
+import { hasCompleteWindow } from '@shared/returnWindow';
 import { useCallback, useEffect, useState } from 'react';
 import { getTodayKey } from '@shared/dailyContent';
 import type { DailyFunnelRow, FeedbackCategory, FeedbackItem } from '@shared/protocol';
@@ -225,7 +226,7 @@ export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
                   bothInteracted: row?.bothInteracted ?? 0,
                   nextDayReturn: row?.nextDayReturn ?? 0,
                   // Rooms created within the last 48h haven't completed the 20–48h next-day window yet.
-                  observing: offset < 2,
+                  observing: !hasCompleteWindow(day, nowMs),
                 };
               });
               const recent7 = calendar14.slice(0, 7);
@@ -257,7 +258,7 @@ export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
                         匿名漏斗看板（近 7 个自然日 · UTC+8）
                       </h2>
                       <p className="text-[11px] mt-0.5" style={{ color: 'var(--ink-soft)' }}>
-                        口径自 2026-12-17（v2.15.1）起：排除分享爬虫，建房不重复计入，次日回访窗口为建房后 20–48 小时（次日回访率仅统计已满 48 小时日期）；零第三方 SDK，不记录正文/昵称/房号/IP。
+                        按北京时间统计。建房满 20 小时至未满 48 小时的回访计入，每个角落只计一次。建房日结束满 48 小时后计入回访率。
                       </p>
                     </div>
                   </div>
@@ -269,7 +270,7 @@ export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
                       { label: '第 2 人入座', value: totals.secondJoined, sub: pct(totals.secondJoined, totals.created) },
                       { label: '双人互动', value: totals.bothInteracted, sub: pct(totals.bothInteracted, totals.secondJoined) },
                       {
-                        label: '次日回访',
+                        label: '20–48 小时回访',
                         value: completedTotals.nextDayReturn,
                         sub:
                           completedTotals.created > 0
@@ -302,7 +303,7 @@ export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
                           <th className="py-1.5 px-1.5 text-right font-medium">打开</th>
                           <th className="py-1.5 px-1.5 text-right font-medium">入座</th>
                           <th className="py-1.5 px-1.5 text-right font-medium">互动</th>
-                          <th className="py-1.5 pl-1.5 text-right font-medium">次日回访</th>
+                          <th className="py-1.5 pl-1.5 text-right font-medium">20–48 小时回访</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y" style={{ borderColor: 'var(--border-warm)' }}>

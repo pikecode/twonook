@@ -17,6 +17,7 @@ interface PolaroidGalleryWallProps {
   seatToken?: string;
   wallNotes: WallNote[];
   wallNoteTotalCount?: number;
+  wallVersion?: number;
   members: RoomMember[];
   unlockedStageCount: number;
   totalStageCount: number;
@@ -117,6 +118,7 @@ export function PolaroidGalleryWall({
   seatToken,
   wallNotes,
   wallNoteTotalCount,
+  wallVersion,
   members,
   unlockedStageCount,
   totalStageCount,
@@ -126,36 +128,74 @@ export function PolaroidGalleryWall({
   onOpenCanvas,
 }: PolaroidGalleryWallProps) {
   const [filter, setFilter] = useState<'all' | 'trophy' | 'doodle'>('all');
-  const [extraNotes, setExtraNotes] = useState<WallNote[]>([]);
-  const [deletedIds, setDeletedIds] = useState<Set<string>>(() => new Set());
+  const [archive, setArchive] = useState<{ key: string; notes: WallNote[] }>({ key: '', notes: [] });
+  const [depth, setDepth] = useState(0);
+  const [attempt, setAttempt] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState(false);
-  const [serverHasMore, setServerHasMore] = useState<boolean | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-
-  useEffect(() => {
-    setExtraNotes([]);
-    setDeletedIds(new Set());
-    setServerHasMore(null);
-    setLoadError(false);
-  }, [roomId]);
-
+  const totalSaved = wallNoteTotalCount ?? wallNotes.length;
+  const oldest = wallNotes[wallNotes.length - 1];
+  const before = oldest?.createdAt;
+  const beforeId = oldest?.id;
+  const archiveKey = [roomId, selfId, wallVersion, totalSaved, beforeId].join(':');
   const allNotes = useMemo(() => {
-    const byId = new Map<string, WallNote>();
-    for (const note of wallNotes) {
-      if (!deletedIds.has(note.id)) byId.set(note.id, note);
-    }
-    for (const note of extraNotes) {
-      if (!deletedIds.has(note.id) && !byId.has(note.id)) byId.set(note.id, note);
-    }
-    return Array.from(byId.values()).sort((a, b) =>
-      b.createdAt !== a.createdAt ? b.createdAt - a.createdAt : b.id.localeCompare(a.id)
-    );
-  }, [wallNotes, extraNotes, deletedIds]);
-
-  const totalSaved = Math.max(wallNoteTotalCount ?? allNotes.length, allNotes.length);
+    if (archive.key !== archiveKey) return wallNotes;
+    const byId = new Map(wallNotes.map((n) => [n.id, n]));
+    for (const note of archive.notes) byId.set(note.id, note);
+    return Array.from(byId.values());
+  }, [archive, archiveKey, wallNotes]);
   const remainingCount = Math.max(0, totalSaved - allNotes.length);
-  const hasMore = serverHasMore === false ? false : remainingCount > 0 || serverHasMore === true;
+  const hasMore = remainingCount > 0;
+  const target = Math.min(depth, Math.max(0, totalSaved - wallNotes.length));
+
+  // Only the archive cursor and version invalidate old pages, never an unrelated snapshot.
+  // Append in server order, rebuilding the visible range when the wall changes.
+  useEffect(() => {
+    const existing = archive.key === archiveKey ? archive.notes : [];
+    if (!target || !beforeId || existing.length >= target) {
+      setLoadingMore(false);
+      setLoadError(false);
+      return;
+    }
+    const controller = new AbortController();
+    const cursor = existing[existing.length - 1];
+    const qs = new URLSearchParams({
+      memberId: selfId,
+      limit: String(Math.min(target - existing.length, 20)),
+      before: String(cursor?.createdAt ?? before),
+      beforeId: cursor?.id ?? beforeId,
+    });
+    setLoadingMore(true);
+    setLoadError(false);
+    let stale = false;
+    const timeout = window.setTimeout(() => controller.abort(), 12000);
+    void (async () => {
+      try {
+        const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/wall-notes?${qs}`, {
+          headers: { 'X-Seat-Token': seatToken ?? '' },
+          signal: controller.signal,
+        });
+        if (!res.ok) throw Error();
+        const data = await res.json() as { ok: boolean; notes: WallNote[]; wallVersion?: number };
+        if (!data.ok || !Array.isArray(data.notes) || !data.notes.length ||
+            data.wallVersion !== wallVersion) throw Error();
+        if (!stale) setArchive({ key: archiveKey, notes: [...existing, ...data.notes] });
+      } catch {
+        if (!stale) {
+          setLoadError(true);
+          setLoadingMore(false);
+        }
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    })();
+    return () => {
+      stale = true;
+      controller.abort();
+      window.clearTimeout(timeout);
+    };
+  }, [archive, archiveKey, target, roomId, selfId, seatToken, before, beforeId, wallVersion, attempt]);
 
   const trophyCount = allNotes.filter((n) => n.trophy?.kind === 'gomoku').length;
   const doodleCount = allNotes.length - trophyCount;
@@ -166,46 +206,12 @@ export function PolaroidGalleryWall({
     return true;
   });
 
-  const handleLoadMore = async () => {
-    if (loadingMore || !allNotes.length) return;
-    const oldest = allNotes[allNotes.length - 1];
-    setLoadingMore(true);
-    setLoadError(false);
-    try {
-      const qs = new URLSearchParams({
-        memberId: selfId,
-        limit: '20',
-        before: String(oldest.createdAt),
-        beforeId: oldest.id,
-      });
-      const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/wall-notes?${qs.toString()}`, {
-        headers: { 'X-Seat-Token': seatToken ?? '' },
-      });
-      if (!res.ok) throw new Error('Failed to load archive');
-      const data = (await res.json()) as { ok?: boolean; notes?: WallNote[]; hasMore?: boolean };
-      if (!data.ok || !Array.isArray(data.notes)) throw new Error('Invalid archive response');
-      setExtraNotes((prev) => {
-        const seen = new Set(prev.map((n) => n.id));
-        const next = [...prev];
-        for (const item of data.notes!) {
-          if (!seen.has(item.id)) {
-            seen.add(item.id);
-            next.push(item);
-          }
-        }
-        return next;
-      });
-      setServerHasMore(Boolean(data.hasMore));
-    } catch {
-      setLoadError(true);
-    } finally {
-      setLoadingMore(false);
-    }
+  const handleLoadMore = () => {
+    if (loadError) setAttempt((n) => n + 1);
+    else setDepth((n) => n + 20);
   };
 
   const handleConfirmDelete = (noteId: string) => {
-    setDeletedIds((prev) => new Set([...prev, noteId]));
-    setExtraNotes((prev) => prev.filter((n) => n.id !== noteId));
     setConfirmDeleteId(null);
     onDeleteNote?.(noteId);
   };
@@ -264,7 +270,7 @@ export function PolaroidGalleryWall({
         </span>
       </div>
 
-      {trophyCount > 0 && doodleCount > 0 && (
+      {(filter !== 'all' || (trophyCount > 0 && doodleCount > 0)) && (
         <div className="flex items-center gap-1.5 flex-wrap">
           {(
             [
