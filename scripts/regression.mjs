@@ -1,3 +1,4 @@
+import { personalSeatStatus } from '../src/shared/personalKey.ts';
 import {
   credentials,
   enterCredentials,
@@ -24,6 +25,10 @@ assert.equal(isReturnInWindow(48 * hour), false);
 const midnight = Date.parse('2026-12-18T00:00:00+08:00');
 assert.equal(hasCompleteWindow('2026-12-15', midnight - 1), false);
 assert.equal(hasCompleteWindow('2026-12-15', midnight), true);
+assert.equal(personalSeatStatus({ failed: ['testroom'], ids: [] }, 'testroom'), 'unchecked');
+assert.equal(personalSeatStatus({}, 'testroom'), 'unchecked');
+assert.equal(personalSeatStatus({ ids: [] }, 'testroom'), 'missing');
+assert.equal(personalSeatStatus({ ids: ['testroom'] }, 'testroom'), 'unchecked');
 console.log('✓ complete UTC+8 cohort and 20–48 hour boundaries');
 
 assert.deepEqual(
@@ -803,6 +808,15 @@ async function recoverBackup() {
   assert.equal(await missing.evaluate(() => localStorage.getItem('twonook:vault-code:v1')), null);
   await tap(missing, '确认合并并绑定');
   await missing.getByText(/备份里没有这个角落/).waitFor();
+  await missing.route('**/api/vault/sync', route => route.abort(), { times: 1 });
+  await tap(missing, '重新检查座位');
+  await missing.getByText('暂时无法检查座位，请稍后重试。', { exact: true }).waitFor();
+  assert.equal(await missing.getByText(/备份里没有这个角落/).count(), 0);
+  assert.equal(await missing.getByText(/已验证.*个座位/).count(), 0);
+  await tap(missing, '重新检查座位');
+  await missing.getByText(/备份里没有这个角落/).waitFor();
+  assert.equal(await missing.getByText('暂时无法检查座位，请稍后重试。', { exact: true }).count(), 0);
+  await missing.getByRole('link', { name: '查看已找回的角落' }).waitFor();
   await missing.context().close();
 
   const old = await openBook(host.roomId, /合并时会检查本机/);

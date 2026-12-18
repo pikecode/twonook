@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'rea
 import { AVATARS, t, VIBES } from '@shared/i18n';
 import type { AvatarId, Lang, RoomMetaResponse, VaultSeatStatus, VaultSyncResponse } from '@shared/protocol';
 import { SeatReport } from './SeatReport';
-import { isSession } from '@shared/personalKey';
+import { isSession, personalSeatStatus } from '@shared/personalKey';
 import { loadVaultCode, syncCloudVault, createMemberId, createPrivateId, loadGlobalProfile, loadRoomProfile } from '@web/lib/storage';
 import {
   AlertTriangle,
@@ -286,6 +286,7 @@ export function JoinRoomView({
 
   const handleVaultSynced = (result: VaultSyncResponse, status?: VaultSeatStatus) => {
     setShowVaultModal(false);
+    setCheckError('');
     setReclaimError(null);
     const count = result.count ?? result.rooms?.length ?? 0;
     const target = result.rooms?.find((entry) => entry.roomId === roomId);
@@ -313,6 +314,7 @@ export function JoinRoomView({
     if (!code) return;
     const attempt = ++checkId.current;
     setChecking(true);
+    setRestoredBook(null);
     setCheckError('');
     setEmergency(false);
     try {
@@ -320,13 +322,12 @@ export function JoinRoomView({
         const {syncPersonal} = await import('@web/lib/personalSync');
         const data = await syncPersonal(code, {restore:true,check:roomId});
         if (checkId.current !== attempt || loadVaultCode() !== code) return;
-        handleVaultSynced(data, data.conflicts?.includes(roomId) ? 'conflict' :
-          !data.ids?.includes(roomId) ? 'missing' : data.failed?.includes(roomId) ? 'unchecked' : 'verified');
+        handleVaultSynced(data, personalSeatStatus(data, roomId));
       } else {
         const result = await syncCloudVault(code, {checkSeats:true, targetRoomId:roomId});
         if (checkId.current !== attempt || loadVaultCode() !== code) return;
         if (!result.ok || !result.seatStates) throw Error('RETRY');
-        handleVaultSynced(result, result.seatStates[roomId] ?? 'missing');
+        handleVaultSynced(result, result.seatStates[roomId] ?? (Array.isArray(result.rooms) && !result.rooms.some(r => r.roomId === roomId) ? 'missing' : 'unchecked'));
       }
     } catch (error) {
       if (checkId.current === attempt) setCheckError(error instanceof Error && error.message === 'SESSION'
@@ -379,7 +380,7 @@ export function JoinRoomView({
         </button>
       </div>
 
-      {restoredBook && (
+      {restoredBook && !checking && !checkError && (
         <div role="status" className="rounded-xl px-3 py-2 text-sm leading-relaxed" style={{ backgroundColor: 'var(--sage-soft)' }}>
           {restoredBook.states
             ? <SeatReport lang={lang} states={restoredBook.states} current={roomId}/>
@@ -393,6 +394,9 @@ export function JoinRoomView({
             : restoredBook.status === 'needs_key'
             ? t(lang, '这个角落只备份了房间记录。请用绑定同一本角落簿的原设备打开首页，再重新检查座位。', 'Only the room was backed up. Open Home on the original device linked to this book, then check again.')
             : t(lang, '暂时未能核验这个座位，请重试。', 'Unable to verify this seat. Please try again.')}</p>
+          <a href="/" className="inline-flex min-h-11 items-center underline">
+            {t(lang, '查看已找回的角落', 'View recovered nooks')}
+          </a>
         </div>
       )}
       {checkError && <p role="alert" className="text-xs">{checkError}</p>}

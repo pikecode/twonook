@@ -55,3 +55,12 @@ export interface KeyResult {
   conflicts?: string[];
   pending?: number;
 }
+
+// A missing index is an incomplete response, never proof that a nook is absent.
+export function personalSeatStatus(data: KeyResult, roomId: string): import('./protocol').VaultSeatStatus {
+  if (data.conflicts?.includes(roomId)) return 'conflict';
+  if (data.failed?.includes(roomId)) return 'unchecked';
+  if (!Array.isArray(data.ids)) return 'unchecked';
+  if (!data.ids.includes(roomId)) return 'missing';
+  return data.rooms?.some((r) => r.roomId === roomId && r.seatToken) ? 'verified' : 'unchecked';
+}
