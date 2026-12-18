@@ -1,3 +1,4 @@
+import { personalSeatStatus } from '@shared/personalKey';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   startAuthentication,
@@ -225,11 +226,7 @@ export function PersonalKeyModal({
       const rooms = data.rooms ?? [];
       onRestored(
         { ok: true, rooms, count: data.count },
-        targetRoomId && data.conflicts?.includes(targetRoomId)
-          ? 'conflict'
-          : targetRoomId && !data.ids?.includes(targetRoomId)
-            ? 'missing'
-            : undefined
+        targetRoomId ? personalSeatStatus(data, targetRoomId) : undefined
       );
     }
   };
