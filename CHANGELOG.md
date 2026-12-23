@@ -4,7 +4,7 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
-## [v2.20] - 2026-12-23（待发布 · 本地全量回归已通过）
+## [v2.20] - 2026-12-23（已上线）
 
 - **全屏烟花与流星雨特效修复**（`SyncBurstOverlay.tsx`）：
   - 将烟花爆点分布扩展至全屏中段多波次绽放、流星雨覆盖全屏 8 档纵深并补齐窗口 resize 监听与柔和暮色半透明底幕，彻底解决此前仅贴顶渲染且浅色模式下不易察觉的问题，达到与初雪同等的全屏沉浸惊喜。

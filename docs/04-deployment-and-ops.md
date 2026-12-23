@@ -77,6 +77,14 @@ npm run build && npx wrangler deploy
 
 ## 3. 日常迭代发布标准流水线（Checklist）
 
+### v2.20 生产发布记录
+
+2026-12-23 19:07:00（北京时间），Worker `twonook` 由 v2.19 的 `f011b48e-c2f6-4162-981e-28d33c4a1433` 切换至 `04d6415f-f124-4ab5-9a86-3c185f56d0dd`（业务提交 `a95a413`）。Cloudflare 确认新版本承接 100% 流量。`wrangler.jsonc` 中 `NookRoom` 迁移未改动，秘密礼物清单、纪念日、见面交换仪式与 36 问状态均复用既有 `kv` 表热读写，保留全部现有房间与本地座位。
+
+- 发布前通过 `npm test`（Vite 构建 + 双端 TypeScript 检查 + 12/12 项零依赖单测 + 全套 35 项 Playwright/Wrangler 回归，含新增 `verifyV220GiftsLove36Milestones` 覆盖服务端秘密礼物/36 问严格盲答脱敏、小事清单盲抽 1 份礼物、双人见面揭晓交换、全屏烟花画布尺寸及 `390×844` 零横向溢出）。
+- 发布后核验 `https://twonook.com` 与 `https://www.twonook.com`：`/api/health` 均返回 `200 ok`，首页入口脚本 `/assets/index-BQ1rAnH2.js`、样式 `/assets/index-DLQQZCin.css`、`/sw.js`、`/manifest.webmanifest`、`/apple-touch-icon.png`、`/icon-192.png`、`/icon-512.png` 共 7 项资源均与本地 `dist/client/` 逐字节 SHA-256 一致；两域名空请求 `POST /api/vault/restore-alias` 均返回 `400`。
+- 生产环境未对真实房间或用户凭据执行写入、关房或改密操作。
+
 ### v2.19 生产发布记录
 
 2026-12-23 18:10:48（北京时间），Worker `twonook` 由 v2.18 的 `57412e83-093e-49b6-a70c-6b66db04a54f` 切换至 `f011b48e-c2f6-4162-981e-28d33c4a1433`（业务提交 `fa384ca`）。Cloudflare 确认新版本承接 100% 流量。`wrangler.jsonc` 中 `NookRoom` 迁移未改动，新增统计表与列均由构造函数热迁移兼容创建，保留全部现有房间与本地座位。
