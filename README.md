@@ -5,9 +5,9 @@
 
 ## 项目状态
 
-- **开发中 v2.16** 支持开签邀请、猜画揭晓与归档、开心储蓄罐、和好角落和自定义运动时长，见 [改造计划](docs/15-shared-rituals.md)。当前线上版本仍以发布记录为准。
+- **当前线上 v2.16** 支持开签邀请、猜画揭晓与归档、开心储蓄罐、和好角落和自定义运动时长，见 [改造计划](docs/15-shared-rituals.md)。2026-12-23 已部署。
 
-- **线上版本 v2.15.2** 已完成可靠性改造，见[九项实施与验证记录](docs/13-v2.15.2-reliability.md)。
+- **历史版本 v2.15.2** 已完成可靠性改造，见[九项实施与验证记录](docs/13-v2.15.2-reliability.md)。
 
 - **线上地址**：`https://twonook.com`（已绑定 `twonook.com` / `www.twonook.com` 自定义域）
 - **上一线上版本为 v2.15.1**（2026-12-17，详见 [CHANGELOG.md](CHANGELOG.md) 与 [v2.15 评估与路线](docs/11-v2.15-assessment-and-roadmap.md)）：
