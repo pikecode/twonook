@@ -507,6 +507,74 @@ class TwoNookAudioEngine {
     });
   }
 
+  public playPentatonicNote(noteIndex: number, timbre: 'chime' | 'echo' = 'chime'): void {
+    if (this.muted) return;
+    const ctx = this.ensureSfxContext();
+    if (!ctx) return;
+
+    // C-major pentatonic scale (C5, D5, E5, G5, A5) — every combination sounds harmonious
+    const scale = [523.25, 587.33, 659.25, 783.99, 880.0];
+    const safeIdx = Math.max(0, Math.min(scale.length - 1, Math.floor(noteIndex) || 0));
+    const freq = scale[safeIdx];
+
+    const trigger = () => {
+      if (!this.sfxComp || this.muted || ctx.state !== 'running') return;
+      const now = ctx.currentTime;
+      if (timbre === 'echo') {
+        // Warm Sky-inspired resonant call: gentle fundamental + airy octave overtone
+        const fundamental = freq * 0.5;
+        [
+          { f: fundamental, peak: 0.16, dur: 1.45, attack: 0.045, type: 'sine' as OscillatorType },
+          { f: freq, peak: 0.09, dur: 1.15, attack: 0.06, type: 'triangle' as OscillatorType },
+        ].forEach(({ f, peak, dur, attack, type }) => {
+          const osc = ctx.createOscillator();
+          const lp = ctx.createBiquadFilter();
+          const gain = ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(f, now);
+          lp.type = 'lowpass';
+          lp.frequency.setValueAtTime(1600, now);
+          gain.gain.setValueAtTime(0.0008, now);
+          gain.gain.linearRampToValueAtTime(peak, now + attack);
+          gain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+          osc.connect(lp);
+          lp.connect(gain);
+          gain.connect(this.sfxComp!);
+          osc.start(now);
+          osc.stop(now + dur + 0.05);
+        });
+        return;
+      }
+
+      // Crystalline glass wind-chime note: clear sine + soft 2nd harmonic shimmer
+      [
+        { f: freq, peak: 0.2, dur: 1.3 },
+        { f: freq * 2.003, peak: 0.055, dur: 0.65 },
+      ].forEach(({ f, peak, dur }) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, now);
+        gain.gain.setValueAtTime(0.0008, now);
+        gain.gain.linearRampToValueAtTime(peak, now + 0.014);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+        osc.connect(gain);
+        gain.connect(this.sfxComp!);
+        osc.start(now);
+        osc.stop(now + dur + 0.05);
+      });
+    };
+
+    if (ctx.state === 'running') {
+      trigger();
+    } else {
+      void ctx
+        .resume()
+        .then(trigger)
+        .catch(() => {});
+    }
+  }
+
   public playGentleChime(
     variant: 'nudge' | 'reveal' | 'purr' | 'windchime' | 'lamp' | 'vinyl' | 'jingle' = 'nudge'
   ): void {

@@ -1595,6 +1595,76 @@ async function verifyHardeningAndPwa() {
   console.log('✓ join 4-digit passcode rate limit & PNG PWA icons verified');
 }
 
+async function verifySkySillPresence() {
+  const host = await (await post('rooms', { nickname: '光遇旅人', avatar: 'cat', vibe: 'justus' })).json();
+  const guest = {
+    roomId: host.roomId,
+    memberId: 'guest' + crypto.randomUUID().replace(/-/g, '').slice(0, 11),
+    seatToken: crypto.randomUUID(),
+  };
+  const joinRes = await post(`rooms/${host.roomId}/join`, {
+    type: 'join',
+    memberId: guest.memberId,
+    seatToken: guest.seatToken,
+    newSeat: true,
+    nickname: '同窗人',
+    avatar: 'fox',
+  });
+  assert.equal(joinRes.status, 200);
+
+  // Verify sky echo & pentatonic chime_note clamping via HTTP action
+  const action = async (who, message) => {
+    const res = await fetch(`${root}/api/rooms/${host.roomId}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Seat-Token': who.seatToken },
+      body: JSON.stringify({ memberId: who.memberId, message }),
+    });
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+  const echoRes = await action(guest, { type: 'poke_sill', target: 'echo', x: 1.5, y: -0.2, note: 3 });
+  assert.equal(echoRes.sillPoked.target, 'echo');
+  assert.equal(echoRes.sillPoked.x, 0.92);
+  assert.equal(echoRes.sillPoked.y, 0.08);
+  assert.equal(echoRes.sillPoked.note, 3);
+
+  const chimeRes = await action(guest, { type: 'poke_sill', target: 'chime_note', note: 4 });
+  assert.equal(chimeRes.sillPoked.target, 'chime_note');
+  assert.equal(chimeRes.sillPoked.note, 4);
+
+  // Partner leaves an unread whisper note -> host sees origami paper boat on sill
+  await action(guest, { type: 'send_whisper', text: '今天夕阳很好看，留只小纸船给你' });
+
+  const p = await page();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto(root);
+  await p.evaluate(({ host }) => {
+    localStorage.setItem(
+      'twonook:room-profile:v1:' + host.roomId,
+      JSON.stringify({ ...host, nickname: '光遇旅人', avatar: 'cat' })
+    );
+  }, { host });
+  await p.goto(`${root}/r/${host.roomId}`);
+
+  // Paper boat appears for unread partner whisper
+  const boat = p.getByRole('button', { name: /小纸船/ });
+  await boat.waitFor();
+
+  // Open 5-note pentatonic wind chime rack and tap a note without horizontal overflow
+  await p.getByRole('button', { name: '展开五声风铃合奏' }).click();
+  await p.getByRole('button', { name: '风铃音 角 (E)' }).click();
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  // Tap sky to send a starlight echo
+  await p.getByRole('button', { name: '轻点窗外天空发出柔光回响' }).click({ position: { x: 120, y: 60 } });
+  // Tapping the paper boat dismisses it smoothly
+  await boat.click();
+  await p.waitForTimeout(150);
+  assert.equal(await boat.count(), 0);
+  await p.context().close();
+  console.log('✓ Sky-inspired paper boat, presence echo ripple & 5-note pentatonic chimes verified');
+}
+
 try {
   browser = await chromium.launch(
     process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }
@@ -1623,6 +1693,7 @@ try {
   await v2151HardeningFlow();
   await sharedRituals();
   await verifyHardeningAndPwa();
+  await verifySkySillPresence();
   if (process.argv.includes('--upgrade')) await acceleratedCleanup();
   assert.deepEqual(errors, []);
 } finally {

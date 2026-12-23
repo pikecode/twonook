@@ -263,6 +263,61 @@ a:focus-visible,
   }
 }
 
+/* Sky-inspired quiet sill presence: paper boat rock, firefly motes, echo rings */
+@keyframes sill-boat-rock {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(-1.6deg);
+  }
+  50% {
+    transform: translateY(-2.4px) rotate(1.8deg);
+  }
+}
+
+@keyframes sill-mote-drift {
+  0%,
+  100% {
+    transform: translate(0px, 0px) scale(0.92);
+    opacity: 0.35;
+  }
+  50% {
+    transform: translate(5px, -8px) scale(1.18);
+    opacity: 0.88;
+  }
+}
+
+@keyframes sill-echo-ring {
+  0% {
+    transform: scale(0.2);
+    opacity: 0.9;
+  }
+  70% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+.animate-sill-boat {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: sill-boat-rock 4.6s ease-in-out infinite;
+}
+
+.animate-sill-mote {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sill-mote-drift 6.2s ease-in-out infinite;
+}
+
+.animate-sill-echo {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sill-echo-ring 1.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 /* Bespoke Gentle Nudge animations (GPU transform + opacity only) */
 @keyframes nudge-stage-fade {
   0% {
@@ -734,6 +789,9 @@ a:focus-visible,
   .animate-steam,
   .animate-firefly,
   .animate-mote,
+  .animate-sill-boat,
+  .animate-sill-mote,
+  .animate-sill-echo,
   .animate-lamp,
   .animate-chime,
   .animate-cat-breathe,

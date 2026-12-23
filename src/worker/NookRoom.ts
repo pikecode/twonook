@@ -159,7 +159,16 @@ const VALID_PACKS = new Set<PromptPackId>([
 const VALID_DOODLE_TEMPLATES = new Set<DoodleTemplateId>(['blank', 'tictactoe', 'comic4', 'split']);
 const VALID_SCENES = new Set<WindowSceneId>(['hills', 'sunset', 'moonlake', 'meteors', 'city', 'coast']);
 const VALID_FESTIVE = new Set<FestiveThemeId>(['none', 'christmas']);
-const VALID_SILL_TARGETS = new Set<SillPokeTarget>(['lamp', 'tea', 'chime', 'aroma', 'vinyl', 'tree']);
+const VALID_SILL_TARGETS = new Set<SillPokeTarget>([
+  'lamp',
+  'tea',
+  'chime',
+  'aroma',
+  'vinyl',
+  'tree',
+  'echo',
+  'chime_note',
+]);
 const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const HALLWAY_DO_NAME = '__hallway_registry__';
@@ -2117,6 +2126,12 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           meta.lampOn = nextLampOn;
           this.setKV('meta', meta);
         }
+        const clampUnit = (v: unknown, min: number, max: number): number | undefined =>
+          typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : undefined;
+        const note =
+          typeof msg.note === 'number' && Number.isInteger(msg.note) && msg.note >= 0 && msg.note <= 4
+            ? msg.note
+            : undefined;
         const event: SillPokeEvent = {
           id: crypto.randomUUID().slice(0, 10),
           target: msg.target,
@@ -2124,6 +2139,9 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           byName: sender.nickname,
           at: now,
           lampOn: nextLampOn,
+          x: msg.target === 'echo' ? clampUnit(msg.x, 0.08, 0.92) : undefined,
+          y: msg.target === 'echo' ? clampUnit(msg.y, 0.08, 0.78) : undefined,
+          note: msg.target === 'echo' || msg.target === 'chime_note' ? note : undefined,
         };
         sillPoked = event;
         this.setKV('recent_sill_poke', event);
