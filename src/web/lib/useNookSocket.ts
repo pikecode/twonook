@@ -693,6 +693,7 @@ export function useNookSocket({
       if (
         code === 'PASSCODE_REQUIRED' ||
         code === 'PASSCODE_INVALID' ||
+        code === 'RATE_LIMITED' ||
         code === 'ROOM_LOCKED' ||
         code === 'ROOM_FULL' ||
         code === 'SEAT_REQUIRED' ||
@@ -871,19 +872,40 @@ export function useNookSocket({
       }, 8000);
     };
 
-    const onVisibility = () => {
-      if (document.hidden || fatalErrorRef.current || cancelled) return;
+    const wakeConnection = () => {
+      if (fatalErrorRef.current || cancelled) return;
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN && wsReadyRef.current) {
         // Immediately probe WS liveness after returning from iOS/WeChat background
         sendPingWithTimeout(ws);
+        return;
       }
-      // Also send an immediate HTTP heartbeat/snapshot check if WS isn't ready
+      // If WS already closed and is sitting in exponential backoff, reconnect right away
+      if (
+        identityRef.current?.seatToken &&
+        (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING)
+      ) {
+        if (reconnectTimerRef.current) {
+          window.clearTimeout(reconnectTimerRef.current);
+          reconnectTimerRef.current = null;
+        }
+        attemptsRef.current = 0;
+        connectWs();
+      }
       if (!wsReadyRef.current) {
         void pollOnce();
       }
     };
+
+    const onVisibility = () => {
+      if (document.hidden) return;
+      wakeConnection();
+    };
+    const onOnline = () => {
+      wakeConnection();
+    };
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onOnline);
 
     const connectWs = () => {
       if (cancelled || fatalErrorRef.current) return;
@@ -1076,6 +1098,7 @@ export function useNookSocket({
       connectionRef.current++;
       wsReadyRef.current = false;
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onOnline);
       if (legacyRetryTimer) window.clearTimeout(legacyRetryTimer);
       if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
       if (pingTimerRef.current) window.clearInterval(pingTimerRef.current);

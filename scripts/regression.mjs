@@ -1529,6 +1529,72 @@ async function sharedRituals() {
   console.log('✓ fortune invite, answer reveal, correct archive, shared care consent and workout durations');
 }
 
+async function verifyHardeningAndPwa() {
+  for (const asset of ['/apple-touch-icon.png', '/icon-192.png', '/icon-512.png']) {
+    const res = await fetch(root + asset);
+    assert.equal(res.status, 200, `${asset} should return 200`);
+    assert.ok((res.headers.get('content-type') || '').includes('image/png'), `${asset} should be image/png`);
+  }
+
+  const created = await (await post('rooms', { nickname: '守门人', avatar: 'cat', vibe: 'justus', passcode: '2468' })).json();
+  const attempt = async (passcode) => {
+    const res = await post(`rooms/${created.roomId}/join`, {
+      type: 'join',
+      memberId: 'guest' + crypto.randomUUID().replace(/-/g, '').slice(0, 11),
+      seatToken: crypto.randomUUID(),
+      newSeat: true,
+      nickname: '来客',
+      avatar: 'fox',
+      passcode,
+    });
+    return { status: res.status, body: await res.json() };
+  };
+
+  // Empty passcode returns PASSCODE_REQUIRED and does not consume failure attempts
+  const emptyRes = await attempt('');
+  assert.equal(emptyRes.status, 403);
+  assert.equal(emptyRes.body.code, 'PASSCODE_REQUIRED');
+
+  for (let i = 0; i < 4; i++) {
+    const bad = await attempt('000' + i);
+    assert.equal(bad.status, 403);
+    assert.equal(bad.body.code, 'PASSCODE_INVALID');
+  }
+  const locked = await attempt('9999');
+  assert.equal(locked.status, 429);
+  assert.equal(locked.body.code, 'RATE_LIMITED');
+
+  // Even the correct passcode stays blocked while the lock window is active
+  const blockedCorrect = await attempt('2468');
+  assert.equal(blockedCorrect.status, 429);
+  assert.equal(blockedCorrect.body.code, 'RATE_LIMITED');
+
+  // A fresh room allows joining with the correct passcode after fewer than 5 wrong attempts
+  const created2 = await (await post('rooms', { nickname: '屋主', avatar: 'cat', vibe: 'justus', passcode: '1357' })).json();
+  const resWrong = await post(`rooms/${created2.roomId}/join`, {
+    type: 'join',
+    memberId: 'guest' + crypto.randomUUID().replace(/-/g, '').slice(0, 11),
+    seatToken: crypto.randomUUID(),
+    newSeat: true,
+    nickname: '朋友',
+    avatar: 'fox',
+    passcode: '0000',
+  });
+  assert.equal(resWrong.status, 403);
+  const resRight = await post(`rooms/${created2.roomId}/join`, {
+    type: 'join',
+    memberId: 'guest' + crypto.randomUUID().replace(/-/g, '').slice(0, 11),
+    seatToken: crypto.randomUUID(),
+    newSeat: true,
+    nickname: '朋友',
+    avatar: 'fox',
+    passcode: '1357',
+  });
+  assert.equal(resRight.status, 200);
+  assert.equal((await resRight.json()).ok, true);
+  console.log('✓ join 4-digit passcode rate limit & PNG PWA icons verified');
+}
+
 try {
   browser = await chromium.launch(
     process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }
@@ -1556,6 +1622,7 @@ try {
   await closeRoomAndMetricsFlow();
   await v2151HardeningFlow();
   await sharedRituals();
+  await verifyHardeningAndPwa();
   if (process.argv.includes('--upgrade')) await acceleratedCleanup();
   assert.deepEqual(errors, []);
 } finally {

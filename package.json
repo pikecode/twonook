@@ -12,8 +12,9 @@
     "typecheck": "tsc -p tsconfig.web.json --noEmit && tsc -p tsconfig.worker.json --noEmit",
     "preview": "npm run build:web && wrangler dev --infer-origin-from-routes=false",
     "deploy": "npm run build && wrangler deploy",
-    "test": "npm run build && node scripts/regression.mjs",
-    "test:upgrade": "npm run build && node scripts/regression.mjs --upgrade"
+    "test:unit": "node --import ./tests/ts-resolve.mjs --test tests/unit.test.mjs",
+    "test": "npm run build && npm run test:unit && node scripts/regression.mjs",
+    "test:upgrade": "npm run build && npm run test:unit && node scripts/regression.mjs --upgrade"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.2.5",

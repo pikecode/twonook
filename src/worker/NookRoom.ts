@@ -4,6 +4,8 @@ import { VALID_AVATARS, clampText } from './fields';
 import { hasSeatCredential, reconcileVault, type VaultRecord } from './vault';
 import { nameRequest, challengeRequest, personalAlarm, personalRequest } from './personalKey';
 import { validToken } from './seat';
+import { GOMOKU_PRIZES, GOMOKU_SIZE, clampWallNoteStrokes, detectGomokuWin } from './roomGames';
+import { handleHallwayOrFeedbackRequest, type FunnelField } from './hallwayFeedback';
 import { DurableObject } from 'cloudflare:workers';
 import type {
   AvatarId,
@@ -16,13 +18,9 @@ import type {
   DoodleBoardId,
   DoodleStroke,
   DoodleTemplateId,
-  FeedbackCategory,
-  FeedbackItem,
   FestiveThemeId,
   FocusState,
   GomokuState,
-  HallwayIntent,
-  HallwayWindow,
   MealCheerId,
   MealLogItem,
   MealTagId,
@@ -106,42 +104,6 @@ interface WsAttachment {
 }
 
 const VALID_CAT_ACCESSORIES = new Set<CatAccessoryId>(['none', 'scarf', 'bow', 'glasses', 'santa']);
-const GOMOKU_SIZE = 11;
-const GOMOKU_PRIZES: { medalEmoji: string; prizeZh: string; prizeEn: string }[] = [
-  { medalEmoji: '🏅', prizeZh: '金色暖阳奖牌 · 窗台棋艺冠军', prizeEn: 'Golden Sun Medal · Cozy Champion' },
-  { medalEmoji: '🏆', prizeZh: '暖木棋圣奖杯 · 绝妙五子连珠', prizeEn: 'Warm Wood Cup · Brilliant Five' },
-  { medalEmoji: '🎁', prizeZh: '热奶茶兑换券 · 赢家专属小奖励', prizeEn: 'Warm Boba Voucher · Winner Treat' },
-  { medalEmoji: '🎖️', prizeZh: '小猫认证勋章 · 温柔落子高手', prizeEn: 'Sill Cat Ribbon · Master Strategist' },
-  { medalEmoji: '🌟', prizeZh: '星光连珠奖章 · 一气呵成', prizeEn: 'Starlight Five Medal · Clean Sweep' },
-  { medalEmoji: '👑', prizeZh: '角落小皇冠 · 本局实至名归', prizeEn: 'Nook Crown · Well-Earned Win' },
-];
-
-function detectGomokuWin(board: number[], lastIdx: number, stone: 1 | 2): number[] {
-  const r0 = Math.floor(lastIdx / GOMOKU_SIZE);
-  const c0 = lastIdx % GOMOKU_SIZE;
-  const dirs = [
-    [0, 1],
-    [1, 0],
-    [1, 1],
-    [1, -1],
-  ];
-  for (const [dr, dc] of dirs) {
-    const line: number[] = [lastIdx];
-    for (const sign of [-1, 1]) {
-      let r = r0 + dr * sign;
-      let c = c0 + dc * sign;
-      while (r >= 0 && r < GOMOKU_SIZE && c >= 0 && c < GOMOKU_SIZE) {
-        const idx = r * GOMOKU_SIZE + c;
-        if (board[idx] !== stone) break;
-        line.push(idx);
-        r += dr * sign;
-        c += dc * sign;
-      }
-    }
-    if (line.length >= 5) return line.sort((a, b) => a - b);
-  }
-  return [];
-}
 const VALID_VIBES = new Set<RelationshipVibe>(['couple', 'besties', 'study', 'justus', 'icebreaker']);
 const VALID_MOODS = new Set<MoodId>(['busy', 'slacking', 'rain', 'sleepy', 'none']);
 const VALID_NUDGES = new Set<NudgeId>([
@@ -200,19 +162,9 @@ const VALID_FESTIVE = new Set<FestiveThemeId>(['none', 'christmas']);
 const VALID_SILL_TARGETS = new Set<SillPokeTarget>(['lamp', 'tea', 'chime', 'aroma', 'vinyl', 'tree']);
 const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
-const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 const HALLWAY_DO_NAME = '__hallway_registry__';
 const FEEDBACK_DO_NAME = '__feedback_inbox__';
-type FunnelField = 'created' | 'invite_opened' | 'second_joined' | 'both_interacted' | 'next_day_return';
-const VALID_FUNNEL_FIELDS = new Set<FunnelField>([
-  'created',
-  'invite_opened',
-  'second_joined',
-  'both_interacted',
-  'next_day_return',
-]);
 const VALID_REACTIONS = new Set(['heart', 'leaf', 'sparkle', 'laugh']);
-const VALID_INTENTS = new Set<HallwayIntent>(['prompt', 'rain', 'doodle', 'quiet']);
 
 async function hashPasscode(code: string): Promise<string> {
   const data = new TextEncoder().encode(`twonook:v1:${code}`);
@@ -1304,188 +1256,16 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       return this.manageSeat(await request.json());
     }
 
-    // Internal feedback inbox endpoints (only invoked on singleton '__feedback_inbox__' DO)
-    if (url.pathname === '/internal/feedback' && request.method === 'POST') {
-      let body: {
-        category?: string;
-        content?: string;
-        contact?: string;
-        page?: string;
-        lang?: string;
-        device?: string;
-      };
-      try {
-        body = (await request.json()) as typeof body;
-      } catch {
-        return Response.json({ ok: false, error: 'Invalid JSON' }, { status: 400 });
-      }
-      const content = clampText(body.content, 600);
-      if (content.length < 2) {
-        return Response.json({ ok: false, error: 'Feedback is too short' }, { status: 400 });
-      }
-      const validCategories = new Set<FeedbackCategory>(['idea', 'bug', 'love', 'report']);
-      const category: FeedbackCategory = validCategories.has(body.category as FeedbackCategory)
-        ? (body.category as FeedbackCategory)
-        : 'idea';
-      const now = Date.now();
-      const item: FeedbackItem = {
-        id: crypto.randomUUID().slice(0, 12),
-        category,
-        content,
-        contact: clampText(body.contact, 80) || undefined,
-        page: clampText(body.page, 40) || undefined,
-        lang: body.lang === 'en' ? 'en' : 'zh',
-        device: clampText(body.device, 60) || undefined,
-        createdAt: now,
-      };
-      this.sql.exec(
-        'INSERT INTO feedback_items (id, data, created_at) VALUES (?, ?, ?)',
-        item.id,
-        JSON.stringify(item),
-        now
-      );
-      this.sql.exec(
-        'DELETE FROM feedback_items WHERE id NOT IN (SELECT id FROM feedback_items ORDER BY created_at DESC LIMIT 500)'
-      );
-      return Response.json({ ok: true, id: item.id }, { status: 201 });
-    }
-
-    if (url.pathname === '/internal/feedback' && request.method === 'GET') {
-      const rows = [
-        ...this.sql.exec<{ data: string }>(
-          'SELECT data FROM feedback_items ORDER BY created_at DESC LIMIT 200'
-        ),
-      ];
-      const items = rows
-        .map((r) => {
-          try {
-            return JSON.parse(r.data) as FeedbackItem;
-          } catch {
-            return null;
-          }
-        })
-        .filter((x): x is FeedbackItem => x !== null);
-      return Response.json({ ok: true, items, total: items.length });
-    }
-
-    if (url.pathname === '/internal/feedback' && request.method === 'DELETE') {
-      const id = clampText(url.searchParams.get('id'), 48);
-      if (!id) {
-        return Response.json({ ok: false, error: 'Missing id' }, { status: 400 });
-      }
-      this.sql.exec('DELETE FROM feedback_items WHERE id = ?', id);
-      return Response.json({ ok: true });
-    }
-
-    // Privacy-first anonymous daily funnel counters (stored on singleton '__feedback_inbox__' DO; zero PII)
-    if (url.pathname === '/internal/metrics/hit' && request.method === 'POST') {
-      let body: { day?: string; field?: FunnelField };
-      try {
-        body = (await request.json()) as { day?: string; field?: FunnelField };
-      } catch {
-        return Response.json({ ok: false }, { status: 400 });
-      }
-      const day = typeof body.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.day) ? body.day : null;
-      const field = body.field && VALID_FUNNEL_FIELDS.has(body.field) ? body.field : null;
-      if (!day || !field) return Response.json({ ok: false }, { status: 400 });
-      this.sql.exec(
-        `INSERT INTO daily_metrics (day, ${field}) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET ${field} = ${field} + 1`,
-        day
-      );
-      this.sql.exec(
-        'DELETE FROM daily_metrics WHERE day NOT IN (SELECT day FROM daily_metrics ORDER BY day DESC LIMIT 60)'
-      );
-      return Response.json({ ok: true });
-    }
-
-    if (url.pathname === '/internal/metrics' && request.method === 'GET') {
-      const rows = [
-        ...this.sql.exec<{
-          day: string;
-          created: number;
-          invite_opened: number;
-          second_joined: number;
-          both_interacted: number;
-          next_day_return: number;
-        }>(
-          'SELECT day, created, invite_opened, second_joined, both_interacted, next_day_return FROM daily_metrics ORDER BY day DESC LIMIT 30'
-        ),
-      ].map((r) => ({
-        day: r.day,
-        created: r.created,
-        inviteOpened: r.invite_opened,
-        secondJoined: r.second_joined,
-        bothInteracted: r.both_interacted,
-        nextDayReturn: r.next_day_return,
-      }));
-      return Response.json({ ok: true, days: rows });
-    }
-
-    // Internal hallway registry endpoints (only invoked on singleton '__hallway_registry__' DO)
-    if (url.pathname === '/internal/hallway' && request.method === 'POST') {
-      let body: Partial<HallwayWindow>;
-      try {
-        body = (await request.json()) as Partial<HallwayWindow>;
-      } catch {
-        return Response.json({ ok: false, error: 'Invalid JSON' }, { status: 400 });
-      }
-      const roomId = clampText(body.roomId, 16).toLowerCase();
-      const hostName = clampText(body.hostName, 24);
-      const teaser = clampText(body.teaser, 80);
-      if (!roomId || !hostName || !teaser) {
-        return Response.json({ ok: false, error: 'Missing required hallway fields' }, { status: 400 });
-      }
-      const now = Date.now();
-      const win: HallwayWindow = {
-        roomId,
-        hostName,
-        hostAvatar: VALID_AVATARS.has(body.hostAvatar as AvatarId) ? (body.hostAvatar as AvatarId) : 'cat',
-        intent: VALID_INTENTS.has(body.intent as HallwayIntent) ? (body.intent as HallwayIntent) : 'quiet',
-        teaser,
-        promptQuestion: clampText(body.promptQuestion, 140) || undefined,
-        soundTrack: body.soundTrack && VALID_TRACKS.has(body.soundTrack) ? body.soundTrack : undefined,
-        createdAt: now,
-      };
-      this.sql.exec(
-        'INSERT OR REPLACE INTO hallway_windows (room_id, data, created_at) VALUES (?, ?, ?)',
-        win.roomId,
-        JSON.stringify(win),
-        now
-      );
-      this.sql.exec('DELETE FROM hallway_windows WHERE created_at < ?', now - TWENTY_FOUR_HOURS_MS);
-      this.sql.exec(
-        'DELETE FROM hallway_windows WHERE room_id NOT IN (SELECT room_id FROM hallway_windows ORDER BY created_at DESC LIMIT 24)'
-      );
-      return Response.json({ ok: true, window: win }, { status: 201 });
-    }
-
-    if (url.pathname === '/internal/hallway' && request.method === 'GET') {
-      const now = Date.now();
-      this.sql.exec('DELETE FROM hallway_windows WHERE created_at < ?', now - TWENTY_FOUR_HOURS_MS);
-      const rows = [
-        ...this.sql.exec<{ data: string }>(
-          'SELECT data FROM hallway_windows ORDER BY created_at DESC LIMIT 20'
-        ),
-      ];
-      const windows = rows
-        .map((r) => {
-          try {
-            return JSON.parse(r.data) as HallwayWindow;
-          } catch {
-            return null;
-          }
-        })
-        .filter((x): x is HallwayWindow => x !== null);
-      return Response.json({ ok: true, windows });
-    }
-
-    if (url.pathname === '/internal/hallway' && request.method === 'DELETE') {
-      const roomId = clampText(url.searchParams.get('roomId'), 16).toLowerCase();
-      if (roomId) {
-        this.sql.exec('DELETE FROM hallway_windows WHERE room_id = ?', roomId);
-      }
-      return Response.json({ ok: true });
-    }
+    const singletonRes = await handleHallwayOrFeedbackRequest(
+      {
+        sql: this.sql,
+        getKV: (key) => this.getKV(key),
+        setKV: (key, value) => this.setKV(key, value),
+      },
+      url,
+      request
+    );
+    if (singletonRes) return singletonRes;
 
     // Internal only. Checking a backup must not join, refresh presence or extend room lifetime.
     if (url.pathname === '/internal/seat/check' && request.method === 'POST') {
@@ -2031,7 +1811,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       }
       const res = await this.validateAndJoin(meta, msg);
       if (!res.ok) {
-        return Response.json(res, { status: 403 });
+        return Response.json(res, { status: res.code === 'RATE_LIMITED' ? 429 : 403 });
       }
       this.httpHeartbeats.set(res.memberId, Date.now());
       this.broadcastSnapshots();
@@ -2722,7 +2502,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           authorAvatar: sender.avatar,
           caption,
           template: this.getDoodleTemplate(),
-          strokes: strokes.slice(-160),
+          strokes: clampWallNoteStrokes(strokes),
           createdAt: now,
         };
         this.sql.exec(
@@ -3672,6 +3452,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         code:
           | 'PASSCODE_REQUIRED'
           | 'PASSCODE_INVALID'
+          | 'RATE_LIMITED'
           | 'SEAT_REQUIRED'
           | 'ROOM_LOCKED'
           | 'ROOM_FULL'
@@ -3727,12 +3508,38 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         };
       }
       if (meta.passcodeHash) {
+        const nowCheck = Date.now();
+        const joinGuard = this.getKV<{ failCount: number; lockedUntil: number }>(
+          'join_passcode_guard'
+        ) ?? { failCount: 0, lockedUntil: 0 };
+        if (joinGuard.lockedUntil > nowCheck) {
+          return {
+            ok: false,
+            code: 'RATE_LIMITED',
+            message: 'Too many failed passcode attempts — temporarily locked for 15 minutes',
+          };
+        }
         const provided = clampText(msg.passcode, 4);
         if (!provided) {
           return { ok: false, code: 'PASSCODE_REQUIRED', message: 'Passcode required' };
         }
         if (candidateHash !== meta.passcodeHash) {
-          return { ok: false, code: 'PASSCODE_INVALID', message: 'Incorrect 4-digit passcode' };
+          const nextFail = (joinGuard.failCount ?? 0) + 1;
+          const locked = nextFail >= 5;
+          this.setKV('join_passcode_guard', {
+            failCount: locked ? 0 : nextFail,
+            lockedUntil: locked ? nowCheck + 15 * 60 * 1000 : 0,
+          });
+          return {
+            ok: false,
+            code: locked ? 'RATE_LIMITED' : 'PASSCODE_INVALID',
+            message: locked
+              ? 'Too many failed passcode attempts — locked for 15 minutes'
+              : 'Incorrect 4-digit passcode',
+          };
+        }
+        if (joinGuard.failCount > 0 || joinGuard.lockedUntil > 0) {
+          this.setKV('join_passcode_guard', { failCount: 0, lockedUntil: 0 });
         }
       }
     }

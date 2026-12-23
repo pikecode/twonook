@@ -69,6 +69,12 @@ async function sha256Hex(input: string): Promise<string> {
     .join('');
 }
 
+async function getAnonymizedClientHash(request: Request): Promise<string> {
+  const ip = (request.headers.get('CF-Connecting-IP') ?? '').trim();
+  if (!ip || ip === '127.0.0.1' || ip === '::1') return '';
+  return (await sha256Hex(`twonook-ip:${ip}`)).slice(0, 16);
+}
+
 async function isAuthorizedAdmin(request: Request, env: Env): Promise<boolean> {
   const auth = request.headers.get('Authorization') ?? '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
@@ -394,6 +400,21 @@ export default {
         }
       }
 
+      const clientHash = await getAnonymizedClientHash(request);
+      const hallStub = env.NOOK_ROOMS.get(env.NOOK_ROOMS.idFromName(HALLWAY_DO_NAME));
+      if (clientHash) {
+        const precheck = await hallStub.fetch('https://nook.internal/internal/hallway/check', {
+          method: 'POST',
+          headers: { 'X-Client-Hash': clientHash },
+        });
+        if (!precheck.ok) {
+          return new Response(precheck.body, {
+            status: precheck.status,
+            headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+          });
+        }
+      }
+
       const roomId = generateRoomId(8);
       const seatToken = crypto.randomUUID();
       const memberId = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
@@ -425,7 +446,6 @@ export default {
         return Response.json({ ok: false, error: 'Failed to open window' }, { status: 500 });
       }
 
-      const hallStub = env.NOOK_ROOMS.get(env.NOOK_ROOMS.idFromName(HALLWAY_DO_NAME));
       const hallPayload: Partial<HallwayWindow> = {
         roomId,
         hostName: nickname,
@@ -435,11 +455,20 @@ export default {
         promptQuestion: intent === 'prompt' ? body.promptQuestion : undefined,
         soundTrack: intent === 'rain' ? body.soundTrack ?? 'rain' : undefined,
       };
-      await hallStub.fetch('https://nook.internal/internal/hallway', {
+      const hallRes = await hallStub.fetch('https://nook.internal/internal/hallway', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(clientHash ? { 'X-Client-Hash': clientHash } : {}),
+        },
         body: JSON.stringify(hallPayload),
       });
+      if (hallRes.status === 429) {
+        return new Response(hallRes.body, {
+          status: 429,
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+        });
+      }
 
       const response: CreateRoomResponse = { roomId, memberId, seatToken };
       return Response.json(response, { status: 201, headers: { 'Cache-Control': 'no-store' } });
@@ -453,10 +482,14 @@ export default {
       } catch {
         return Response.json({ ok: false, error: 'Invalid JSON body' }, { status: 400 });
       }
+      const clientHash = await getAnonymizedClientHash(request);
       const stub = env.NOOK_ROOMS.get(env.NOOK_ROOMS.idFromName(FEEDBACK_DO_NAME));
       const res = await stub.fetch('https://nook.internal/internal/feedback', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(clientHash ? { 'X-Client-Hash': clientHash } : {}),
+        },
         body: JSON.stringify({
           category: body.category,
           content: body.content,

@@ -57,19 +57,25 @@ import {
 } from 'lucide-react';
 import type { RemoteCursorState } from './DoodleWallPanel';
 import { isSession } from '@shared/personalKey';
-import { JoinRoomView, type JoinIdentity } from './JoinRoomView';
+import type { JoinIdentity } from './JoinRoomView';
 import { NextActionBanner } from './NextActionBanner';
 import { ModalLoadingFallback } from './ModalLoadingFallback';
 import { NookSwitcher } from './NookSwitcher';
 import { NudgeStageOverlay } from './NudgeAnimations';
 import { QuietPresencePanel } from './QuietPresencePanel';
 import { SoloConnectCard } from './SoloConnectCard';
-import { SyncBurstOverlay } from './SyncBurstOverlay';
 import { SyncHoldOrb } from './SyncHoldOrb';
 import { createPrivateId } from '@web/lib/storage';
 import { CareCorner } from './CareCorner';
 import { DailyFortuneCard } from './DailyFortuneCard';
 import { WindowsillStage } from './WindowsillStage';
+
+const JoinRoomView = lazy(() =>
+  import('./JoinRoomView').then((m) => ({ default: m.JoinRoomView }))
+);
+const SyncBurstOverlay = lazy(() =>
+  import('./SyncBurstOverlay').then((m) => ({ default: m.SyncBurstOverlay }))
+);
 
 const BlindPromptPanel = lazy(() =>
   import('./BlindPromptPanel').then((m) => ({ default: m.BlindPromptPanel }))
@@ -1159,6 +1165,12 @@ export function RoomView({
           : t(lang, '请找回原来的座位，角落里的内容仍然保留。', 'Recover your seat to return to your saved nook.')
         : error?.code === 'PASSCODE_INVALID'
         ? t(lang, '4 位口令不正确，请再确认一下哦', 'Incorrect 4-digit passcode')
+        : error?.code === 'RATE_LIMITED'
+        ? t(
+            lang,
+            '口令连续输错次数较多，请 15 分钟后再试',
+            'Too many incorrect passcode attempts — please wait 15 minutes'
+          )
         : error?.code === 'PASSCODE_REQUIRED'
         ? t(lang, '这个角落设有 4 位口令', 'This nook requires a 4-digit passcode')
         : error?.code === 'ROOM_LOCKED'
@@ -1362,13 +1374,15 @@ export function RoomView({
     <div className="min-h-screen pb-24 sm:pb-12 relative">
       {/* Celebratory 3-Second Dual Sync-Hold Fireworks / Meteor Shower / First Snow */}
       {syncBurstState !== null && (
-        <SyncBurstOverlay
-          lang={lang}
-          burstCount={syncBurstState.count}
-          effect={syncBurstState.effect}
-          preview={syncBurstState.preview}
-          isDark={isDark}
-        />
+        <Suspense fallback={null}>
+          <SyncBurstOverlay
+            lang={lang}
+            burstCount={syncBurstState.count}
+            effect={syncBurstState.effect}
+            preview={syncBurstState.preview}
+            isDark={isDark}
+          />
+        </Suspense>
       )}
 
       {/* Bespoke Gentle Nudge Animations & Floating Toast Overlay */}
