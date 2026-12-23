@@ -853,6 +853,7 @@ export type ServerMessage =
       code:
         | 'PASSCODE_REQUIRED'
         | 'PASSCODE_INVALID'
+        | 'RATE_LIMITED'
         | 'SEAT_REQUIRED'
         | 'ROOM_LOCKED'
         | 'ROOM_FULL'

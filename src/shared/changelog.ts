@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.16';
+export const APP_VERSION = 'v2.16.1';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,24 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.16.1',
+    date: '2026-12-23',
+    titleZh: '更稳的口令防护 · 桌面图标与锁屏封面 · 切回秒连与轻快加载',
+    titleEn: 'Stronger passcode protection, native icons, instant resume & lighter loading',
+    itemsZh: [
+      '为 4 位房间口令进房补齐防暴力猜解限流，同时为公开走廊与反馈收件箱增加匿名防刷保护。',
+      '补齐 PNG 桌面图标与锁屏播放封面（iOS 添加到主屏幕与锁屏控制条显示更清晰）。',
+      '手机切回前台或恢复网络时立刻重建实时连接，不再苦等退避倒计时；区分页面更新与真实异常提示。',
+      '环境音合成器改为按需加载并增加内存自动回收，进房组件按需分包，首屏加载更轻更快。',
+    ],
+    itemsEn: [
+      'Added brute-force rate limiting to 4-digit room passcode joins, plus anonymous anti-spam throttling for public hallway windows and feedback.',
+      'Added PNG Apple Touch, PWA, and MediaSession lock-screen icons for crisp home-screen and lock-screen artwork.',
+      'Resuming from background or regaining connectivity now reconnects WebSocket immediately, and unexpected errors show clear recovery options instead of assuming an update.',
+      'Loaded ambient PCM track synthesis on demand with bounded LRU memory cleanup and lazy-loaded join/burst views for a lighter initial room bundle.',
+    ],
+  },
   {
     version:'v2.16',date:'2026-12-23',
     titleZh:'喊你开签 · 开心储蓄罐 · 一起缓一缓',titleEn:'Fortune invitations, a happy jar and a gentle reset',

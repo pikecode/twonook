@@ -10,6 +10,17 @@ function isChunkLoadError(err: unknown): boolean {
   return /dynamically imported module|importing a module script|loading chunk|mime type|failed to fetch/i.test(msg);
 }
 
+function summarizeSafeError(err: unknown): string {
+  const name = err instanceof Error ? err.name : 'Error';
+  const raw = err instanceof Error ? err.message : String(err ?? 'Unknown error');
+  // Strip URLs, tokens, or long query strings before showing a short diagnostic string
+  const safe = raw
+    .replace(/https?:\/\/\S+/gi, '[url]')
+    .replace(/\b[A-Za-z0-9._-]{24,}\b/g, '[redacted]')
+    .slice(0, 120);
+  return `${name}: ${safe || 'Unexpected render error'}`;
+}
+
 function reloadFreshPage(force = false): boolean {
   try {
     const now = Date.now();
@@ -36,42 +47,121 @@ window.addEventListener('vite:preloadError', (event) => {
   reloadFreshPage(false);
 });
 
-class AppErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
+interface BoundaryState {
+  failed: boolean;
+  isChunkError: boolean;
+  summary: string;
+  copied: boolean;
+}
 
-  static getDerivedStateFromError() {
-    return { failed: true };
+class AppErrorBoundary extends Component<{ children: ReactNode }, BoundaryState> {
+  state: BoundaryState = { failed: false, isChunkError: false, summary: '', copied: false };
+
+  static getDerivedStateFromError(error: unknown): BoundaryState {
+    return {
+      failed: true,
+      isChunkError: isChunkLoadError(error),
+      summary: summarizeSafeError(error),
+      copied: false,
+    };
   }
 
   componentDidCatch(error: unknown) {
     if (isChunkLoadError(error)) {
       reloadFreshPage(false);
+    } else {
+      console.error('[TwoNook] Unhandled UI error:', error);
     }
   }
 
   render() {
     if (this.state.failed) {
       const isZh = typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('zh');
+      if (this.state.isChunkError) {
+        return (
+          <div className="min-h-screen flex flex-col items-center justify-center px-5 py-8 text-center">
+            <div className="nook-card rounded-[24px] p-6 max-w-sm w-full space-y-4">
+              <img src="/icon.svg" alt="TwoNook" className="w-12 h-12 rounded-2xl mx-auto" />
+              <h1 className="font-serif-editorial text-xl font-semibold">
+                {isZh ? '页面刚刚更新了' : 'A newer version is ready'}
+              </h1>
+              <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                {isZh
+                  ? 'TwoNook 刚发布了新版本，点下面按钮刷新即可恢复正常。'
+                  : 'TwoNook just updated. Tap below to reload the latest version.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => reloadFreshPage(true)}
+                className="w-full min-h-[46px] rounded-2xl text-sm font-semibold cursor-pointer"
+                style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+              >
+                {isZh ? '刷新进入最新版本' : 'Reload latest version'}
+              </button>
+            </div>
+          </div>
+        );
+      }
+
       return (
         <div className="min-h-screen flex flex-col items-center justify-center px-5 py-8 text-center">
           <div className="nook-card rounded-[24px] p-6 max-w-sm w-full space-y-4">
             <img src="/icon.svg" alt="TwoNook" className="w-12 h-12 rounded-2xl mx-auto" />
             <h1 className="font-serif-editorial text-xl font-semibold">
-              {isZh ? '页面刚刚更新了' : 'A newer version is ready'}
+              {isZh ? '页面遇到一点小状况' : 'Something went unexpectedly wrong'}
             </h1>
             <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
               {isZh
-                ? 'TwoNook 刚发布了新版本，点下面按钮刷新即可恢复正常。'
-                : 'TwoNook just updated. Tap below to reload the latest version.'}
+                ? '你的角落数据与本机座位都还在。可以先重新加载，或回到首页再进入。'
+                : 'Your nooks and local seats are safe. Try reloading or head back home.'}
             </p>
-            <button
-              type="button"
-              onClick={() => reloadFreshPage(true)}
-              className="w-full min-h-[46px] rounded-2xl text-sm font-semibold cursor-pointer"
-              style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
-            >
-              {isZh ? '刷新进入最新版本' : 'Reload latest version'}
-            </button>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="w-full min-h-[46px] rounded-2xl text-sm font-semibold cursor-pointer"
+                style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+              >
+                {isZh ? '重新加载页面' : 'Reload page'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  window.location.href = '/';
+                }}
+                className="w-full min-h-[44px] rounded-2xl text-sm font-medium border cursor-pointer"
+                style={{ borderColor: 'var(--border-warm)', color: 'var(--ink)' }}
+              >
+                {isZh ? '返回首页' : 'Back to home'}
+              </button>
+            </div>
+            {this.state.summary && (
+              <div className="pt-2 border-t text-left" style={{ borderColor: 'var(--border-warm)' }}>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <span className="text-[11px]" style={{ color: 'var(--ink-soft)' }}>
+                    {isZh ? '简短诊断信息' : 'Diagnostic note'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(this.state.summary).then(() => {
+                        this.setState({ copied: true });
+                      }).catch(() => {});
+                    }}
+                    className="text-[11px] font-medium underline cursor-pointer"
+                    style={{ color: 'var(--sage)' }}
+                  >
+                    {this.state.copied ? (isZh ? '已复制' : 'Copied') : isZh ? '复制' : 'Copy'}
+                  </button>
+                </div>
+                <p
+                  className="text-[11px] font-mono break-all rounded-lg px-2 py-1.5"
+                  style={{ backgroundColor: 'var(--surface-sunk)', color: 'var(--ink-soft)' }}
+                >
+                  {this.state.summary}
+                </p>
+              </div>
+            )}
           </div>
         </div>
       );

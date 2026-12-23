@@ -1,0 +1,163 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  isSession,
+  normalizeRecovery,
+  personalName,
+  personalSeatStatus,
+  validPassword,
+} from '../src/shared/personalKey.ts';
+import { hasCompleteWindow, isReturnInWindow } from '../src/shared/returnWindow.ts';
+import { checkHallwayTextSafety } from '../src/shared/safety.ts';
+import { clampWallNoteStrokes, detectGomokuWin, GOMOKU_SIZE } from '../src/worker/roomGames.ts';
+import { evaluateThrottle } from '../src/worker/hallwayFeedback.ts';
+import { hasSeatCredential, mergeVault, reconcileVault } from '../src/worker/vault.ts';
+
+test('personalKey: name, password, recovery, and session validation', () => {
+  assert.equal(personalName('  MilkTea_01 '), 'MilkTea_01');
+  assert.equal(personalName('角落_小窗'), '角落_小窗');
+  assert.equal(personalName('a'), '');
+  assert.equal(personalName('bad name with space'), '');
+
+  assert.equal(validPassword('milktea', '123456789012'), false); // digits only
+  assert.equal(validPassword('milktea', 'aaaaaaaaaaaa'), false); // < 4 unique chars
+  assert.equal(validPassword('milktea_long1', 'milktea_long1'), false); // equals name
+  assert.equal(validPassword('milktea', 'quiet-rain-2026'), true);
+
+  const validCode = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718';
+  assert.equal(normalizeRecovery(validCode.match(/.{4}/g).join('-').toUpperCase()), validCode);
+  assert.equal(normalizeRecovery('ABCD-EFGH'), '');
+
+  assert.equal(isSession(`K.${'a'.repeat(16)}.${'b'.repeat(64)}`), true);
+  assert.equal(isSession('ABCD-EFGH'), false);
+});
+
+test('personalSeatStatus: distinguishes conflict, failure, missing index, missing room, and verified', () => {
+  assert.equal(personalSeatStatus({ ok: true, conflicts: ['room1234'], ids: ['room1234'] }, 'room1234'), 'conflict');
+  assert.equal(personalSeatStatus({ ok: true, failed: ['room1234'], ids: ['room1234'] }, 'room1234'), 'unchecked');
+  assert.equal(personalSeatStatus({ ok: false, error: 'NETWORK' }, 'room1234'), 'unchecked');
+  assert.equal(personalSeatStatus({ ok: true, ids: ['other123'] }, 'room1234'), 'missing');
+  assert.equal(personalSeatStatus({ ok: true, ids: ['room1234'], rooms: [] }, 'room1234'), 'unchecked');
+  assert.equal(
+    personalSeatStatus(
+      { ok: true, ids: ['room1234'], rooms: [{ roomId: 'room1234', seatToken: 'tok-1234567890', lastVisitedAt: 1 }] },
+      'room1234'
+    ),
+    'verified'
+  );
+});
+
+test('returnWindow: UTC+8 20h-48h return window and complete day maturity', () => {
+  const HOUR = 3_600_000;
+  assert.equal(isReturnInWindow(19.99 * HOUR), false);
+  assert.equal(isReturnInWindow(20 * HOUR), true);
+  assert.equal(isReturnInWindow(47.99 * HOUR), true);
+  assert.equal(isReturnInWindow(48 * HOUR), false);
+
+  // Day 2026-12-15 ends at 2026-12-16T00:00+08:00; +48h => 2026-12-18T00:00+08:00
+  const justBefore = Date.parse('2026-12-17T23:59:59+08:00');
+  const exact = Date.parse('2026-12-18T00:00:00+08:00');
+  assert.equal(hasCompleteWindow('2026-12-15', justBefore), false);
+  assert.equal(hasCompleteWindow('2026-12-15', exact), true);
+});
+
+test('safety: hallway filter blocks URLs, contact handles, and phone numbers while allowing cozy text', () => {
+  assert.equal(checkHallwayTextSafety('今晚有点下雨，一起听会儿雨声吗？').ok, true);
+  assert.equal(checkHallwayTextSafety('来 https://example.com 找我').ok, false);
+  assert.equal(checkHallwayTextSafety('加微 abc_12345 聊天').ok, false);
+  assert.equal(checkHallwayTextSafety('打我电话 13800138000').ok, false);
+});
+
+test('roomGames: Gomoku 4-direction win detection and wall note stroke clamping', () => {
+  const mkBoard = () => Array(GOMOKU_SIZE * GOMOKU_SIZE).fill(0);
+
+  // Horizontal win
+  const h = mkBoard();
+  for (let c = 2; c <= 6; c++) h[3 * GOMOKU_SIZE + c] = 1;
+  assert.deepEqual(detectGomokuWin(h, 3 * GOMOKU_SIZE + 4, 1), [35, 36, 37, 38, 39]);
+
+  // Anti-diagonal win
+  const d = mkBoard();
+  for (let i = 0; i < 5; i++) d[(2 + i) * GOMOKU_SIZE + (8 - i)] = 2;
+  assert.equal(detectGomokuWin(d, 4 * GOMOKU_SIZE + 6, 2).length, 5);
+
+  // Only 4 in a row => no win
+  const four = mkBoard();
+  for (let r = 0; r < 4; r++) four[r * GOMOKU_SIZE] = 1;
+  assert.deepEqual(detectGomokuWin(four, 0, 1), []);
+
+  // Out-of-bounds index => safe empty result
+  assert.deepEqual(detectGomokuWin(four, -1, 1), []);
+  assert.deepEqual(detectGomokuWin(four, 999, 1), []);
+
+  // Stroke clamping bounds oversized stroke payloads while keeping endpoints intact
+  const hugeStrokes = Array.from({ length: 180 }, (_, idx) => ({
+    id: `s-${idx}`,
+    authorId: 'member123456',
+    color: '#4D6D5E',
+    width: 3,
+    eraser: false,
+    points: Array.from({ length: 600 }, (_, p) => ({ x: p / 600, y: 0.5 })),
+  }));
+  const clamped = clampWallNoteStrokes(hugeStrokes);
+  assert.ok(clamped.length <= 160);
+  const totalPts = clamped.reduce((acc, s) => acc + s.points.length, 0);
+  assert.ok(totalPts <= 8000);
+  assert.ok(clamped.every((s) => s.points.length <= 400));
+});
+
+test('hallwayFeedback: sliding-window throttle enforces cap and expires old hits', () => {
+  const t0 = 1_000_000;
+  let state = null;
+  for (let i = 0; i < 4; i++) {
+    const res = evaluateThrottle(state, t0 + i * 1000, 4, 60_000);
+    assert.equal(res.allowed, true);
+    state = res.next;
+  }
+  const blocked = evaluateThrottle(state, t0 + 5000, 4, 60_000);
+  assert.equal(blocked.allowed, false);
+  const recovered = evaluateThrottle(blocked.next, t0 + 61_000, 4, 60_000);
+  assert.equal(recovered.allowed, true);
+});
+
+test('vault: mergeVault respects removals and reconcileVault blocks unverified seat elevation', async () => {
+  const tokenA = '11111111-1111-4111-8111-111111111111';
+  const tokenB = '22222222-2222-4222-8222-222222222222';
+  assert.equal(
+    hasSeatCredential({ roomId: 'room1234', memberId: 'member123456', nickname: 'Ada', seatToken: tokenA, lastVisitedAt: 100 }),
+    true
+  );
+  assert.equal(
+    hasSeatCredential({ roomId: 'room1234', memberId: 'member123456', nickname: 'Ada', lastVisitedAt: 100 }),
+    false
+  );
+
+  // Removed room cannot be resurrected by an older offline snapshot
+  const afterRemove = mergeVault(
+    { rooms: [{ roomId: 'room1234', lastVisitedAt: 100 }], updatedAt: 100 },
+    undefined,
+    ['room1234'],
+    200
+  );
+  assert.equal(afterRemove.rooms.length, 0);
+  const staleResync = mergeVault(afterRemove, [{ roomId: 'room1234', lastVisitedAt: 150 }], undefined, 300);
+  assert.equal(staleResync.rooms.length, 0);
+
+  // Member conflict keeps saved seat and flags conflict
+  const reconciled = await reconcileVault(
+    {
+      rooms: [
+        { roomId: 'room1234', memberId: 'memberaaaaaa', nickname: 'A', seatToken: tokenA, lastVisitedAt: 100 },
+      ],
+      updatedAt: 100,
+    },
+    [{ roomId: 'room1234', memberId: 'memberbbbbbb', nickname: 'B', seatToken: tokenB, lastVisitedAt: 200 }],
+    undefined,
+    300,
+    true,
+    async () => ({ index: 0 })
+  );
+  assert.equal(reconciled.seatStates.room1234, 'conflict');
+  assert.equal(reconciled.record.rooms[0].memberId, 'memberaaaaaa');
+});
