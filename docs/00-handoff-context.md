@@ -132,6 +132,8 @@
 
 ## 3. 当前状态与下一步计划
 
+**v2.17 已上线**（2026-12-23 16:03:07 北京时间，业务提交 `e40f513`，Cloudflare 版本 `ba5984d4-5878-457e-98ce-354f174dc641`，承接 100% 流量，详见[生产发布记录](04-deployment-and-ops.md#v217-生产发布记录)）。借鉴《光·遇》去文字压力的治愈陪伴理念，在不增 Tab、不改 `wrangler.jsonc` migrations、零 KPI 负担的前提下完成 3 项窗台微光升级：1）**窗台具象化留痕**：未读留言化作手绘小纸船、到期慢递信化作发光火漆信封、今日签邀请化作垂挂小签条，推门一眼可见并一键直达；2）**双人并肩微光 + 窗景星光回响**：双方同时在线时窗拱亮起柔和暖晕与流萤，轻点窗外天空可发出带坐标与五声呼唤泛音的同步星光涟漪（复用 `poke_sill` 扩展 `echo`）；3）**五声风铃合奏**：窗台默认收起、一键展开 5 枚宫商角徵羽（`C5/D5/E5/G5/A5`）风铃片，闭眼乱点都和谐，双端实时同步亮灯合奏（`chime_note`）。已通过 `npm test`（Vite 构建 + 双端 TS + 7 项单测 + 全量浏览器回归含 `verifySkySillPresence`）及线上双域名资源逐字节核验。
+
 **v2.16.1 已上线**（2026-12-23 14:30:40 北京时间，业务提交 `9d0e404`，Cloudflare 版本 `6f4a5836-c922-4408-81e4-95943cab066d`，承接 100% 流量，详见[生产发布记录](04-deployment-and-ops.md#v2161-生产发布记录)）。基于代码体检落地安全、移动端/PWA、性能瘦身与可维护性加固：1）`join` 4 位口令 5 次连错锁 15 分钟防爆破、`__feedback_inbox__`/`__hallway_registry__` 匿名 IP 摘要限频与去重、`wall_notes` 笔触点数上限保护；2）补齐 `apple-touch-icon.png`（180×180）、`icon-192.png`、`icon-512.png` 接入 iOS 主屏/PWA/`MediaSession` 锁屏封面；3）`useNookSocket.ts` 支持 `visibilitychange` + `online` 立刻取消退避重建 WS，`main.tsx` 错误边界区分分包更新与真实运行错误；4）拆分按需加载的 `audioTracks.ts`（保留 AudioEngine v2 `<audio>` 锁屏保活与 3 轨 LRU 内存回收）并懒加载 `JoinRoomView`/`SyncBurstOverlay`，`sw.js` 升至 `twonook-static-v3` 增设缓存裁剪与 SWR；5）零迁移抽离 `hallwayFeedback.ts` 与 `roomGames.ts`，新增零依赖 `npm run test:unit`（7 项单测）并通过 `npm run test:upgrade`（32 项升级与 E2E 回归全部通过）。
 
 **v2.16 已上线**（2026-12-23）。见[每日陪伴与和好角落](15-shared-rituals.md)。新增开签邀请、主动揭晓、猜中画作归档、开心储蓄罐、双方自愿的和好流程、每日在线陪伴和自定义运动时长。每日陪伴重新累计，历史成长与作品保留。

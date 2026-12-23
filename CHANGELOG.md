@@ -4,6 +4,17 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.17] - 2026-12-23（已上线）
+
+- **窗台具象化留痕（小纸船 / 发光信封 / 签条）**（`WindowsillStage.tsx`、`RoomView.tsx`、`index.css`）：
+  - 对方留下未读留言条时，窗台木台面上会出现轻摇的手绘折纸小纸船；慢递信到期时亮起火漆小信封；对方发起今日一签邀请时窗拱垂下小签条；轻点即平滑滚动/切换至对应区域并收起提醒，零数据库改动、零 KPI 负担。
+- **双人并肩微光与窗景星光回响**（`WindowsillStage.tsx`、`RoomView.tsx`、`NookRoom.ts`、`protocol.ts`、`audioEngine.ts`）：
+  - 双方同时在线时，窗拱内自动浮现暖光晕与 4 颗缓慢漂浮的流萤光点（完整适配 `prefers-reduced-motion`）；
+  - 轻点窗外天空玻璃会在指尖坐标处荡开双层星光涟漪并播放柔和五声呼唤泛音（自方暖金、对方鼠尾草星光），经扩展的 `poke_sill`（`target: 'echo'`，坐标与音高服务端边界校验）实时同步双端。
+- **不会弹错的五声风铃合奏**（`WindowsillStage.tsx`、`RoomView.tsx`、`audioEngine.ts`、`NookRoom.ts`）：
+  - 窗台右上角新增轻巧音符切换钮（点击玻璃风铃亦可展开），默认收起零增首屏高度；展开后呈现宫商角徵羽（`C5/D5/E5/G5/A5`）5 枚手绘风铃键，支持单人随手解闷或双人在线实时合奏（`target: 'chime_note'`，双端同步亮灯与 Web Audio 玻璃风铃音色）。
+- **自动化验证**：在 `scripts/regression.mjs` 新增 `verifySkySillPresence` 端到端用例，验证 `echo`/`chime_note` 边界校验、`390×844` 手机端零横向溢出、纸船出现与点击收起、五声风铃展开点击及天空回响点击。
+
 ## [v2.16.1] - 2026-12-23（已上线）
 
 - **安全与防滥用加固**（`NookRoom.ts`、`hallwayFeedback.ts`、`roomGames.ts`、`worker/index.ts`、`protocol.ts`）：
