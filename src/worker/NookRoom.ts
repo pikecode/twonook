@@ -1,3 +1,4 @@
+import {advanceTogether, emptyCare, updateCare, type CareState, type TogetherDay} from '../shared/care';
 import { isReturnInWindow } from '../shared/returnWindow';
 import { VALID_AVATARS, clampText } from './fields';
 import { hasSeatCredential, reconcileVault, type VaultRecord } from './vault';
@@ -822,6 +823,15 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     };
   }
 
+  private todayTogether(members: RoomMember[], now: number) {
+    const dateKey = getTodayKey(now);
+    const previous = this.getKV<TogetherDay>('today_together');
+    const both = members.length === 2 && members.every(m=>m.online);
+    const next = advanceTogether(previous, dateKey, both, now);
+    if(next !== previous) this.setKV('today_together',next);
+    return {dateKey,seconds:Math.floor(next.seconds)};
+  }
+
   private computeRev(members: RoomMember[], focus: FocusState, unlockedCapsules = 0): string {
     const onlineKey = members
       .filter((m) => m.online)
@@ -829,7 +839,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       .sort()
       .join(',');
     const holdKey = Array.from(this.syncHolders.keys()).sort().join(',');
-    return `${this.revision}:${onlineKey}:${focus.active ? 1 : 0}:${unlockedCapsules}:${holdKey}`;
+    const today = this.todayTogether(members, Date.now());
+    return `${this.revision}:${onlineKey}:${focus.active ? 1 : 0}:${unlockedCapsules}:${holdKey}:${today.dateKey}:${Math.floor(today.seconds/60)}`;
   }
 
   private buildSnapshotFor(viewerId: string): RoomSnapshot | null {
@@ -963,6 +974,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       gomoku,
       catCompanion,
       dailyFortune,
+      care: this.getKV<CareState>('care') ?? emptyCare(),
+      todayTogether: this.todayTogether(members, now),
       bucketList: this.getBucketList(),
       syncHold: this.getSyncHoldState(now),
       workoutSession: this.getWorkoutSession(now),
@@ -2149,6 +2162,11 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     }
 
     if (msg.type === 'ping') {
+      const attachment = ws.deserializeAttachment() as WsAttachment | null;
+      if (attachment?.verified && attachment.memberId && this.verifies(attachment.memberId, attachment.seatToken)) {
+        this.todayTogether(this.getMembers(), Date.now());
+        this.broadcastSnapshots();
+      }
       this.sendTo(ws, { type: 'pong' });
       return;
     }
@@ -3127,6 +3145,18 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           pic.solvedBy = memberId;
           pic.solvedByName = sender?.nickname ?? 'Guest';
           pic.streakCount = (pic.streakCount ?? 0) + 1;
+          const strokes = this.getPictionaryStrokes();
+          const id = 'pictionary-' + pic.roundId;
+          const drawer = this.getMembers().find(m=>m.id===pic.drawerId);
+          const work: WallNote = {
+            id,authorId:pic.drawerId,authorName:drawer?.nickname??'Artist',
+            authorAvatar:drawer?.avatar??'cat',createdAt:now,
+            caption: '猜中啦 · ' + pic.wordZh + ' / ' + pic.wordEn,
+            strokes:strokes.slice(-160),
+          };
+          const saved = this.sql.exec('INSERT OR IGNORE INTO wall_notes(id,data,created_at) VALUES (?,?,?)',id,JSON.stringify(work),now);
+          if(saved.rowsWritten) this.markWallChanged();
+
           this.addWarmth(WARMTH_REWARDS.note);
         }
         this.setKV('pictionary', pic);
@@ -3136,7 +3166,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
 
       case 'pictionary_stop': {
         const pic = this.getKV<PictionaryState>('pictionary');
-        if (pic) {
+        if (pic && (!msg.roundId || pic.roundId === msg.roundId)) {
           pic.active = false;
           this.setKV('pictionary', pic);
           this.broadcastSnapshots();
@@ -3313,6 +3343,25 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         break;
       }
 
+      case 'care_action': {
+        if (!validToken(msg.requestId)) break;
+        const current = this.getKV<CareState>('care') ?? emptyCare();
+        const next = updateCare(current, memberId, msg.action, clampText(msg.text,240), msg.requestId, now);
+        this.setKV('care',next);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'invite_daily_fortune': {
+        const todayKey = getTodayKey(now);
+        const old = this.getKV<DailyFortuneState>('daily_fortune');
+        const cur = old?.dateKey===todayKey ? old : {dateKey:todayKey,drawnByIds:[]};
+        if (cur.invitedAt && now-cur.invitedAt < 30000) break;
+        this.setKV('daily_fortune',{...cur,invitedBy:memberId,invitedAt:now});
+        this.broadcastSnapshots();
+        break;
+      }
+
       case 'draw_daily_fortune': {
         const todayKey = getTodayKey(now);
         const stored = this.getKV<DailyFortuneState>('daily_fortune');
@@ -3455,7 +3504,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           activity === 'custom' ? clampText(msg.customLabel, 20) || undefined : undefined;
 
         if (msg.action === 'start') {
-          const durationSec = Math.min(Math.max(Number(msg.durationSec) || 900, 300), 5400);
+          const durationSec = Math.min(Math.max(Number(msg.durationSec) || 900, 300), 10800);
           const session: WorkoutSessionState = {
             active: true,
             activity,

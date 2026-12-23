@@ -13,6 +13,8 @@ interface DailyFortuneCardProps {
   members: RoomMember[];
   dailyFortune: DailyFortuneState | null;
   onDrawDailyFortune: () => void;
+  onInvite?: () => void;
+  onShare?: () => void;
 }
 
 export function DailyFortuneCard({
@@ -22,6 +24,8 @@ export function DailyFortuneCard({
   members,
   dailyFortune,
   onDrawDailyFortune,
+  onInvite,
+  onShare,
 }: DailyFortuneCardProps) {
   const partner = members.find((m) => m.id !== selfId);
   const todayKey = dailyFortune?.dateKey || getTodayKey();
@@ -53,6 +57,9 @@ export function DailyFortuneCard({
         </span>
       </div>
 
+      {dailyFortune?.invitedBy && dailyFortune.invitedBy !== selfId && !selfDrawn && (
+        <p role="status" className="text-sm">{t(lang, '对方喊你一起开今日签，准备好再拆开。', 'Your partner invited you to open today’s fortune. Open it when ready.')}</p>
+      )}
       {selfDrawn ? (
         <div
           className="rounded-2xl p-3.5 space-y-2"
@@ -126,6 +133,14 @@ export function DailyFortuneCard({
             {t(lang, '拆签', 'Open')}
           </span>
         </button>
+      )}
+      {partner && !partnerDrawn && onInvite && (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={onInvite} className="min-h-11 px-3 rounded-xl text-sm" style={{background:'var(--sage-soft)'}}>
+            {t(lang, dailyFortune?.invitedBy === selfId ? '再喊 TA 来开签' : '喊 TA 来开签', 'Invite your partner to open')}
+          </button>
+          {onShare && <button type="button" onClick={onShare} className="min-h-11 px-3 text-sm underline">{t(lang,'分享邀请','Share invitation')}</button>}
+        </div>
       )}
     </section>
   );

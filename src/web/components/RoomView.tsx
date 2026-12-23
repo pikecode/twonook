@@ -66,6 +66,8 @@ import { QuietPresencePanel } from './QuietPresencePanel';
 import { SoloConnectCard } from './SoloConnectCard';
 import { SyncBurstOverlay } from './SyncBurstOverlay';
 import { SyncHoldOrb } from './SyncHoldOrb';
+import { createPrivateId } from '@web/lib/storage';
+import { CareCorner } from './CareCorner';
 import { DailyFortuneCard } from './DailyFortuneCard';
 import { WindowsillStage } from './WindowsillStage';
 
@@ -1971,6 +1973,9 @@ export function RoomView({
             </div>
           )}
 
+          <CareCorner lang={lang} selfId={selfId} state={snapshot.care}
+            today={snapshot.todayTogether} members={snapshot.members}
+            onAction={msg => send(msg)} onChess={() => { handleSwitchTab('play'); handleSelectPlayActivity('gomoku'); }} />
           {/* Daily Sill Fortune belongs on the Home windowsill (only once both are seated!) */}
           {snapshot.members.length >= 2 && (
             <DailyFortuneCard
@@ -1980,6 +1985,8 @@ export function RoomView({
               members={snapshot.members}
               dailyFortune={snapshot.dailyFortune ?? null}
               onDrawDailyFortune={() => send({ type: 'draw_daily_fortune' })}
+              onInvite={() => send({type:'invite_daily_fortune', requestId: createPrivateId()})}
+              onShare={() => setShowInviteModal(true)}
             />
           )}
         </div>
@@ -2112,7 +2119,7 @@ export function RoomView({
                   onPictionaryStart={(clearCanvas) => send({ type: 'pictionary_start', clearCanvas })}
                   onPictionaryGuess={(roundId, text) => send({ type: 'pictionary_guess', roundId, text })}
                   onPictionaryHint={(roundId) => send({ type: 'pictionary_hint', roundId })}
-                  onPictionaryStop={() => send({ type: 'pictionary_stop' })}
+                  onPictionaryStop={() => send({ type: 'pictionary_stop', roundId: snapshot.pictionary?.roundId })}
                   onGomokuMove={(index) => send({ type: 'gomoku_move', index })}
                   onGomokuReset={(swapFirst) => send({ type: 'gomoku_reset', swapFirst })}
                 />

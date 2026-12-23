@@ -387,6 +387,8 @@ export interface CatCompanionState {
 export interface DailyFortuneState {
   dateKey: string;
   drawnByIds: string[];
+  invitedBy?: string;
+  invitedAt?: number;
 }
 
 export interface BucketItem {
@@ -494,6 +496,8 @@ export interface RoomSnapshot {
   gomoku?: GomokuState | null;
   catCompanion?: CatCompanionState;
   dailyFortune?: DailyFortuneState;
+  care?: import('./care').CareState;
+  todayTogether?: { dateKey: string; seconds: number };
   bucketList?: BucketItem[];
   syncHold?: SyncHoldState;
   workoutSession?: WorkoutSessionState | null;
@@ -754,6 +758,7 @@ export type ClientMessage =
     }
   | {
       type: 'pictionary_stop';
+      roundId?: string;
     }
   | {
       type: 'gomoku_move';
@@ -771,6 +776,10 @@ export type ClientMessage =
     }
   | {
       type: 'draw_daily_fortune';
+    }
+  | { type: 'invite_daily_fortune'; requestId?: string;
+    }
+  | { type: 'care_action'; action: 'idea' | 'save' | 'join' | 'pause' | 'praise' | 'wish'; text?: string; requestId?: string;
     }
   | {
       type: 'sync_hold';

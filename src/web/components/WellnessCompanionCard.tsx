@@ -276,7 +276,7 @@ export function WellnessCompanionCard({
     onWorkoutAction('start', {
       activity: selectedActivity,
       customLabel: selectedActivity === 'custom' ? customActivityText.trim().slice(0, 20) || undefined : undefined,
-      durationSec: selectedMins * 60,
+      durationSec: Math.min(180, Math.max(5, Number(selectedMins) || 10)) * 60,
     });
     if (autoPlayMusic) {
       onPlayRecommendedTrack(selectedMeta.recommendedTrack);
@@ -289,7 +289,7 @@ export function WellnessCompanionCard({
     onWorkoutAction('log', {
       activity: selectedActivity,
       customLabel: selectedActivity === 'custom' ? customActivityText.trim().slice(0, 20) || undefined : undefined,
-      durationSec: selectedMins * 60,
+      durationSec: Math.min(180, Math.max(5, Number(selectedMins) || 10)) * 60,
     });
   };
 
@@ -537,10 +537,17 @@ export function WellnessCompanionCard({
                     </div>
                   )}
 
+                  <label className="flex flex-wrap items-center gap-2 text-sm">
+                    {t(lang, '自定义时长（5–180 分钟）', 'Custom duration (5–180 minutes)')}
+                    <input type="number" min="5" max="180" step="1" value={selectedMins}
+                      onChange={e => setSelectedMins(Number(e.target.value))}
+                      onBlur={() => setSelectedMins(Math.round(Math.min(180, Math.max(5, selectedMins || 10)) ))}
+                      className="w-24 rounded-xl p-2 text-base" aria-label={t(lang,'运动分钟数','Workout minutes')} />
+                  </label>
                   {/* Short, Gentle Durations + Auto-Play Track Toggle */}
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-1">
-                      {[10, 15, 20, 30].map((m) => {
+                      {[10, 15, 20, 30, 60].map((m) => {
                         const active = selectedMins === m;
                         return (
                           <button
