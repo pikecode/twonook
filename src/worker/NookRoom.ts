@@ -9,6 +9,7 @@ import { resolvePresenceState, type ExplicitPresence } from '../shared/presence'
 import { VALID_AVATARS, clampText } from './fields';
 import { hasSeatCredential, reconcileVault, type VaultRecord } from './vault';
 import { nameRequest, challengeRequest, personalAlarm, personalRequest } from './personalKey';
+import { emailOtpRequest } from './emailOtp';
 import { validToken } from './seat';
 import { GOMOKU_PRIZES, GOMOKU_SIZE, clampWallNoteStrokes, detectGomokuWin } from './roomGames';
 import { handleHallwayOrFeedbackRequest, type FunnelField } from './hallwayFeedback';
@@ -1427,11 +1428,17 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
 
-    if (url.pathname === '/internal/key-name' || url.pathname === '/internal/personal-key' || url.pathname === '/internal/key-challenge') {
+    if (
+      url.pathname === '/internal/key-name' ||
+      url.pathname === '/internal/key-email' ||
+      url.pathname === '/internal/personal-key' ||
+      url.pathname === '/internal/key-challenge'
+    ) {
       // Serialize one identity's bounded batch, including WebAuthn verification and revocations.
       return this.ctx.blockConcurrencyWhile(async () => {
         try {
           if (url.pathname === '/internal/key-name') return await nameRequest(this.ctx.storage, request);
+          if (url.pathname === '/internal/key-email') return await emailOtpRequest(this.ctx.storage, request);
           return url.pathname === '/internal/key-challenge'
             ? await challengeRequest(this.ctx.storage, request)
             : await personalRequest(this.ctx.storage, this.env.NOOK_ROOMS!, request);

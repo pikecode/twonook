@@ -4,6 +4,16 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.21] - 2026-12-23（待发布 · 本地验证中）
+
+- **邮箱 6 位验证码防丢账号（Resend 免费层，零依赖纯 `fetch`）**（`src/worker/emailOtp.ts`、`src/worker/personalKey.ts`、`src/worker/NookRoom.ts`、`src/worker/index.ts`、`src/shared/personalKey.ts`）：
+  - 复用 `NookRoom` DO 零迁移新增 `__key_email_<sha256>` 索引，仅存邮箱哈希与 10 分钟一次性加盐 OTP 哈希（零明文邮箱存库），内置 55 秒发信冷却、每小时上限 5 次与 5 次输错锁 15 分钟防爆破保护；
+  - 新增 `GET /api/key/capabilities`、`POST /api/key/email-send`、`POST /api/key/email-verify`，支持邮箱一键开启防丢备份、给已有暗号账号补绑邮箱，以及换手机收 6 位码一键找回全部角落；
+  - 未配置 `RESEND_API_KEY` 时平滑降级展示「无邮箱 · 暗号」，配置后无需改代码即刻自动亮起「邮箱 6 位验证码」作为默认首选。
+- **小朋友 / 无邮箱友好：3 词治愈暗号与心智大简化**（`PersonalKeyModal.tsx`、`RoomModals.tsx`、`src/shared/personalKey.ts`）：
+  - 内置 `generateCozyPassphrase` 一键生成中英文 3 词治愈暗号（如 `橘猫-热茶-星星` / `sunny-cat-star`），口令长度门槛从 12 位优化为更易记的 8 位以上（仍严格拦截纯数字、弱口令与同专属名）；
+  - 设置页清晰区分「防丢账号（仅自己用）」与「进房门锁（需告诉对方）」，彻底缓解用户混淆；所有旧版 4–6 位数字 PIN、旧角落簿、Passkey 与单房座位码 100% 无损兼容。
+
 ## [v2.20] - 2026-12-23（已上线）
 
 - **全屏烟花与流星雨特效修复**（`SyncBurstOverlay.tsx`）：

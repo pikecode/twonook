@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.20';
+export const APP_VERSION = 'v2.21';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,22 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.21',
+    date: '2026-12-23',
+    titleZh: '防丢账号大简化：邮箱 6 位验证码 · 小朋友 3 词好记暗号',
+    titleEn: 'Simpler backup account: 6-digit email code & kid-friendly 3-word phrase',
+    itemsZh: [
+      '全新「邮箱 6 位验证码」防丢找回：输入邮箱收 6 位数字验证码即可备份或换手机一键找回所有角落，不用再背长密码或存恢复卡截图；服务端仅存邮箱哈希与 10 分钟一次性验证码。',
+      '照顾没有邮箱的用户（如小朋友）：支持「无邮箱 · 设暗号」并内置「换一组好记暗号」一键生成 3 词治愈暗号（如 橘猫-热茶-星星），口令门槛降为更易记的 8 字以上，配合 5 次连错锁 15 分钟安全保护。',
+      '清晰划清「个人防丢账号（仅自己用）」与「进房门锁（需告诉对方）」，同时 100% 静默兼容所有旧版密码、旧版角落簿与单房座位码。',
+    ],
+    itemsEn: [
+      'New 6-digit Email Verification Code backup & recovery: enter your email, receive a 6-digit code, and recover all your nooks on any device without remembering passwords.',
+      'Kid-friendly & no-email option: 1-tap 3-word cozy passphrase generator (e.g. sunny-cat-star) with a friendlier 8+ char threshold and 5-attempt lockout protection.',
+      'Clear separation between your private Backup Account and the shareable Room Entry Lock, while staying 100% compatible with legacy books and passkeys.',
+    ],
+  },
   {
     version: 'v2.20',
     date: '2026-12-23',
