@@ -4,7 +4,7 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
-## [v2.21] - 2026-12-23（待发布 · 本地验证中）
+## [v2.21] - 2026-12-23（已上线）
 
 - **邮箱 6 位验证码防丢账号（Resend 免费层，零依赖纯 `fetch`）**（`src/worker/emailOtp.ts`、`src/worker/personalKey.ts`、`src/worker/NookRoom.ts`、`src/worker/index.ts`、`src/shared/personalKey.ts`）：
   - 复用 `NookRoom` DO 零迁移新增 `__key_email_<sha256>` 索引，仅存邮箱哈希与 10 分钟一次性加盐 OTP 哈希（零明文邮箱存库），内置 55 秒发信冷却、每小时上限 5 次与 5 次输错锁 15 分钟防爆破保护；
