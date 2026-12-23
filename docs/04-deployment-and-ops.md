@@ -85,6 +85,14 @@ npm run build && npx wrangler deploy
 
 ## 3. 日常迭代发布标准流水线（Checklist）
 
+### v2.21 生产发布记录
+
+2026-12-23 19:51:10（北京时间），Worker `twonook` 由 v2.20 的 `04d6415f-f124-4ab5-9a86-3c185f56d0dd` 切换至 `e4638101-a54e-4348-ba3a-67cf7bb20571`（业务提交 `7ee402e`）。Cloudflare 确认新版本承接 100% 流量。`wrangler.jsonc` 中 `NookRoom` 迁移未改动，新增 `__key_email_<hash>` 索引与一次性 OTP 哈希复用既有 DO 存储，保留全部现有房间与历史个人钥匙/角落簿。
+
+- 发布前通过 `npm test`（Vite 构建 + 双端 TypeScript 检查 + 12/12 项零依赖单测 + 全套 36 项 Playwright/Wrangler 回归，含新增 `verifyV221EmailOtpAndKidPassphrase` 覆盖邮箱 6 位验证码绑定/脱敏/防重放/5 次连错锁定/换机恢复，以及小朋友一键 3 词治愈暗号与 `390×844` 零横向溢出）。
+- 发布后核验 `https://twonook.com` 与 `https://www.twonook.com`：`/api/health` 均返回 `200 {"ok":true,"service":"twonook","emailOtp":false}`（待通过 `npx wrangler secret put RESEND_API_KEY` 激活后自动变为 `true`），首页入口脚本 `/assets/index-Dj-2MNxA.js`、样式 `/assets/index-B4gi_ZvR.css`、`/sw.js`、`/manifest.webmanifest`、`/apple-touch-icon.png`、`/icon-192.png`、`/icon-512.png` 共 7 项资源均与本地 `dist/client/` 逐字节 SHA-256 一致；两域名空请求 `POST /api/vault/restore-alias` 均返回 `400`。
+- 生产环境未对真实房间或用户凭据执行写入、关房或改密操作。
+
 ### v2.20 生产发布记录
 
 2026-12-23 19:07:00（北京时间），Worker `twonook` 由 v2.19 的 `f011b48e-c2f6-4162-981e-28d33c4a1433` 切换至 `04d6415f-f124-4ab5-9a86-3c185f56d0dd`（业务提交 `a95a413`）。Cloudflare 确认新版本承接 100% 流量。`wrangler.jsonc` 中 `NookRoom` 迁移未改动，秘密礼物清单、纪念日、见面交换仪式与 36 问状态均复用既有 `kv` 表热读写，保留全部现有房间与本地座位。
