@@ -4,6 +4,8 @@
 
 ## 当前版本与交付状态
 
+2026-12-23 16:03:07（北京时间）**v2.17 已全量发布并验收通过**。业务提交为 `e40f513`，Cloudflare 生产版本为 `ba5984d4-5878-457e-98ce-354f174dc641`（承接 100% 流量，`wrangler.jsonc` 迁移未改动）。落地 3 项《光·遇》灵感窗台微光升级（窗台小纸船/发光信封/签条留痕、双人并肩微光与窗景星光回响、五声风铃合奏）；已通过 `npm test`（含 `verifySkySillPresence`）与 `twonook.com`/`www.twonook.com` 双域名健康检查及 7 项入口/样式/PWA 资源逐字节核验。
+
 2026-12-23 14:30:40（北京时间）**v2.16.1 已全量发布并验收通过**。业务提交为 `9d0e404`，Cloudflare 生产版本为 `6f4a5836-c922-4408-81e4-95943cab066d`（承接 100% 流量，`wrangler.jsonc` 迁移未改动）。包含 `join` 4 位口令限流、走廊/反馈匿名防刷与笔触上限、PNG PWA/iOS 主屏与锁屏封面、`visibilitychange`+`online` 立即重连、`AppErrorBoundary` 错误区分、`audioTracks.ts` 按需拆分与 3 轨 LRU 内存回收、`JoinRoomView`/`SyncBurstOverlay` 懒加载、`sw.js` v3 缓存裁剪、零迁移抽离 `hallwayFeedback.ts`/`roomGames.ts` 以及 `npm run test:unit`（7 项单测）；已通过 `npm run test:upgrade`（32 项回归）与 `twonook.com`/`www.twonook.com` 双域名健康检查及 6 项入口/PWA 资源逐字节核验。
 
 2026-12-23 v2.16 已发布，见 [每日陪伴与和好角落](15-shared-rituals.md)。业务提交为 `1d8604e`，生产版本为 `0fb1a6b4-d550-489f-b42b-f2d99f91eafd`。下面提交表保留此前交付历史，当前状态以新发布记录为准。
