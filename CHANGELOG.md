@@ -4,6 +4,17 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.18] - 2026-12-23（已上线）
+
+- **真实在场 3 档状态（消除“假在线”落差）**（`presence.ts`、`protocol.ts`、`NookRoom.ts`、`useNookSocket.ts`、`WindowsillStage.tsx`）：
+  - 新增纯内存轻量 `presence_state` 同步（零 SQLite 写压力、不刷暖意/漏斗）与 3 分钟无操作/后台切换自动进入 `'idle'`；
+  - 将在线状态诚实拆分为 🟢「此刻正在窗台」、🌙「开着角落 · 忙别的事去了」与 🕯️「暂离留灯」，并纳入复合 `rev` 支持纯 HTTP 轮询同步；并肩流萤光晕仅在双方都处于 `'active'` 时柔和点亮。
+- **「🏡 亲子角落 (`family`)」氛围 + 反说教亲子题库 & 5 连测**（`i18n.ts`、`prompts.ts`、`quizzes.ts`、`BlindPromptPanel.tsx`、`SyncQuizPanel.tsx`、`NookRoom.ts`）：
+  - 新增第 6 种私密 1 对 1 氛围 `family`（严格不接入公开亮灯偶遇走廊），配齐 6 枚全年龄亲子微碰、16 道平等趣味不爹味的双语亲子盲答题与「亲子默契 5 连测」（进房自动默认推荐）。
+- **窗边「慢慢被彼此点亮的并肩星光小身影」**（`WindowsillStage.tsx`）：
+  - 在 2 人角落窗景中央新增 4 阶只增不减、零打分的手绘星光双人剪影（初遇微光轮廓 → 慢慢看清围巾 → 轻轻牵起手 → 共享星光同行），轻点展示温柔成长故事气泡。
+- **自动化验证**：`tests/unit.test.mjs` 新增 2 项单测（9/9 通过），`scripts/regression.mjs` 新增 `verifyHonestPresenceAndFamily` 端到端用例（覆盖 `family` 建房默认 5 连测、`active ↔ idle` 实时切换与 `rev` 变更、`390×844` 6 氛围首页与窗台并肩小身影零溢出）。
+
 ## [v2.17] - 2026-12-23（已上线）
 
 - **窗台具象化留痕（小纸船 / 发光信封 / 签条）**（`WindowsillStage.tsx`、`RoomView.tsx`、`index.css`）：
