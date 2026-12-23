@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.18';
+export const APP_VERSION = 'v2.19';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,22 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.19',
+    date: '2026-12-23',
+    titleZh: '慢递信日历提醒 · 忙时温柔纸船提醒 · 数据聚焦看板',
+    titleEn: 'Time-capsule calendar reminders, gentle away nudges & focus metrics',
+    itemsZh: [
+      '慢递信新增「添加到日历提醒」：一键导出系统日历文件（.ics），到点自动温柔提醒并附带房间直达链接，不用担心网页沉底忘记拆封。',
+      '对方处于「忙别的事去了」或暂离时，留下留言条后可一键复制自然真人口吻的小纸船提醒，温柔不打扰。',
+      '当角落里已有珍贵画作或慢递信时，个人钥匙提示会更贴合当下回忆，提醒留好跨设备防丢钥匙。',
+    ],
+    itemsEn: [
+      'Time capsules now include a 1-tap “Add calendar reminder” (.ics) export with a direct room link and 15-minute gentle reminder.',
+      'When your partner is stepped away or offline, leaving a note offers a natural 1-tap paper-boat nudge to share.',
+      'Personal key reminders now adapt gently once your nook holds keepsake drawings or sealed time capsules.',
+    ],
+  },
   {
     version: 'v2.18',
     date: '2026-12-23',

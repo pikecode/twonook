@@ -1,11 +1,14 @@
 import type {
   AvatarId,
+  FeatureMetricKey,
   FeedbackCategory,
   FeedbackItem,
   HallwayIntent,
   HallwayWindow,
+  RelationshipVibe,
   SoundTrackId,
 } from '../shared/protocol';
+import { getTodayKey } from '../shared/dailyContent';
 import { VALID_AVATARS, clampText } from './fields';
 
 export type FunnelField =
@@ -13,7 +16,8 @@ export type FunnelField =
   | 'invite_opened'
   | 'second_joined'
   | 'both_interacted'
-  | 'next_day_return';
+  | 'next_day_return'
+  | 'day7_return';
 
 const VALID_FUNNEL_FIELDS = new Set<FunnelField>([
   'created',
@@ -21,6 +25,36 @@ const VALID_FUNNEL_FIELDS = new Set<FunnelField>([
   'second_joined',
   'both_interacted',
   'next_day_return',
+  'day7_return',
+]);
+const VALID_VIBE_FUNNEL_FIELDS = new Set<FunnelField>([
+  'created',
+  'second_joined',
+  'next_day_return',
+  'day7_return',
+]);
+const VALID_VIBES = new Set<RelationshipVibe>([
+  'couple',
+  'besties',
+  'study',
+  'justus',
+  'icebreaker',
+  'family',
+]);
+const VALID_FEATURES = new Set<FeatureMetricKey>([
+  'nudge',
+  'whisper',
+  'soundscape',
+  'quiz',
+  'prompt',
+  'pictionary',
+  'gomoku',
+  'doodle',
+  'capsule',
+  'wellness',
+  'care',
+  'sill_echo',
+  'chime',
 ]);
 const VALID_INTENTS = new Set<HallwayIntent>(['prompt', 'rain', 'doodle', 'quiet']);
 const VALID_TRACKS = new Set<SoundTrackId>([
@@ -169,9 +203,9 @@ export async function handleHallwayOrFeedbackRequest(
 
   // Privacy-first anonymous daily funnel counters (stored on singleton '__feedback_inbox__' DO; zero PII)
   if (url.pathname === '/internal/metrics/hit' && request.method === 'POST') {
-    let body: { day?: string; field?: FunnelField };
+    let body: { day?: string; field?: FunnelField; vibe?: RelationshipVibe };
     try {
-      body = (await request.json()) as { day?: string; field?: FunnelField };
+      body = (await request.json()) as { day?: string; field?: FunnelField; vibe?: RelationshipVibe };
     } catch {
       return Response.json({ ok: false }, { status: 400 });
     }
@@ -185,6 +219,36 @@ export async function handleHallwayOrFeedbackRequest(
     store.sql.exec(
       'DELETE FROM daily_metrics WHERE day NOT IN (SELECT day FROM daily_metrics ORDER BY day DESC LIMIT 60)'
     );
+    if (body.vibe && VALID_VIBES.has(body.vibe) && VALID_VIBE_FUNNEL_FIELDS.has(field)) {
+      store.sql.exec(
+        `INSERT INTO vibe_metrics (day, vibe, ${field}) VALUES (?, ?, 1) ON CONFLICT(day, vibe) DO UPDATE SET ${field} = ${field} + 1`,
+        day,
+        body.vibe
+      );
+      const cutoffDay = getTodayKey(Date.now() - 60 * 86_400_000);
+      store.sql.exec('DELETE FROM vibe_metrics WHERE day < ?', cutoffDay);
+    }
+    return Response.json({ ok: true });
+  }
+
+  // Anonymous unique room-day feature usage counter (zero PII)
+  if (url.pathname === '/internal/metrics/feature' && request.method === 'POST') {
+    let body: { day?: string; feature?: FeatureMetricKey };
+    try {
+      body = (await request.json()) as { day?: string; feature?: FeatureMetricKey };
+    } catch {
+      return Response.json({ ok: false }, { status: 400 });
+    }
+    const day = typeof body.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.day) ? body.day : null;
+    const feature = body.feature && VALID_FEATURES.has(body.feature) ? body.feature : null;
+    if (!day || !feature) return Response.json({ ok: false }, { status: 400 });
+    store.sql.exec(
+      'INSERT INTO feature_metrics (day, feature, count) VALUES (?, ?, 1) ON CONFLICT(day, feature) DO UPDATE SET count = count + 1',
+      day,
+      feature
+    );
+    const cutoffDay = getTodayKey(Date.now() - 60 * 86_400_000);
+    store.sql.exec('DELETE FROM feature_metrics WHERE day < ?', cutoffDay);
     return Response.json({ ok: true });
   }
 
@@ -197,8 +261,9 @@ export async function handleHallwayOrFeedbackRequest(
         second_joined: number;
         both_interacted: number;
         next_day_return: number;
+        day7_return: number;
       }>(
-        'SELECT day, created, invite_opened, second_joined, both_interacted, next_day_return FROM daily_metrics ORDER BY day DESC LIMIT 30'
+        'SELECT day, created, invite_opened, second_joined, both_interacted, next_day_return, day7_return FROM daily_metrics ORDER BY day DESC LIMIT 30'
       ),
     ].map((r) => ({
       day: r.day,
@@ -207,8 +272,34 @@ export async function handleHallwayOrFeedbackRequest(
       secondJoined: r.second_joined,
       bothInteracted: r.both_interacted,
       nextDayReturn: r.next_day_return,
+      day7Return: r.day7_return ?? 0,
     }));
-    return Response.json({ ok: true, days: rows });
+    const since14 = getTodayKey(Date.now() - 13 * 86_400_000);
+    const features = [
+      ...store.sql.exec<{ feature: FeatureMetricKey; total: number }>(
+        'SELECT feature, SUM(count) as total FROM feature_metrics WHERE day >= ? GROUP BY feature ORDER BY total DESC',
+        since14
+      ),
+    ].map((r) => ({ feature: r.feature, count: r.total }));
+    const vibes = [
+      ...store.sql.exec<{
+        vibe: RelationshipVibe;
+        created: number;
+        second_joined: number;
+        next_day_return: number;
+        day7_return: number;
+      }>(
+        'SELECT vibe, SUM(created) as created, SUM(second_joined) as second_joined, SUM(next_day_return) as next_day_return, SUM(day7_return) as day7_return FROM vibe_metrics WHERE day >= ? GROUP BY vibe ORDER BY created DESC',
+        since14
+      ),
+    ].map((r) => ({
+      vibe: r.vibe,
+      created: r.created,
+      secondJoined: r.second_joined,
+      nextDayReturn: r.next_day_return,
+      day7Return: r.day7_return,
+    }));
+    return Response.json({ ok: true, days: rows, features, vibes });
   }
 
   // Pre-check hallway post rate limit before spawning a room DO

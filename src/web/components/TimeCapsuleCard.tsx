@@ -1,7 +1,8 @@
 import { useId, useState } from 'react';
 import { t } from '@shared/i18n';
 import type { Lang, RoomMember, TimeCapsule } from '@shared/protocol';
-import { Check, Clock, Lock, Mail, MailOpen, Send, Share2, Trash2 } from 'lucide-react';
+import { CalendarPlus, Check, Clock, Lock, Mail, MailOpen, Send, Share2, Trash2 } from 'lucide-react';
+import { downloadCapsuleIcs } from '@web/lib/calendarExport';
 import { AvatarIcon } from './AvatarIcon';
 
 interface TimeCapsuleCardProps {
@@ -53,6 +54,7 @@ export function TimeCapsuleCard({
   const [replyTargetId, setReplyTargetId] = useState<string | null>(null);
   const [replyLetter, setReplyLetter] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [calendarAddedId, setCalendarAddedId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const titleId = useId();
@@ -379,23 +381,59 @@ export function TimeCapsuleCard({
                       </form>
                     )}
 
-                    {selfSealed && !partnerSealed && (
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {selfSealed && !partnerSealed && (
+                        <button
+                          type="button"
+                          onClick={() => handleCopyNudge(cap)}
+                          className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full text-xs font-semibold cursor-pointer"
+                          style={{
+                            backgroundColor: copiedId === cap.id ? 'var(--sage-fill)' : 'var(--bg-card)',
+                            color: copiedId === cap.id ? 'var(--on-sage)' : 'var(--terracotta)',
+                            border: `1px solid ${copiedId === cap.id ? 'var(--sage-fill)' : 'var(--border-warm)'}`,
+                          }}
+                        >
+                          {copiedId === cap.id ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
+                          {copiedId === cap.id
+                            ? t(lang, '已复制，去粘贴发给 TA 吧 ✓', 'Copied! Send to your +1 ✓')
+                            : t(lang, '喊 TA 也塞一封信进来', 'Invite +1 to seal a letter too')}
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => handleCopyNudge(cap)}
-                        className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-full text-[11px] font-semibold cursor-pointer"
+                        onClick={() => {
+                          const ok = downloadCapsuleIcs({
+                            id: cap.id,
+                            title: cap.title,
+                            unlockAt: cap.unlockAt,
+                            roomUrl: window.location.href.split('?')[0].split('#')[0],
+                            lang,
+                          });
+                          if (ok) {
+                            setCalendarAddedId(cap.id);
+                            window.setTimeout(
+                              () => setCalendarAddedId((curr) => (curr === cap.id ? null : curr)),
+                              2600
+                            );
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full text-xs font-medium cursor-pointer"
                         style={{
-                          backgroundColor: copiedId === cap.id ? 'var(--sage-fill)' : 'var(--bg-card)',
-                          color: copiedId === cap.id ? 'var(--on-sage)' : 'var(--terracotta)',
-                          border: `1px solid ${copiedId === cap.id ? 'var(--sage-fill)' : 'var(--border-warm)'}`,
+                          backgroundColor: calendarAddedId === cap.id ? 'var(--sage-soft)' : 'var(--bg-card)',
+                          color: calendarAddedId === cap.id ? 'var(--sage)' : 'var(--ink-soft)',
+                          border: `1px solid ${calendarAddedId === cap.id ? 'var(--sage)' : 'var(--border-warm)'}`,
                         }}
                       >
-                        {copiedId === cap.id ? <Check className="w-3 h-3" /> : <Share2 className="w-3 h-3" />}
-                        {copiedId === cap.id
-                          ? t(lang, '已复制，去粘贴发给 TA 吧 ✓', 'Copied! Send to your +1 ✓')
-                          : t(lang, '喊 TA 也塞一封信进来', 'Invite +1 to seal a letter too')}
+                        {calendarAddedId === cap.id ? (
+                          <Check className="w-3.5 h-3.5" />
+                        ) : (
+                          <CalendarPlus className="w-3.5 h-3.5" />
+                        )}
+                        {calendarAddedId === cap.id
+                          ? t(lang, '已导出日历文件 (.ics)', 'Calendar reminder saved')
+                          : t(lang, '添加到日历提醒', 'Add calendar reminder')}
                       </button>
-                    )}
+                    </div>
                   </div>
                 )}
               </div>

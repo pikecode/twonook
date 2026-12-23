@@ -171,11 +171,11 @@ export function QuietPresencePanel({
   const vibeLabel = VIBES.find((v) => v.id === roomVibe);
 
   const handleCopyWhisperPass = async () => {
-    const url = window.location.href.split('?')[0];
+    const url = window.location.href.split('?')[0].split('#')[0];
     const msg =
       lang === 'zh'
-        ? `我刚在 TwoNook 窗台上给你留了张小纸条，有空推门看一眼吧 👉 ${url}`
-        : `I left a little note on our TwoNook windowsill for you 👉 ${url}`;
+        ? `刚在咱俩窗台留了只小纸船，忙完推门点开看一眼 👉 ${url}`
+        : `Left a little paper boat on our windowsill — peek whenever you have a moment 👉 ${url}`;
     try {
       await navigator.clipboard.writeText(msg);
       setCopiedWhisperPass(true);
@@ -623,7 +623,7 @@ export function QuietPresencePanel({
                   {t(lang, '还没确认送达，文字已留在这里。请重试。', 'Delivery unconfirmed. Your draft is still here. Please retry.')}
                 </p>
               )}
-              {latestIsOwn && partner && !partner.online && (
+              {latestIsOwn && partner && (!partner.online || partner.presence === 'idle') && (
                 <button
                   type="button"
                   onClick={handleCopyWhisperPass}
@@ -635,8 +635,12 @@ export function QuietPresencePanel({
                 >
                   {copiedWhisperPass ? <Check className="w-3 h-3" /> : <Share2 className="w-3 h-3" />}
                   {copiedWhisperPass
-                    ? t(lang, '已复制提醒，去粘贴发给 TA 吧 ✓', 'Copied! Send it to your +1 ✓')
-                    : t(lang, `顺手喊 ${partner.nickname} 来看看纸条`, `Nudge ${partner.nickname} to read your note`)}
+                    ? t(lang, '已复制，去粘贴发给 TA 吧 ✓', 'Copied! Send it to your +1 ✓')
+                    : t(
+                        lang,
+                        `TA 正在忙 · 顺手喊 ${partner.nickname} 来看小纸船`,
+                        `${partner.nickname} is away · copy a gentle nudge`
+                      )}
                 </button>
               )}
             </section>
