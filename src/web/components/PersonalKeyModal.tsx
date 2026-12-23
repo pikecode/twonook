@@ -1,5 +1,5 @@
 import { personalSeatStatus } from '@shared/personalKey';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   startAuthentication,
   startRegistration,
@@ -7,10 +7,12 @@ import {
   type PublicKeyCredentialRequestOptionsJSON,
   type PublicKeyCredentialCreationOptionsJSON,
 } from '@simplewebauthn/browser';
-import { Eye, EyeOff, KeyRound, Fingerprint, Loader2, Smartphone, Image as Photo } from 'lucide-react';
+import { Dices, Eye, EyeOff, KeyRound, Fingerprint, Loader2, Mail, Smartphone, Image as Photo } from 'lucide-react';
 import { t } from '@shared/i18n';
 import type { Lang, VaultSeatStatus, VaultSyncResponse } from '@shared/protocol';
 import {
+  generateCozyPassphrase,
+  normalizeEmail,
   personalName,
   validPassword,
   isSession,
@@ -52,6 +54,20 @@ async function authenticate() {
   const { options } = await keyRequest<{ options: PublicKeyCredentialRequestOptionsJSON }>('options');
   const authentication = await startAuthentication({ optionsJSON: options });
   return keyRequest('authenticate', { authentication, challenge: options.challenge });
+}
+
+let cachedEmailEnabled: boolean | null = null;
+
+async function fetchEmailEnabled(): Promise<boolean> {
+  if (cachedEmailEnabled !== null) return cachedEmailEnabled;
+  try {
+    const r = await fetch('/api/health');
+    const d = r.ok ? ((await r.json()) as { emailOtp?: boolean }) : null;
+    cachedEmailEnabled = Boolean(d?.emailOtp);
+    return cachedEmailEnabled;
+  } catch {
+    return false;
+  }
 }
 
 export function PersonalKeyModal({
@@ -99,7 +115,40 @@ export function PersonalKeyModal({
   const [restored, setRestored] = useState(false);
   const [expired, setExpired] = useState(false);
   const [warn, setWarn] = useState(false);
+  const [emailEnabled, setEmailEnabled] = useState(() => cachedEmailEnabled === true);
+  const [capabilitiesReady, setCapabilitiesReady] = useState(() => cachedEmailEnabled !== null);
+  const [authMode, setAuthMode] = useState<'email' | 'phrase'>(() =>
+    cachedEmailEnabled === true && !initialCode && !before ? 'email' : 'phrase'
+  );
+  const [emailInput, setEmailInput] = useState('');
+  const [otpInput, setOtpInput] = useState('');
+  const [otpSentTo, setOtpSentTo] = useState('');
+  const [otpCooldown, setOtpCooldown] = useState(0);
+  const userChoseModeRef = useRef(false);
   const passkeys = browserSupportsWebAuthn() && window.isSecureContext;
+
+  useEffect(() => {
+    let active = true;
+    void fetchEmailEnabled().then((enabled) => {
+      if (!active) return;
+      if (enabled) {
+        setEmailEnabled(true);
+        if (!userChoseModeRef.current && !initialCode && !before) {
+          setAuthMode((cur) => (cur === 'phrase' && !name && !password ? 'email' : cur));
+        }
+      }
+      setCapabilitiesReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [initialCode, before]);
+
+  useEffect(() => {
+    if (otpCooldown <= 0) return;
+    const timer = window.setTimeout(() => setOtpCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [otpCooldown]);
   const n = loadRecentRooms().length;
   const saveHint = tr(
     '这张卡能打开所有已关联的角落。请私密保存，切勿转发。关闭后无法再次查看原码。',
@@ -141,9 +190,28 @@ export function PersonalKeyModal({
           'Name taken. Try another or recover your nooks.'
         ),
         PASSWORD: tr(
-          '请使用 12–128 个字符，避免纯数字、重复字符或专属名。',
-          'Use 12–128 characters. Avoid digits alone, repeated characters or your name.'
+          '暗号/密码需要 8–128 个字符，避免纯数字、重复字符或与专属名相同（可点「换一组好记暗号」）。',
+          'Use 8–128 characters (or tap “Generate cozy phrase”), avoiding digits alone or your name.'
         ),
+        EMAIL_INVALID: tr('请输入有效的邮箱地址。', 'Please enter a valid email address.'),
+        EMAIL_TAKEN: tr(
+          '这个邮箱已经绑定过防丢账号了，请直接切到「找回角落」收验证码登录。',
+          'This email is already linked. Switch to Recover to sign in with a code.'
+        ),
+        EMAIL_NOT_FOUND: tr(
+          '这个邮箱还没有绑定过防丢账号，请检查拼写或换「专属名 + 暗号」找回。',
+          'No backup account found for this email. Double-check or use Name + Passphrase.'
+        ),
+        EMAIL_DISABLED: tr(
+          '邮箱验证暂未启用，请使用「无邮箱 · 设暗号」方式。',
+          'Email verification is not enabled yet — use Name + Passphrase instead.'
+        ),
+        EMAIL_SEND_FAILED: tr(
+          '验证码发送失败，请稍后重试或改用「无邮箱 · 设暗号」。',
+          'Could not send email code. Try again or use Name + Passphrase.'
+        ),
+        COOLDOWN: tr('发送太频繁啦，请等几十秒后再试。', 'Please wait a moment before resending.'),
+        OTP_INVALID: tr('6 位验证码不正确或已过期，请核对后重试。', 'Invalid or expired 6-digit code.'),
         LEGACY_LOGIN: tr(
           '请核对旧版专属名和数字密码。如果输入的是座位码，请从「仅找回一个角落」进入。',
           'Check your previous name and PIN. For a seat code, choose Recover just one nook.'
@@ -154,8 +222,8 @@ export function PersonalKeyModal({
           'This book is unavailable. Check the backup on the original device.'
         ),
         LENGTH: tr(
-          '请输入 4–6 位旧版数字密码，或至少 12 个字符的个人密码。',
-          'Enter a 4–6 digit legacy PIN or a personal password of at least 12 characters.'
+          '请输入 4–6 位旧版数字密码，或至少 8 个字符的防丢暗号/密码。',
+          'Enter a 4–6 digit legacy PIN or a passphrase of at least 8 characters.'
         ),
         CHANGED: tr(
           '本机绑定已变化，请重新打开找回页面。',
@@ -342,7 +410,7 @@ export function PersonalKeyModal({
           onLegacy({ ...result, code: result.code });
           return;
         }
-        if (Array.from(password).length < 12 || Array.from(password).length > 128) throw Error('LENGTH');
+        if (Array.from(password).length < 8 || Array.from(password).length > 128) throw Error('LENGTH');
         const pending = await keyRequest('password-preview', { name, password });
         resetPasswords();
         if (pending.replaceDevice || before) {
@@ -351,6 +419,63 @@ export function PersonalKeyModal({
         }
         setBusy(restoreLabel);
         await confirm(pending);
+      }
+    );
+  const sendEmailOtp = (mode: 'setup' | 'bind' | 'recover') =>
+    run(tr('正在发送 6 位验证码…', 'Sending 6-digit code…'), async () => {
+      const clean = normalizeEmail(emailInput);
+      if (!clean) throw Error('EMAIL_INVALID');
+      const res = await keyRequest('email-send', {
+        email: clean,
+        mode,
+        session: mode === 'bind' ? session : undefined,
+        lang,
+      });
+      setOtpSentTo(res.emailMasked || clean);
+      setOtpCooldown(60);
+      setMessage(
+        tr(
+          `验证码已发往 ${res.emailMasked || clean}（10 分钟内有效，如未收到请看垃圾箱）。`,
+          `6-digit code sent to ${res.emailMasked || clean} (valid 10 min).`
+        )
+      );
+    });
+  const verifyEmailOtp = (mode: 'setup' | 'bind' | 'recover') =>
+    run(
+      mode === 'recover' ? tr('正在验证邮箱…', 'Verifying email…') : tr('正在绑定邮箱…', 'Linking email…'),
+      async () => {
+        const clean = normalizeEmail(emailInput);
+        if (!clean) throw Error('EMAIL_INVALID');
+        const cleanCode = otpInput.replace(/\D/g, '').slice(0, 6);
+        if (cleanCode.length !== 6) throw Error('OTP_INVALID');
+        const res = await keyRequest('email-verify', {
+          email: clean,
+          code: cleanCode,
+          mode,
+          session: mode === 'bind' ? session : undefined,
+        });
+        setOtpInput('');
+        setOtpSentTo('');
+        if (mode === 'setup') {
+          if (loadVaultCode() !== before) throw Error('CHANGED');
+          bindPersonal(res.session!, before);
+          setSession(res.session!);
+          const linked = await syncPersonal(res.session!, { importAll: true });
+          finish(linked);
+          return;
+        }
+        if (mode === 'bind') {
+          setBook((prev) => ({ ...prev, ...res, ok: true }));
+          setMessage(tr('邮箱已绑定 ✓ 以后换手机收验证码就能找回全部角落。', 'Email linked ✓ Recover anytime with a 6-digit code.'));
+          return;
+        }
+        // mode === 'recover'
+        if (res.replaceDevice || before) {
+          setPreview(res);
+          return;
+        }
+        setBusy(restoreLabel);
+        await confirm(res);
       }
     );
   const sync = () =>
@@ -471,18 +596,36 @@ export function PersonalKeyModal({
     const visible = shownField === existing;
     return (
       <div className="space-y-1.5">
-        <label
-          className="block text-xs font-semibold"
-          htmlFor={existing ? 'current-password' : 'new-password'}
-        >
-          {changing
-            ? existing
-              ? tr('当前密码', 'Current password')
-              : tr('新密码', 'New password')
-            : existing && restore
-              ? tr('个人密码或旧版数字密码', 'Password or legacy PIN')
-              : tr('个人密码', 'Personal password')}
-        </label>
+        <div className="flex items-center justify-between gap-2">
+          <label
+            className="block text-xs font-semibold"
+            htmlFor={existing ? 'current-password' : 'new-password'}
+          >
+            {changing
+              ? existing
+                ? tr('当前暗号 / 密码', 'Current passphrase')
+                : tr('新暗号 / 密码', 'New passphrase')
+              : existing && restore
+                ? tr('防丢暗号 / 个人密码（或旧版数字密码）', 'Passphrase, password or legacy PIN')
+                : tr('好记暗号 / 个人密码', 'Cozy passphrase or password')}
+          </label>
+          {!existing && (
+            <button
+              type="button"
+              disabled={!!busy}
+              onClick={() => {
+                setPassword(generateCozyPassphrase(lang));
+                setShownField(false);
+                setError('');
+              }}
+              className="text-[11px] font-semibold px-2.5 py-1 rounded-full inline-flex items-center gap-1 cursor-pointer shrink-0"
+              style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}
+            >
+              <Dices size={13} />
+              {tr('换一组好记暗号', 'Cozy 3-word phrase')}
+            </button>
+          )}
+        </div>
         <div className="relative">
           <input
             id={existing ? 'current-password' : 'new-password'}
@@ -502,9 +645,9 @@ export function PersonalKeyModal({
             placeholder={
               existing
                 ? !changing && restore
-                  ? tr('输入密码或 4–6 位旧版数字密码', 'Password or 4–6 digit legacy PIN')
-                  : tr('输入个人密码', 'Enter your password')
-                : tr('至少 12 个字符，可用一句话', '12+ characters, try a phrase')
+                  ? tr('输入暗号、密码或 4–6 位旧版数字密码', 'Passphrase, password or 4–6 digit PIN')
+                  : tr('输入当前暗号或密码', 'Enter current passphrase')
+                : tr('至少 8 个字，或点右上角生成 3 词暗号（如 橘猫-热茶-星星）', '8+ chars or tap 3-word phrase (e.g. sunny-cat-star)')
             }
           />
           <button
@@ -780,16 +923,85 @@ export function PersonalKeyModal({
             )}
             {!restored && !secret && book && (
               <>
+                {book.emailMasked && (
+                  <p className="break-words">
+                    {tr('绑定邮箱', 'Linked email')} · <strong>{book.emailMasked}</strong>
+                  </p>
+                )}
                 {book.name && (
                   <p className="break-words">
                     {tr('专属名', 'Personal name')} · <strong>{book.name}</strong>
                   </p>
                 )}
-                {button(
-                  changeLabel,
-                  () => action({ action: 'set-password', label: changeLabel }),
-                  !book.name
+                {emailEnabled && !book.emailMasked && (
+                  <details className="rounded-xl p-3" style={{ background: 'var(--bg-muted)' }}>
+                    <summary className="cursor-pointer text-xs font-semibold flex items-center gap-1.5">
+                      <Mail size={14} />
+                      {tr('绑定邮箱（忘暗号也能收 6 位验证码找回）', 'Link email (recover with 6-digit code anytime)')}
+                    </summary>
+                    <div className="space-y-2.5 pt-2.5">
+                      <div className="flex gap-2">
+                        <input
+                          type="email"
+                          inputMode="email"
+                          autoComplete="email"
+                          value={emailInput}
+                          disabled={!!busy}
+                          onChange={(e) => {
+                            setEmailInput(e.target.value);
+                            setError('');
+                          }}
+                          placeholder={tr('输入你的邮箱', 'Enter your email')}
+                          className="flex-1 min-w-0 rounded-xl px-3 min-h-11 text-base sm:text-sm"
+                          style={{ background: 'var(--bg-card)', border: '1px solid var(--border-warm)' }}
+                        />
+                        <button
+                          type="button"
+                          disabled={!!busy || otpCooldown > 0 || !normalizeEmail(emailInput)}
+                          onClick={() => void sendEmailOtp('bind')}
+                          className="min-h-11 px-3 rounded-xl text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-45"
+                          style={{ background: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                        >
+                          {otpCooldown > 0 ? `${otpCooldown}s` : tr('发验证码', 'Send code')}
+                        </button>
+                      </div>
+                      {otpSentTo && (
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            autoComplete="one-time-code"
+                            maxLength={6}
+                            value={otpInput}
+                            disabled={!!busy}
+                            onChange={(e) => {
+                              setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6));
+                              setError('');
+                            }}
+                            placeholder={tr('输入 6 位验证码', '6-digit code')}
+                            className="flex-1 min-w-0 rounded-xl px-3 min-h-11 text-base sm:text-sm font-mono tracking-[0.2em]"
+                            style={{ background: 'var(--bg-card)', border: '1px solid var(--border-warm)' }}
+                          />
+                          <button
+                            type="button"
+                            disabled={!!busy || otpInput.length !== 6}
+                            onClick={() => void verifyEmailOtp('bind')}
+                            className="min-h-11 px-3.5 rounded-xl text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-45"
+                            style={{ background: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+                          >
+                            {tr('确认绑定', 'Verify')}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </details>
                 )}
+                {(book.name || !book.emailMasked) &&
+                  button(
+                    changeLabel,
+                    () => action({ action: 'set-password', label: changeLabel }),
+                    !book.name && !book.emailMasked
+                  )}
               </>
             )}
             {(!restored || !!book?.failed?.length) &&
@@ -930,6 +1142,11 @@ export function PersonalKeyModal({
               setError('');
             })}
           </>
+        ) : !capabilitiesReady && !before && !initialCode ? (
+          <div role="status" className="flex items-center gap-2 py-4 text-xs" style={{ color: 'var(--ink-soft)' }}>
+            <Loader2 size={15} className="motion-safe:animate-spin" />
+            {tr('正在准备防丢账号…', 'Preparing backup options…')}
+          </div>
         ) : (
           <>
             {restore && !!initialCode && (
@@ -952,6 +1169,145 @@ export function PersonalKeyModal({
                 )}
               </div>
             )}
+            {emailEnabled && !before && !initialCode && (
+              <div
+                role="tablist"
+                className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl"
+                style={{ backgroundColor: 'var(--bg-muted)', border: '1px solid var(--border-warm)' }}
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={authMode === 'email'}
+                  onClick={() => {
+                    userChoseModeRef.current = true;
+                    setAuthMode('email');
+                    setError('');
+                    setMessage('');
+                  }}
+                  className="min-h-[40px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  style={{
+                    backgroundColor: authMode === 'email' ? 'var(--bg-card)' : 'transparent',
+                    color: authMode === 'email' ? 'var(--ink)' : 'var(--ink-soft)',
+                  }}
+                >
+                  <Mail size={14} />
+                  {tr('邮箱验证码（免记密码）', 'Email 6-digit code')}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={authMode === 'phrase'}
+                  onClick={() => {
+                    userChoseModeRef.current = true;
+                    setAuthMode('phrase');
+                    setError('');
+                    setMessage('');
+                  }}
+                  className="min-h-[40px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  style={{
+                    backgroundColor: authMode === 'phrase' ? 'var(--bg-card)' : 'transparent',
+                    color: authMode === 'phrase' ? 'var(--ink)' : 'var(--ink-soft)',
+                  }}
+                >
+                  <KeyRound size={14} />
+                  {tr('无邮箱 · 暗号（小朋友）', 'No email · Passphrase')}
+                </button>
+              </div>
+            )}
+
+            {emailEnabled && authMode === 'email' && !before && !initialCode ? (
+              <form
+                className="space-y-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (otpSentTo && otpInput.length === 6) {
+                    void verifyEmailOtp(restore ? 'recover' : 'setup');
+                  } else {
+                    void sendEmailOtp(restore ? 'recover' : 'setup');
+                  }
+                }}
+              >
+                <p>
+                  {restore
+                    ? tr(
+                        '输入你之前绑定的邮箱，收一个 6 位验证码即可一键找回所有角落，不用记任何密码。',
+                        'Enter your linked email to receive a 6-digit code and restore all your nooks — no password needed.'
+                      )
+                    : tr(
+                        `输入邮箱收一个 6 位验证码，立即备份本机 ${n} 个角落。以后换手机或清缓存，用邮箱秒回。`,
+                        `Verify with a 6-digit email code to back up your ${n} local nooks and recover on any phone.`
+                      )}
+                </p>
+                <label className="block space-y-1.5 text-xs font-semibold">
+                  <span>{tr('你的邮箱', 'Your email')}</span>
+                  <div className="flex gap-2">
+                    <input
+                      type="email"
+                      inputMode="email"
+                      autoComplete="email"
+                      value={emailInput}
+                      disabled={!!busy}
+                      onChange={(e) => {
+                        setEmailInput(e.target.value);
+                        setError('');
+                      }}
+                      placeholder={tr('例如 name@qq.com', 'e.g. you@example.com')}
+                      className="flex-1 min-w-0 rounded-xl px-3 min-h-12 text-base sm:text-sm font-normal"
+                      style={fieldStyle}
+                    />
+                    <button
+                      type="button"
+                      disabled={!!busy || otpCooldown > 0 || !normalizeEmail(emailInput)}
+                      onClick={() => void sendEmailOtp(restore ? 'recover' : 'setup')}
+                      className="min-h-12 px-3.5 rounded-xl text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-45"
+                      style={{ background: 'var(--bg-muted)', color: 'var(--sage)', border: '1px solid var(--border-warm)' }}
+                    >
+                      {otpCooldown > 0 ? `${otpCooldown}s` : tr('发验证码', 'Send code')}
+                    </button>
+                  </div>
+                </label>
+
+                {otpSentTo && (
+                  <label className="block space-y-1.5 text-xs font-semibold">
+                    <span>{tr('6 位数字验证码', '6-digit verification code')}</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      value={otpInput}
+                      disabled={!!busy}
+                      onChange={(e) => {
+                        setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6));
+                        setError('');
+                      }}
+                      placeholder={tr('输入邮件里的 6 位数字', 'Enter 6-digit code')}
+                      className="w-full rounded-xl px-3 min-h-12 text-base sm:text-sm font-mono tracking-[0.25em] font-normal"
+                      style={fieldStyle}
+                    />
+                  </label>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={
+                    !!busy ||
+                    !normalizeEmail(emailInput) ||
+                    (Boolean(otpSentTo) && otpInput.length !== 6)
+                  }
+                  className="w-full min-h-12 rounded-xl px-3 py-2 text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+                  style={{ background: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                >
+                  <Mail size={17} />
+                  {otpSentTo
+                    ? restore
+                      ? tr('验证并找回所有角落', 'Verify & recover nooks')
+                      : tr('验证并备份我的角落', 'Verify & back up nooks')
+                    : tr('发送 6 位验证码', 'Send 6-digit code')}
+                </button>
+              </form>
+            ) : (
             <form
               className="space-y-3"
               onSubmit={(e) => {
@@ -972,8 +1328,8 @@ export function PersonalKeyModal({
                         'Preview your previous book first. Local and cloud nooks sync only after you confirm.'
                       )
                     : tr(
-                        '找回已关联的有效座位并保存在这台设备上。本机其他角落不会上传。',
-                        'Save your linked seats on this device. Other local nooks stay private.'
+                        '输入专属名和暗号/密码，一键找回你关联的所有角落（自动兼容旧版密码）。',
+                        'Enter your name and passphrase to recover all your linked nooks.'
                       )
                   : before
                     ? tr(
@@ -981,8 +1337,8 @@ export function PersonalKeyModal({
                         'Check this device and your previous book, then link all available seats.'
                       )
                     : tr(
-                        `关联本机 ${n} 个角落中的有效座位。之后新加入的角落会自动关联。`,
-                        `Link valid seats from ${n} local nooks. New nooks link automatically.`
+                        `没邮箱的小朋友也能轻松用：起一个专属名，再选一组好记暗号，即可备份本机 ${n} 个角落。`,
+                        `Great for kids or no-email users: pick a name and a cozy 3-word phrase to back up ${n} local nooks.`
                       )}
               </p>
               {!restore && legacyCheck?.seatStates && (
@@ -994,8 +1350,8 @@ export function PersonalKeyModal({
                 <>
                   <p className="text-xs" style={{ color: 'var(--ink-soft)' }}>
                     {tr(
-                      '请记住专属名和密码。没有备用方式时，忘记密码将无法重置。',
-                      'Keep both safe. Without a backup method, a forgotten password can’t be reset.'
+                      '小提示：记下专属名和暗号（小朋友可以念三遍或让爸爸妈妈记在本子上），换手机输入即可找回所有角落。',
+                      'Tip: write down your name and cozy phrase (or ask a parent to keep it safe) to recover on any device.'
                     )}
                   </p>
                   {before && (
@@ -1032,6 +1388,7 @@ export function PersonalKeyModal({
                     : tr('开启个人钥匙', 'Set up my key')}
               </button>
             </form>
+            )}
             {restore ? (
               <details>
                 <summary className="cursor-pointer min-h-11 py-3 font-semibold">

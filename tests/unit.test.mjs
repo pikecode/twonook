@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  generateCozyPassphrase,
   isSession,
+  maskEmail,
+  normalizeEmail,
   normalizeRecovery,
   personalName,
   personalSeatStatus,
@@ -39,7 +42,26 @@ test('personalKey: name, password, recovery, and session validation', () => {
   assert.equal(validPassword('milktea', '123456789012'), false); // digits only
   assert.equal(validPassword('milktea', 'aaaaaaaaaaaa'), false); // < 4 unique chars
   assert.equal(validPassword('milktea_long1', 'milktea_long1'), false); // equals name
+  assert.equal(validPassword('milktea', '1234567'), false); // < 8 chars
+  assert.equal(validPassword('milktea', 'password'), false); // weak blocklist
   assert.equal(validPassword('milktea', 'quiet-rain-2026'), true);
+  assert.equal(validPassword('小团子', '橘猫-热茶-星星'), true); // kid-friendly 3-word cozy phrase
+
+  // Email normalization & masking
+  assert.equal(normalizeEmail('  Peak@TwoNook.COM '), 'peak@twonook.com');
+  assert.equal(normalizeEmail('not-an-email'), '');
+  assert.equal(maskEmail('peakom@qq.com'), 'p***m@qq.com');
+  assert.equal(maskEmail('ab@qq.com'), 'a***@qq.com');
+
+  // Generated kid-friendly 3-word phrases always satisfy validPassword
+  for (let i = 0; i < 12; i++) {
+    const zhPhrase = generateCozyPassphrase('zh');
+    const enPhrase = generateCozyPassphrase('en');
+    assert.equal(zhPhrase.split('-').length, 3);
+    assert.equal(enPhrase.split('-').length, 3);
+    assert.equal(validPassword('小团子', zhPhrase), true);
+    assert.equal(validPassword('kiddo', enPhrase), true);
+  }
 
   const validCode = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718';
   assert.equal(normalizeRecovery(validCode.match(/.{4}/g).join('-').toUpperCase()), validCode);

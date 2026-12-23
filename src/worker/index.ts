@@ -18,6 +18,9 @@ export interface Env {
   NOOK_ROOMS: DurableObjectNamespace<NookRoom>;
   ASSETS: Fetcher;
   FEEDBACK_ADMIN_KEY?: string;
+  RESEND_API_KEY?: string;
+  EMAIL_FROM?: string;
+  EMAIL_OTP_TEST_MODE?: string;
 }
 
 const FEEDBACK_DO_NAME = '__feedback_inbox__';
@@ -133,12 +136,26 @@ export default {
     // never break or lose localStorage, while empty www visitors canonicalize client-side before boot.
 
     if (url.pathname.startsWith('/api/key/')) {
-      return handleKeyRequest(request, env.NOOK_ROOMS, detectDeviceHint(request.headers.get('User-Agent') ?? ''));
+      const isLocal = url.hostname === '127.0.0.1' || url.hostname === 'localhost';
+      return handleKeyRequest(
+        request,
+        env.NOOK_ROOMS,
+        detectDeviceHint(request.headers.get('User-Agent') ?? ''),
+        {
+          apiKey: env.RESEND_API_KEY?.trim() || undefined,
+          from: env.EMAIL_FROM?.trim() || undefined,
+          testMode: isLocal && env.EMAIL_OTP_TEST_MODE === '1',
+        }
+      );
     }
 
-    // Health check
+    // Health check & public runtime capability flags
     if (url.pathname === '/api/health') {
-      return Response.json({ ok: true, service: 'twonook' });
+      const isLocal = url.hostname === '127.0.0.1' || url.hostname === 'localhost';
+      const emailOtp = Boolean(
+        env.RESEND_API_KEY?.trim() || (isLocal && env.EMAIL_OTP_TEST_MODE === '1')
+      );
+      return Response.json({ ok: true, service: 'twonook', emailOtp });
     }
 
     // Cloud Nook Book: create a new zero-signup personal backup vault (returns 8-char recovery code)

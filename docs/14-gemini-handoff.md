@@ -4,6 +4,8 @@
 
 ## 当前版本与交付状态
 
+2026-12-23 **v2.21 本地已完成并等待确认发布**：落地「防丢账号」大简化——接入 Resend 免费层 6 位邮箱验证码绑定/找回（`src/worker/emailOtp.ts`，零迁移、仅存哈希、`RESEND_API_KEY` 配好即自动生效）、面向无邮箱小朋友的一键 3 词治愈暗号（`橘猫-热茶-星星`）与清晰区隔「防丢账号」与「进房门锁」，100% 兼容旧版找回方式。
+
 2026-12-23 19:07:00（北京时间）**v2.20 已全量发布并验收通过**。业务提交为 `a95a413`，Cloudflare 生产版本为 `04d6415f-f124-4ab5-9a86-3c185f56d0dd`（承接 100% 流量，`wrangler.jsonc` 迁移未改动）。落地全屏烟花与流星雨修复（`SyncBurstOverlay.tsx`）、反 KPI 阶段陪伴里程碑引擎（`src/shared/milestones.ts`，7/30/90 天自然解锁且支持真实相识日 `metDate`）、秘密礼物清单 + 纪念日庆祝/线下交换 + 小事清单盲抽（`GiftWishlistCard.tsx`、`BucketListCard.tsx`、服务端严格脱敏）、爱人问答 36 问 3 阶星光旅程与 `1080×1440` 纪念卡导出（`src/shared/love36.ts`、`Love36Panel.tsx`、`polaroidExport.ts`）；已通过 `npm test`（12/12 单测 + 全量 35 项浏览器回归含 `verifyV220GiftsLove36Milestones`）与双域名 7 项入口/样式/PWA 资源逐字节核验。
 
 2026-12-23 18:10:48（北京时间）**v2.19 已全量发布并验收通过**。业务提交为 `fa384ca`，Cloudflare 生产版本为 `f011b48e-c2f6-4162-981e-28d33c4a1433`（承接 100% 流量，`wrangler.jsonc` 迁移未改动）。详见 [16-v2.19-focus-and-retention-plan.md](16-v2.19-focus-and-retention-plan.md)：落地零 PII 功能热度/分氛围/D7 决策看板、慢递信 `.ics` 系统日历提醒、忙碌/暂离小纸船轻喊与价值瞬间钥匙引导；已通过 `npm test`（10/10 单测 + 全量 34 项浏览器回归含 `verifyV219MetricsAndRetention`）与双域名 7 项入口/样式/PWA 资源逐字节核验。

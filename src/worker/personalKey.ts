@@ -11,10 +11,19 @@ import type { VaultRoomEntry } from '../shared/protocol';
 import {
   PERSONAL_ROOM_LIMIT,
   SEAT_BATCH,
+  maskEmail,
+  normalizeEmail,
   normalizeRecovery,
   personalName,
   validPassword,
 } from '../shared/personalKey';
+import {
+  emailHash,
+  emailIndexName,
+  sendResendOtpEmail,
+  type EmailIndexRecord,
+  type EmailOtpMode,
+} from './emailOtp';
 import type { NookRoom } from './NookRoom';
 import { clampText } from './fields';
 
@@ -27,6 +36,7 @@ interface Identity {
   seed: string;
   recoveryHash: string;
   password?: { name: string; salt: string; digest: string; iterations: number; indexedAt: number };
+  email?: { hash: string; masked: string; indexedAt: number };
   attempts?: { failures: number; until: number };
   devices: Device[];
   seats: Seat[];
@@ -41,6 +51,12 @@ interface Input {
   origin: string;
   label: string;
   name?: string;
+  email?: string;
+  emailHash?: string;
+  emailMasked?: string;
+  code?: string;
+  mode?: EmailOtpMode;
+  lang?: 'zh' | 'en';
   password?: string;
   currentPassword?: string;
   recovery?: string;
@@ -114,22 +130,155 @@ const derive = async (password: string, salt: string, iterations: number) => {
   return isoBase64URL.fromBuffer(new Uint8Array(bits));
 };
 
+export interface KeyEmailConfig {
+  apiKey?: string;
+  from?: string;
+  testMode?: boolean;
+}
+
 // Only the gateway selects the DO, origin, operation and challenge. No secrets in URLs.
-export async function handleKeyRequest(request: Request, ns: Namespace, label: string) {
+export async function handleKeyRequest(
+  request: Request,
+  ns: Namespace,
+  label: string,
+  emailConfig?: KeyEmailConfig
+) {
   try {
     const url = new URL(request.url);
+    const action = url.pathname.slice('/api/key/'.length);
+    const emailEnabled = Boolean(emailConfig?.apiKey || emailConfig?.testMode);
+
+    if (action === 'capabilities' && (request.method === 'GET' || request.method === 'POST')) {
+      return reply({ emailEnabled });
+    }
+
     if (
       request.method !== 'POST' ||
       !request.headers.get('content-type')?.startsWith('application/json') ||
       (request.headers.has('Origin') && request.headers.get('Origin') !== url.origin)
     )
       return fail();
-    const action = url.pathname.slice('/api/key/'.length);
     const text = await request.text();
     if (text.length > 65536) return fail();
     const body = JSON.parse(text) as Input;
     const origin = url.origin;
     const rpID = url.hostname;
+
+    if (action === 'email-send') {
+      if (!emailEnabled) return fail('EMAIL_DISABLED');
+      const email = normalizeEmail(body.email || '');
+      if (!email) return fail('EMAIL_INVALID');
+      const mode: EmailOtpMode =
+        body.mode === 'setup' || body.mode === 'bind' || body.mode === 'recover'
+          ? body.mode
+          : 'recover';
+      let requesterId: string | undefined;
+      if (mode === 'bind') {
+        const sid = body.session?.split('.')[1] || '';
+        if (!ID.test(sid)) return fail('SESSION');
+        const check = await call(ns, '__key_' + sid, 'personal-key', {
+          action: 'status',
+          id: sid,
+          origin,
+          label,
+          session: body.session,
+        });
+        if (!check.ok) return fail('SESSION');
+        requesterId = sid;
+      }
+      const idxName = await emailIndexName(email);
+      const issuedRes = await call(ns, idxName, 'key-email', {
+        op: 'issue',
+        mode,
+        requesterId,
+        skipCooldown: Boolean(emailConfig?.testMode),
+      });
+      if (!issuedRes.ok) return issuedRes;
+      const issued = await issuedRes.json<{ code: string; expiresInSec: number }>();
+      const masked = maskEmail(email);
+
+      if (emailConfig?.testMode && !emailConfig?.apiKey) {
+        return reply({
+          emailMasked: masked,
+          expiresInSec: issued.expiresInSec,
+          devCode: issued.code,
+        });
+      }
+
+      const sent = await sendResendOtpEmail({
+        apiKey: emailConfig!.apiKey!,
+        from: emailConfig?.from || 'TwoNook <noreply@twonook.com>',
+        to: email,
+        code: issued.code,
+        lang: body.lang === 'en' ? 'en' : 'zh',
+      });
+      if (!sent.ok) {
+        await call(ns, idxName, 'key-email', { op: 'abort-otp' });
+        return fail('EMAIL_SEND_FAILED');
+      }
+      return reply({ emailMasked: masked, expiresInSec: issued.expiresInSec });
+    }
+
+    if (action === 'email-verify') {
+      if (!emailEnabled) return fail('EMAIL_DISABLED');
+      const email = normalizeEmail(body.email || '');
+      if (!email) return fail('EMAIL_INVALID');
+      const mode: EmailOtpMode =
+        body.mode === 'setup' || body.mode === 'bind' || body.mode === 'recover'
+          ? body.mode
+          : 'recover';
+      const requesterId = mode === 'bind' ? body.session?.split('.')[1] || '' : undefined;
+      if (mode === 'bind' && (!requesterId || !ID.test(requesterId))) return fail('SESSION');
+
+      const idxName = await emailIndexName(email);
+      const verRes = await call(ns, idxName, 'key-email', {
+        op: 'verify',
+        mode,
+        code: body.code,
+        requesterId,
+      });
+      if (!verRes.ok) return verRes;
+      const verified = await verRes.json<{ ownerId?: string }>();
+      const eHash = await emailHash(email);
+      const eMasked = maskEmail(email);
+
+      if (mode === 'setup') {
+        const newId = random(8);
+        const claimed = await call(ns, idxName, 'key-email', { op: 'claim', ownerId: newId });
+        if (!claimed.ok) return claimed;
+        return await call(ns, '__key_' + newId, 'personal-key', {
+          action: 'email-setup',
+          id: newId,
+          origin,
+          label,
+          emailHash: eHash,
+          emailMasked: eMasked,
+        });
+      }
+      if (mode === 'bind') {
+        const bound = await call(ns, '__key_' + requesterId, 'personal-key', {
+          action: 'email-bind',
+          id: requesterId,
+          origin,
+          label,
+          session: body.session,
+          emailHash: eHash,
+          emailMasked: eMasked,
+        });
+        if (!bound.ok) return bound;
+        await call(ns, idxName, 'key-email', { op: 'claim', ownerId: requesterId });
+        return bound;
+      }
+      // mode === 'recover'
+      if (!verified.ownerId || !ID.test(verified.ownerId)) return fail('EMAIL_NOT_FOUND');
+      return await call(ns, '__key_' + verified.ownerId, 'personal-key', {
+        action: 'email-preview',
+        id: verified.ownerId,
+        origin,
+        label,
+      });
+    }
+
     let id = body.session?.split('.')[1] || body.ticket?.split('.')[0] || '';
     let challenge: string | undefined;
     if (action === 'create' || action === 'setup') id = random(8);
@@ -230,9 +379,27 @@ function nextAlarm(book: Identity) {
 export async function personalAlarm(storage: DurableObjectStorage, ns: Namespace) {
   const book = await storage.get<Identity>('personal');
   if (!book) {
+    const now = Date.now();
     const owner = await storage.get<NameOwner>('keyName');
-    if (owner && owner.until <= Date.now()) await storage.delete('keyName');
+    if (owner && owner.until <= now) await storage.delete('keyName');
     else if (owner) await storage.setAlarm(owner.until);
+
+    const emailRec = await storage.get<EmailIndexRecord>('keyEmail');
+    if (emailRec) {
+      const ownerExpired = !emailRec.ownerUntil || emailRec.ownerUntil <= now;
+      const otpExpired = !emailRec.otp || emailRec.otp.expiresAt <= now;
+      const lockExpired = !emailRec.lockedUntil || emailRec.lockedUntil <= now;
+      if (ownerExpired && otpExpired && lockExpired) {
+        await storage.delete('keyEmail');
+      } else {
+        const next = Math.max(
+          emailRec.ownerUntil ?? 0,
+          emailRec.otp?.expiresAt ?? 0,
+          emailRec.lockedUntil ?? 0
+        );
+        if (next > now) await storage.setAlarm(next);
+      }
+    }
     return;
   }
   const target = book.devices.find((d) => d.pending);
@@ -250,7 +417,7 @@ export async function personalRequest(storage: DurableObjectStorage, ns: Namespa
   const rpID = new URL(origin).hostname;
   const now = Date.now();
   const existing = await storage.get<Identity>('personal');
-  if (['create', 'setup'].includes(action) ? !!existing : !existing || existing.updatedAt + ttl <= now)
+  if (['create', 'setup', 'email-setup'].includes(action) ? !!existing : !existing || existing.updatedAt + ttl <= now)
     return fail(action === 'password-preview' ? 'CREDENTIALS' : input.session ? 'SESSION' : 'INVALID');
   const book: Identity = existing ?? {
     seed: random(32),
@@ -299,6 +466,10 @@ export async function personalRequest(storage: DurableObjectStorage, ns: Namespa
       if (!claim.ok) return claim;
       p.indexedAt = now;
     }
+    if (book.email && book.email.indexedAt + day <= now) {
+      await call(ns, '__key_email_' + book.email.hash, 'key-email', { op: 'claim', ownerId: id });
+      book.email.indexedAt = now;
+    }
     book.updatedAt = now;
     await storage.put('personal', book);
     await storage.setAlarm(nextAlarm(book));
@@ -331,11 +502,21 @@ export async function personalRequest(storage: DurableObjectStorage, ns: Namespa
     const error = await setPassword();
     return error ?? enroll({ name: book.password!.name });
   }
+  if (action === 'email-setup') {
+    if (!input.emailHash || !input.emailMasked) return fail('INVALID');
+    book.email = { hash: input.emailHash, masked: input.emailMasked, indexedAt: now };
+    return enroll({ emailMasked: input.emailMasked });
+  }
   if (action === 'create') return enroll({ recovery: await recovery() });
   book.tickets = book.tickets.filter((t) => t.until > now);
   const code = normalizeRecovery(input.recovery || '');
   const hasCode = !!code && (await hash(code)) === book.recoveryHash;
-  if (action === 'preview' || action === 'authenticate' || action === 'password-preview') {
+  if (
+    action === 'preview' ||
+    action === 'authenticate' ||
+    action === 'password-preview' ||
+    action === 'email-preview'
+  ) {
     if (action === 'password-preview') {
       if (book.password?.name.toLowerCase() !== personalName(input.name || '').toLowerCase())
         return fail('CREDENTIALS');
@@ -383,6 +564,7 @@ export async function personalRequest(storage: DurableObjectStorage, ns: Namespa
   device.lastSeen = now;
   const summary = () => ({
     name: book.password?.name,
+    emailMasked: book.email?.masked,
     hasRecovery: !!book.recoveryHash,
     count: book.seats.length,
     ids: book.seats.map((s) => s.roomId),
@@ -397,6 +579,11 @@ export async function personalRequest(storage: DurableObjectStorage, ns: Namespa
     passkeys: book.keys.map((k) => ({ id: k.id, createdAt: k.createdAt })),
   });
   if (action === 'status') return save(summary());
+  if (action === 'email-bind') {
+    if (!input.emailHash || !input.emailMasked) return fail('INVALID');
+    book.email = { hash: input.emailHash, masked: input.emailMasked, indexedAt: now };
+    return save(summary());
+  }
   if (
     ['rotate', 'register', 'forget', 'revoke', 'set-password'].includes(action) &&
     !hasCode &&

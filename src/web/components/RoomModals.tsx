@@ -345,9 +345,9 @@ export function SettingsModal({
                       : t(lang, '设置个人钥匙', 'Set up a personal key')}
                   </div>
                   <div className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-                    {isSession(vaultCode) ? t(lang, '管理专属名、个人密码和设备', 'Manage your name, password and devices') : vaultCode
+                    {isSession(vaultCode) ? t(lang, '防丢账号（仅自己用）：管理邮箱、暗号与设备', 'Backup account (private): manage email, phrase & devices') : vaultCode
                       ? t(lang, '换设备时可用恢复码或已绑定的专属名找回', 'Restore with your recovery code or linked name')
-                      : t(lang, '用专属名和个人密码找回所有已关联的角落', 'Use a personal name and password to recover linked nooks')}
+                      : t(lang, '防丢备份（仅自己用）：邮箱收 6 位码，或给小朋友设 3 词暗号', 'Backup account (private): 6-digit email code or kid-friendly 3-word phrase')}
                   </div>
                 </div>
               </div>
@@ -830,6 +830,13 @@ export function SettingsModal({
             </button>
 
             <div className="space-y-1.5">
+              <div className="text-[11px]" style={{ color: 'var(--ink-soft)' }}>
+                {t(
+                  lang,
+                  '进房门锁（仅用于防外人误进，设置后需告诉对方；与你自己的防丢账号无关）',
+                  'Room entry lock (share this with your partner to join — separate from your personal backup account)'
+                )}
+              </div>
               <label htmlFor={passId} className="sr-only">
                 {t(lang, '4 位数字口令', '4-digit passcode')}
               </label>

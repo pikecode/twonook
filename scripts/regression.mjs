@@ -93,6 +93,8 @@ async function start(cwd) {
       String(port),
       '--var',
       'FEEDBACK_ADMIN_KEY:test-admin-key',
+      '--var',
+      'EMAIL_OTP_TEST_MODE:1',
       '--persist-to',
       join(state, 'db'),
     ],
@@ -555,6 +557,9 @@ async function personalRecovery() {
   assert.equal((await pending).suggestedFilename(), 'twonook-private-seat.png');
   await host.keyboard.press('Escape');
   await tap(host, '设置个人钥匙');
+  const phraseTabBtn = host.getByRole('dialog').last().getByRole('tab', { name: /无邮箱/ });
+  await phraseTabBtn.waitFor();
+  await phraseTabBtn.click();
   await host.getByText('开启个人钥匙', { exact: true }).waitFor();
   assert.equal(await host.evaluate(() => localStorage.getItem('twonook:vault-code:v1')), null);
   const login = credentials();
@@ -1986,6 +1991,136 @@ async function verifyV220GiftsLove36Milestones() {
   console.log('✓ v2.20 secret gift masking, bucket-list draw, mutual exchange, Love 36 & fullscreen fireworks verified');
 }
 
+async function verifyV221EmailOtpAndKidPassphrase() {
+  // 1. Capabilities endpoint reports emailEnabled: true in local test mode
+  const capRes = await fetch(root + '/api/key/capabilities');
+  assert.equal(capRes.status, 200);
+  const cap = await capRes.json();
+  assert.equal(cap.emailEnabled, true);
+
+  // 2. Email 6-digit OTP setup, masking, single-use check, wrong-code lockout & cross-device recovery
+  const roomA = await (await post('rooms', { nickname: '邮箱小主', avatar: 'cat', vibe: 'couple' })).json();
+  const testEmail = `nook_${crypto.randomUUID().slice(0, 8)}@example.com`;
+  const sendSetupRes = await post('key/email-send', { email: testEmail, mode: 'setup', lang: 'zh' });
+  assert.equal(sendSetupRes.status, 200);
+  const sendSetup = await sendSetupRes.json();
+  assert.ok(sendSetup.ok && /^\d{6}$/.test(sendSetup.devCode));
+  assert.ok(sendSetup.emailMasked.includes('***') && sendSetup.emailMasked.endsWith('@example.com'));
+
+  // Wrong code rejected
+  const wrongOtp = await (
+    await post('key/email-verify', { email: testEmail, code: '000000', mode: 'setup' })
+  ).json();
+  if (sendSetup.devCode !== '000000') {
+    assert.equal(wrongOtp.ok, false);
+    assert.equal(wrongOtp.error, 'OTP_INVALID');
+  }
+
+  // Valid code creates session & links room
+  const verifiedSetup = await (
+    await post('key/email-verify', { email: testEmail, code: sendSetup.devCode, mode: 'setup' })
+  ).json();
+  assert.ok(verifiedSetup.ok && verifiedSetup.session);
+  const linked = await (
+    await post('key/link', {
+      session: verifiedSetup.session,
+      entries: [{ ...roomA, nickname: '邮箱小主', lastVisitedAt: Date.now() }],
+      explicit: true,
+    })
+  ).json();
+  assert.equal(linked.count, 1);
+  assert.equal(linked.emailMasked, sendSetup.emailMasked);
+
+  // Replay of consumed OTP fails
+  const replay = await (
+    await post('key/email-verify', { email: testEmail, code: sendSetup.devCode, mode: 'setup' })
+  ).json();
+  assert.equal(replay.ok, false);
+
+  // Recover via Email 6-digit OTP on a brand-new 390x844 browser
+  const recoverPage = await page();
+  await recoverPage.setViewportSize({ width: 390, height: 844 });
+  await recoverPage.goto(root);
+  await tap(recoverPage, '找回角落');
+  await tap(recoverPage, '找回我的所有角落');
+  const dialog = recoverPage.getByRole('dialog').last();
+  await dialog.getByRole('tab', { name: /邮箱验证码/ }).waitFor();
+  await dialog.locator('input[type="email"]').fill(testEmail);
+  const otpWait = recoverPage.waitForResponse('**/api/key/email-send');
+  await dialog.getByRole('button', { name: '发送 6 位验证码' }).click();
+  const otpJson = await (await otpWait).json();
+  assert.ok(otpJson.ok && /^\d{6}$/.test(otpJson.devCode));
+  await dialog.locator('input[autocomplete="one-time-code"]').fill(otpJson.devCode);
+  await dialog.getByRole('button', { name: '验证并找回所有角落' }).click();
+  await recoverPage.getByText(/已恢复 1 个座位/).waitFor();
+  const recoveredProfile = await recoverPage.evaluate(
+    (rid) => JSON.parse(localStorage.getItem('twonook:room-profile:v1:' + rid)),
+    roomA.roomId
+  );
+  assert.equal(recoveredProfile.memberId, roomA.memberId);
+  assert.equal(await recoverPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await recoverPage.context().close();
+
+  // 3. Kid-friendly no-email 3-word cozy passphrase flow (390x844)
+  const kidRoom = await (await post('rooms', { nickname: '小团子', avatar: 'rabbit', vibe: 'family' })).json();
+  const kidPage = await page();
+  await kidPage.setViewportSize({ width: 390, height: 844 });
+  await kidPage.goto(root);
+  await kidPage.evaluate((r) => {
+    localStorage.setItem(
+      'twonook:recent-rooms:v1',
+      JSON.stringify([{ roomId: r.roomId, lastVisitedAt: Date.now() }])
+    );
+    localStorage.setItem(
+      'twonook:room-profile:v1:' + r.roomId,
+      JSON.stringify({ ...r, nickname: '小团子', avatar: 'rabbit' })
+    );
+  }, kidRoom);
+  await kidPage.goto(`${root}/r/${kidRoom.roomId}`);
+  await kidPage.getByRole('button', { name: '角落设置与语言主题' }).tap();
+  await tap(kidPage, '设置个人钥匙');
+  const kidDialog = kidPage.getByRole('dialog').last();
+  await kidDialog.getByRole('tab', { name: /无邮箱/ }).click();
+  const kidName = '小团子' + crypto.randomUUID().slice(0, 5);
+  await kidDialog.locator('[autocomplete=username]').fill(kidName);
+  await kidDialog.getByRole('button', { name: /换一组好记暗号/ }).click();
+  const generatedPhrase = await kidDialog.locator('#new-password').inputValue();
+  assert.equal(generatedPhrase.split('-').length, 3);
+  await tap(kidPage, '开启个人钥匙');
+  await kidPage.getByText(/已关联 1 个角落/).first().waitFor();
+  assert.equal(await kidPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await kidPage.context().close();
+
+  // Fresh browser recovers kid's room using kidName + 3-word cozy phrase
+  const kidNewPhone = await page();
+  await kidNewPhone.setViewportSize({ width: 390, height: 844 });
+  await kidNewPhone.goto(root);
+  await tap(kidNewPhone, '找回角落');
+  await tap(kidNewPhone, '找回我的所有角落');
+  await enterCredentials(kidNewPhone, { name: kidName, password: generatedPhrase }, true);
+  await tap(kidNewPhone, '找回所有角落');
+  await kidNewPhone.getByText(/已恢复 1 个座位/).waitFor();
+  const kidRestored = await kidNewPhone.evaluate(
+    (rid) => JSON.parse(localStorage.getItem('twonook:room-profile:v1:' + rid)),
+    kidRoom.roomId
+  );
+  assert.equal(kidRestored.memberId, kidRoom.memberId);
+  await kidNewPhone.context().close();
+
+  // 4. 5 wrong OTP attempts trigger THROTTLED lockout
+  const lockEmail = `lock_${crypto.randomUUID().slice(0, 8)}@example.com`;
+  const lockSend = await (await post('key/email-send', { email: lockEmail, mode: 'setup' })).json();
+  const badCode = lockSend.devCode === '111111' ? '222222' : '111111';
+  for (let i = 0; i < 4; i++) {
+    const r = await (await post('key/email-verify', { email: lockEmail, code: badCode, mode: 'setup' })).json();
+    assert.equal(r.error, 'OTP_INVALID');
+  }
+  const fifth = await (await post('key/email-verify', { email: lockEmail, code: badCode, mode: 'setup' })).json();
+  assert.equal(fifth.error, 'THROTTLED');
+
+  console.log('✓ v2.21 email 6-digit OTP setup/recover/lockout & kid 3-word cozy passphrase verified');
+}
+
 try {
   browser = await chromium.launch(
     process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }
@@ -2018,6 +2153,7 @@ try {
   await verifyHonestPresenceAndFamily();
   await verifyV219MetricsAndRetention();
   await verifyV220GiftsLove36Milestones();
+  await verifyV221EmailOtpAndKidPassphrase();
   if (process.argv.includes('--upgrade')) await acceleratedCleanup();
   assert.deepEqual(errors, []);
 } finally {

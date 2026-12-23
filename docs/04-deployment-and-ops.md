@@ -57,11 +57,19 @@ npx wrangler login
 ]
 ```
 
-### 2.3 配置线上 Secret（意见收件箱密钥）
+### 2.3 配置线上 Secret（意见收件箱密钥 & 邮箱验证码发信）
 ```bash
+# 1. 意见收件箱管理员密钥（登录 /admin/feedback）
 npx wrangler secret put FEEDBACK_ADMIN_KEY
+
+# 2. Resend 免费层发信密钥（月 3,000 封免费，用于「邮箱 6 位验证码」防丢账号）
+# 先在 https://resend.com 添加并验证 twonook.com 域名 DNS，再创建 API Key 写入：
+npx wrangler secret put RESEND_API_KEY
+
+# 可选：自定义发件人（默认 TwoNook <noreply@twonook.com>）
+npx wrangler secret put EMAIL_FROM
 ```
-输入高强度随机口令即可生效，用于登录 `https://twonook.com/admin/feedback` 查看用户反馈。
+> 说明：未配置 `RESEND_API_KEY` 时，`/api/key/capabilities` 自动返回 `emailEnabled: false`，前端平滑展示「无邮箱 · 暗号（含小朋友 3 词好记暗号）」；写入 `RESEND_API_KEY` 后无需重新部署，「邮箱 6 位验证码」立即自动亮起生效。
 
 ### 2.4 一键构建与发布
 ```bash

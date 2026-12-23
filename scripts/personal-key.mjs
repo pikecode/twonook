@@ -6,7 +6,14 @@ export function credentials() {
 }
 export async function enterCredentials(p, { name, password }, restore = false) {
   const dialog = p.getByRole('dialog').last();
-  await dialog.locator('[autocomplete=username]').fill(name);
+  const phraseTab = dialog.getByRole('tab', { name: /无邮箱|No email/ });
+  const username = dialog.locator('[autocomplete=username]');
+  // Wait for either the mode tablist (when email OTP is enabled) or the username input
+  await phraseTab.or(username).first().waitFor();
+  if (await phraseTab.isVisible()) {
+    await phraseTab.click();
+  }
+  await username.fill(name);
   await dialog
     .locator(restore ? '[autocomplete=current-password]' : '[autocomplete=new-password]')
     .fill(password);
