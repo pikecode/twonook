@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.15.2';
+export const APP_VERSION = 'v2.16';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,24 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version:'v2.16',date:'2026-12-23',
+    titleZh:'喊你开签 · 开心储蓄罐 · 一起缓一缓',titleEn:'Fortune invitations, a happy jar and a gentle reset',
+    itemsZh:[
+      '今日一签可以喊对方来拆，也可分享房间邀请。',
+      '你画我猜支持结束揭晓，猜中的画自动保存在记忆纪念墙。',
+      '开心片段存进储蓄罐，双方自愿加入后先说欣赏，再分享一个希望改变的点，随时可以暂停。',
+      '今日窗台每天换新，记录双方在线的陪伴时长，历史成长和作品保留。',
+      '运动增加一小时和 5–180 分钟自定义时长。'
+    ],
+    itemsEn:[
+      'Invite your partner to open today’s fortune or share your room link.',
+      'End a drawing round to reveal the answer. Correctly guessed drawings go to Memory.',
+      'Save happy moments and ideas. Join voluntarily, share appreciation, then one desired change. Pause anytime.',
+      'A fresh windowsill each day with time together. Growth and memories stay.',
+      'Choose one hour or a custom workout duration from 5 to 180 minutes.'
+    ],
+  },
   {
     version: 'v2.15.2',
     date: '2026-12-18',

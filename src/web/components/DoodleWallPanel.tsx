@@ -616,6 +616,16 @@ export function DoodleWallPanel({
         />
       ) : (
         <>
+          {activeMode === 'pictionary' && pictionary && !pictionary.active && (
+            <p role="status" className="nook-card p-3 text-sm">
+              {t(lang, '本轮已结束，答案是：', 'Round ended. Answer: ')}{lang === 'zh' ? pictionary.wordZh : pictionary.wordEn}
+            </p>
+          )}
+          {activeMode === 'pictionary' && isPicActive && !pictionary?.solved && (
+            <button type="button" onClick={onPictionaryStop} className="min-h-11 px-3 rounded-xl text-sm">
+              {t(lang,'猜不出了，结束并揭晓答案','Give up and reveal the answer')}
+            </button>
+          )}
           {/* Pictionary Live Round HUD when in Draw & Guess mode */}
           {activeMode === 'pictionary' && (
             <section className="nook-card rounded-[20px] p-4 space-y-3">
@@ -710,7 +720,7 @@ export function DoodleWallPanel({
                       className="min-h-[42px] px-3 rounded-xl text-xs font-medium cursor-pointer"
                       style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
                     >
-                      {t(lang, '结束', 'End')}
+                      {t(lang, '结束并揭晓', 'End and reveal')}
                     </button>
                   </div>
                 </div>

@@ -1,3 +1,4 @@
+import {advanceTogether,emptyCare,updateCare} from '../src/shared/care.ts';
 import { personalSeatStatus } from '../src/shared/personalKey.ts';
 import {
   credentials,
@@ -29,6 +30,28 @@ assert.equal(personalSeatStatus({ failed: ['testroom'], ids: [] }, 'testroom'), 
 assert.equal(personalSeatStatus({}, 'testroom'), 'unchecked');
 assert.equal(personalSeatStatus({ ids: [] }, 'testroom'), 'missing');
 assert.equal(personalSeatStatus({ ids: ['testroom'] }, 'testroom'), 'unchecked');
+let careState=emptyCare();
+careState=updateCare(careState,'a','save','一起看云','happy',1);
+assert.equal(updateCare(careState,'a','save','重复','happy',2).happy.length,1);
+careState=updateCare(careState,'a','join','','join-a',2);
+careState=updateCare(careState,'b','join','','join-b',3);
+careState=updateCare(careState,'a','wish','太早','early',4);
+assert.equal(careState.wishes.length,0);
+careState=updateCare(careState,'a','praise','谢谢','praise-a',5);
+careState=updateCare(careState,'b','praise','也谢谢你','praise-b',6);
+careState=updateCare(careState,'a','wish','希望慢慢说','wish-a',7);
+assert.equal(careState.wishes.length,1);
+careState=updateCare(careState,'a','wish','多说一次','wish-again',8);
+assert.equal(careState.wishes.length,1);
+careState=updateCare(careState,'b','pause','','pause',9);
+assert.equal(careState.joined.length,0);
+assert.equal(careState.happy.length,1);
+const day=advanceTogether(null,'2026-12-23',true,1000);
+assert.equal(advanceTogether(day,'2026-12-23',true,26000).seconds,25);
+assert.equal(advanceTogether(day,'2026-12-23',true,300000).seconds,30);
+assert.equal(advanceTogether(day,'2026-12-24',true,300000).seconds,0);
+assert.equal(advanceTogether(day,'2026-12-23',false,26000).seconds,0);
+console.log('✓ care consent, one wish each, preserved happy jar and daily presence boundaries');
 console.log('✓ complete UTC+8 cohort and 20–48 hour boundaries');
 
 assert.deepEqual(
@@ -1434,6 +1457,78 @@ async function v2151HardeningFlow() {
   console.log('✓ v2.15.2 reliability: www API, 20-work pagination, funnel accuracy, rollback/idempotency & poll rev verified');
 }
 
+async function sharedRituals() {
+  const host = await (await post('rooms',{nickname:'云朵'})).json();
+  const base='rooms/'+host.roomId;
+  const guest={memberId:'guestcare2026',nickname:'叶子',avatar:'leaf',seatToken:crypto.randomUUID(),newSeat:true,type:'join'};
+  await post(base+'/join',guest);
+  const action=async(who,message)=>(await(await post(base+'/action',{memberId:who.memberId,message},{'X-Seat-Token':who.seatToken})).json()).snapshot;
+  const snap=async who=>(await(await fetch(root+'/api/'+base+'/snapshot?memberId='+who.memberId,{headers:{'X-Seat-Token':who.seatToken}})).json()).snapshot;
+  await action(host,{type:'invite_daily_fortune'});
+  assert.equal((await snap(guest)).dailyFortune.invitedBy,host.memberId);
+  await action(guest,{type:'draw_daily_fortune'});
+  assert.ok((await snap(host)).dailyFortune.drawnByIds.includes(guest.memberId));
+  await action(host,{type:'pictionary_start',wordId:'w01'});
+  let drawing=await snap(host), hidden=await snap(guest);
+  assert.equal(hidden.pictionary.wordZh,undefined);
+  await action(guest,{type:'pictionary_stop',roundId:drawing.pictionary.roundId});
+  hidden=await snap(guest);
+  assert.equal(hidden.pictionary.wordZh,'圣诞树');
+  assert.equal(hidden.pictionary.solved,false);
+  assert.equal(hidden.wallNoteTotalCount,0);
+  await action(host,{type:'pictionary_start',wordId:'w02'});
+  drawing=await snap(host);
+  await action(host,{type:'stroke_commit',board:'pictionary',stroke:{
+    id:'ritual-sketch',authorId:host.memberId,color:'#3D5B4D',width:4,
+    points:[{x:0.1,y:0.1},{x:0.5,y:0.5}]
+  }});
+  const guess={type:'pictionary_guess',roundId:drawing.pictionary.roundId,text:'雪人'};
+  await action(guest,guess); await action(guest,guess);
+  const solved=await snap(host);
+  assert.equal(solved.wallNoteTotalCount,1);
+  assert.ok(solved.wallNotes[0].caption.includes('雪人'));
+  assert.equal(solved.wallNotes[0].strokes.length,1);
+  await action(host,{type:'workout_action',action:'start',activity:'meditate',durationSec:3600});
+  assert.equal((await snap(guest)).workoutSession.durationSec,3600);
+  await action(host,{type:'workout_action',action:'start',durationSec:10800});
+  assert.equal((await snap(guest)).workoutSession.durationSec,10800);
+  const care=async(who,kind,text)=>action(who,{type:'care_action',action:kind,text,requestId:crypto.randomUUID()});
+  await care(host,'save','谢谢你陪我走回家');
+  assert.equal((await snap(guest)).care.happy.length,1);
+  await care(host,'join'); await care(host,'wish','不该先发出来');
+  assert.equal((await snap(host)).care.wishes.length,0);
+  await care(guest,'join'); await care(host,'praise','谢谢你');
+  await care(host,'wish','还不能发');
+  assert.equal((await snap(host)).care.wishes.length,0);
+  await care(guest,'praise','谢谢你的耐心'); await care(host,'wish','希望先听我说完');
+  assert.equal((await snap(guest)).care.wishes.length,1);
+  await care(guest,'pause');
+  assert.equal((await snap(host)).care.joined.length,0);
+  await action(host,{type:'workout_action',action:'stop'});
+  const p=await page();
+  await p.goto(root);
+  await p.evaluate(({host})=>localStorage.setItem('twonook:room-profile:v1:'+host.roomId,JSON.stringify({...host,nickname:'云朵',avatar:'cloud'})),{host});
+  await p.goto(root+'/r/'+host.roomId);
+  await p.getByText('今天的陪伴与和好角落',{exact:true}).waitFor();
+  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await tap(p,'自律');
+  await tap(p,'一起运动 · 饮食');
+  await p.getByRole('button',{name:'60分',exact:true}).waitFor();
+  await p.getByRole('spinbutton',{name:'运动分钟数'}).fill('75');
+  assert.equal(await p.getByRole('spinbutton',{name:'运动分钟数'}).inputValue(),'75');
+  assert.equal(await p.getByRole('spinbutton',{name:'运动分钟数'}).evaluate(e=>getComputedStyle(e).fontSize),'16px');
+  await p.evaluate(()=>localStorage.setItem('twonook:lang:v1','en'));
+  await p.setViewportSize({width:360,height:740});
+  await p.reload();
+  await p.getByText('Today together & a gentle reset',{exact:true}).waitFor();
+  await p.getByText('Routine',{exact:true}).filter({visible:true}).first().click();
+  await p.getByText('Move & Meals',{exact:true}).click();
+  await p.getByRole('spinbutton',{name:'Workout minutes'}).waitFor();
+  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await p.context().close();
+  console.log('✓ fortune invite, answer reveal, correct archive, shared care consent and workout durations');
+}
+
 try {
   browser = await chromium.launch(
     process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }
@@ -1460,6 +1555,7 @@ try {
   await reportFlow();
   await closeRoomAndMetricsFlow();
   await v2151HardeningFlow();
+  await sharedRituals();
   if (process.argv.includes('--upgrade')) await acceleratedCleanup();
   assert.deepEqual(errors, []);
 } finally {
