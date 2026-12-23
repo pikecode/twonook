@@ -9,6 +9,9 @@ import {
   validPassword,
 } from '../src/shared/personalKey.ts';
 import { hasCompleteWindow, isReturnInWindow } from '../src/shared/returnWindow.ts';
+import { IDLE_PRESENCE_MS, resolvePresenceState } from '../src/shared/presence.ts';
+import { getPromptsByPack } from '../src/shared/prompts.ts';
+import { getQuizPackById } from '../src/shared/quizzes.ts';
 import { checkHallwayTextSafety } from '../src/shared/safety.ts';
 import { clampWallNoteStrokes, detectGomokuWin, GOMOKU_SIZE } from '../src/worker/roomGames.ts';
 import { evaluateThrottle } from '../src/worker/hallwayFeedback.ts';
@@ -160,4 +163,29 @@ test('vault: mergeVault respects removals and reconcileVault blocks unverified s
   );
   assert.equal(reconciled.seatStates.room1234, 'conflict');
   assert.equal(reconciled.record.rooms[0].memberId, 'memberaaaaaa');
+});
+
+test('presence: 3-tier honest presence distinguishes offline, idle, and active', () => {
+  const now = 10_000_000;
+  assert.equal(resolvePresenceState(false, { state: 'active', at: now }, now, now, now), 'offline');
+  assert.equal(resolvePresenceState(true, { state: 'idle', at: now }, now, now, now), 'idle');
+  assert.equal(resolvePresenceState(true, { state: 'active', at: now - 30_000 }, undefined, now, now), 'active');
+  assert.equal(
+    resolvePresenceState(true, { state: 'active', at: now - IDLE_PRESENCE_MS - 1 }, undefined, now, now),
+    'idle'
+  );
+  // Fallback for older clients without explicit presence_state
+  assert.equal(resolvePresenceState(true, undefined, now - 10_000, now - 500_000, now), 'active');
+  assert.equal(
+    resolvePresenceState(true, undefined, now - IDLE_PRESENCE_MS - 5000, now - IDLE_PRESENCE_MS - 5000, now),
+    'idle'
+  );
+});
+
+test('family vibe: parent-kid prompt pack and 5-Q sync quiz are complete', () => {
+  const prompts = getPromptsByPack('family');
+  assert.equal(prompts.length, 16);
+  const quiz = getQuizPackById('family_sync');
+  assert.ok(quiz);
+  assert.equal(quiz.questions.length, 5);
 });

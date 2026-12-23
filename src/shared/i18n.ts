@@ -14,6 +14,7 @@ export const VIBES: { id: RelationshipVibe; zh: string; en: string; descZh: stri
   { id: 'couple', zh: '情侣日常', en: 'Couple', descZh: '温柔日常与心动默契', descEn: 'Warm rituals & quiet fondness' },
   { id: 'besties', zh: '闺蜜死党', en: 'Besties', descZh: '隔空摸鱼与爆笑翻牌', descEn: 'Cozy chaos & inside jokes' },
   { id: 'study', zh: '陪伴搭子', en: 'Study Buddies', descZh: '同听细雨、一起安静专注', descEn: 'Rain sounds & calm co-focus' },
+  { id: 'family', zh: '亲子角落', en: 'Parent & Kid', descZh: '每天 15 分钟碎片陪伴，画画下棋说说心里话', descEn: '15-min cozy check-ins, games & heart-to-heart talks' },
   { id: 'icebreaker', zh: '初见破冰', en: 'Icebreaker', descZh: '刚认识不尬聊，30 秒轻松破冰', descEn: 'Zero-awkward 30s icebreakers' },
 ];
 
@@ -143,6 +144,7 @@ const VIBE_NUDGE_ORDER: Record<RelationshipVibe, NudgeId[]> = {
   besties: ['milktea', 'gossip', 'massage', 'hug', 'highfive', 'breath'],
   study: ['coffee', 'massage', 'water', 'cheer', 'highfive', 'breath'],
   justus: ['missing', 'hug', 'massage', 'milktea', 'pat', 'breath'],
+  family: ['hug', 'pat', 'cheer', 'water', 'breath', 'missing'],
   icebreaker: ['wave', 'coffee', 'milktea', 'highfive', 'cheer', 'breath'],
 };
 

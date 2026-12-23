@@ -5,6 +5,7 @@ import type {
   FestiveThemeId,
   Lang,
   MoodId,
+  PresenceState,
   RoomMember,
   SillPokeTarget,
   SoundscapeState,
@@ -210,6 +211,7 @@ export function WindowsillStage({
   const [skyOverride, setSkyOverride] = useState<SkyOverride>('auto');
   const [aromaGlow, setAromaGlow] = useState(false);
   const [treeSparkle, setTreeSparkle] = useState(false);
+  const [companionNote, setCompanionNote] = useState<string | null>(null);
   const [decorOpen, setDecorOpen] = useState(false);
   const [chimeOpen, setChimeOpen] = useState(false);
   const [moodOpen, setMoodOpen] = useState(false);
@@ -287,10 +289,45 @@ export function WindowsillStage({
 
   const syncedNow = nowTick + serverClockOffset;
   const partnerActiveAt = Math.max(partnerMember?.lastActiveAt ?? 0, partnerLocalActiveAt ?? 0);
+  const partnerPresence: PresenceState = !partnerMember?.online
+    ? 'offline'
+    : partnerDrawing
+    ? 'active'
+    : partnerMember.presence ?? 'active';
+  const partnerActivelyHere = partnerPresence === 'active';
+  const partnerWindowIdle = partnerPresence === 'idle';
   const partnerJustActive = Boolean(
-    partnerMember?.online &&
+    partnerActivelyHere &&
       (partnerDrawing || (partnerActiveAt > 0 && syncedNow - partnerActiveAt < 90_000))
   );
+  const companionLevel: 0 | 1 | 2 | 3 =
+    unlockedStage >= 7 ? 3 : unlockedStage >= 4 ? 2 : unlockedStage >= 2 ? 1 : 0;
+
+  const handleTapCompanions = () => {
+    markSillTipSeen();
+    triggerHaptic(10);
+    const messages: Record<0 | 1 | 2 | 3, { zh: string; en: string }> = {
+      0: {
+        zh: '初遇时还像两团微光，每一次互动都会慢慢点亮彼此 ✨',
+        en: 'Two faint starlight outlines — every shared moment gently reveals you both ✨',
+      },
+      1: {
+        zh: '因为彼此的回应，窗边的小身影正一点点变得清晰 ✨',
+        en: 'Through each other’s warmth, both little silhouettes are growing clearer ✨',
+      },
+      2: {
+        zh: '两只小手轻轻牵起来啦——知道你在，就很安心 💛',
+        en: 'Hands gently joined by the window — knowing you’re here feels safe 💛',
+      },
+      3: {
+        zh: '一起走过这么多温柔瞬间，星光常伴彼此窗边 🌟',
+        en: 'Side by side beneath a shared star — quiet company that never fades 🌟',
+      },
+    };
+    const msg = messages[companionLevel];
+    setCompanionNote(t(lang, msg.zh, msg.en));
+    window.setTimeout(() => setCompanionNote(null), 3400);
+  };
 
   const getMoodMeta = (mood: MoodId) => MOODS.find((m) => m.id === mood) ?? null;
 
@@ -317,7 +354,11 @@ export function WindowsillStage({
                 <span
                   className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ring-2"
                   style={{
-                    backgroundColor: partnerMember.online ? 'var(--terracotta-fill)' : '#8E8A82',
+                    backgroundColor: partnerActivelyHere
+                      ? 'var(--sage-fill)'
+                      : partnerWindowIdle
+                      ? '#D6A76C'
+                      : '#8E8A82',
                     '--tw-ring-color': 'var(--bg-card)',
                   } as React.CSSProperties}
                 />
@@ -331,12 +372,14 @@ export function WindowsillStage({
             </div>
             <p className="text-[11px] truncate" style={{ color: 'var(--ink-soft)' }}>
               {partnerMember
-                ? partnerMember.online
+                ? partnerActivelyHere
                   ? partnerDrawing
                     ? t(lang, `${partnerMember.nickname} 正在动笔 · 点此看窗台`, `${partnerMember.nickname} drawing · view sill`)
                     : partnerJustActive
-                    ? t(lang, `${partnerMember.nickname} 刚刚活跃 · 点此看窗台`, `${partnerMember.nickname} just active · view sill`)
-                    : t(lang, `${partnerMember.nickname} 在线 · 点此看窗台`, `${partnerMember.nickname} online · view sill`)
+                    ? t(lang, `${partnerMember.nickname} 正在窗台 · 点此查看`, `${partnerMember.nickname} right here · view sill`)
+                    : t(lang, `${partnerMember.nickname} 此刻在窗台 · 点此查看`, `${partnerMember.nickname} at the sill · view sill`)
+                  : partnerWindowIdle
+                  ? t(lang, `${partnerMember.nickname} 窗台开着 · 忙别的`, `${partnerMember.nickname} window open · stepped away`)
                   : t(
                       lang,
                       `${partnerMember.nickname} ${formatGentleAway(lang, partnerMember.lastSeenAt, syncedNow, true)} · 点此看窗台`,
@@ -785,8 +828,8 @@ export function WindowsillStage({
               </g>
             )}
 
-            {/* Side-by-side quiet presence glow & drifting warm motes when both members are here */}
-            {partnerMember?.online && (
+            {/* Side-by-side quiet presence glow & drifting warm motes when both members are actively here */}
+            {partnerActivelyHere && (
               <g pointerEvents="none">
                 <circle
                   cx="320"
@@ -882,6 +925,133 @@ export function WindowsillStage({
                 </g>
               );
             })}
+
+            {/* Two Starlight Companions (Gradually become visible together through shared warmth, never shrinks!) */}
+            {partnerMember && (
+              <g
+                onClick={handleTapCompanions}
+                role="button"
+                tabIndex={0}
+                aria-label={t(
+                  lang,
+                  '窗边并肩的小身影：随着彼此陪伴慢慢被点亮',
+                  'Two little companions by the window, gently illuminated together'
+                )}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleTapCompanions();
+                  }
+                }}
+                className="cursor-pointer focus:outline-none"
+              >
+                <rect x="286" y="136" width="68" height="48" fill="transparent" />
+                {companionLevel >= 2 && (
+                  <circle
+                    cx="320"
+                    cy="166"
+                    r="24"
+                    fill="url(#lampHalo)"
+                    opacity={partnerActivelyHere ? 0.65 : 0.36}
+                  />
+                )}
+                {/* Left companion silhouette */}
+                <g opacity={companionLevel === 0 ? 0.52 : companionLevel === 1 ? 0.78 : 0.94}>
+                  <circle
+                    cx="306"
+                    cy="155"
+                    r="6.2"
+                    fill={companionLevel === 0 ? 'rgba(255,248,232,0.55)' : '#F8EFE0'}
+                    stroke={companionLevel === 0 ? '#E8D6B5' : '#6A8375'}
+                    strokeWidth={companionLevel === 0 ? '1.1' : '1.3'}
+                    strokeDasharray={companionLevel === 0 ? '2 2' : undefined}
+                  />
+                  <path
+                    d="M297 178 C297 166 301 162 306 162 C311 162 315 166 315 178 Z"
+                    fill={companionLevel === 0 ? 'rgba(255,248,232,0.38)' : '#7D9D8C'}
+                    stroke={companionLevel === 0 ? '#E8D6B5' : '#4E6B5C'}
+                    strokeWidth={companionLevel === 0 ? '1.1' : '1.3'}
+                    strokeDasharray={companionLevel === 0 ? '2 2' : undefined}
+                  />
+                  {companionLevel >= 1 && (
+                    <path
+                      d="M300 163 Q306 166 312 163"
+                      fill="none"
+                      stroke="#E9C78F"
+                      strokeWidth="2.1"
+                      strokeLinecap="round"
+                    />
+                  )}
+                  <circle
+                    cx="306"
+                    cy="169"
+                    r="1.9"
+                    fill="#F7D58B"
+                    className={partnerActivelyHere ? 'animate-pulse' : ''}
+                  />
+                </g>
+
+                {/* Right companion silhouette */}
+                <g opacity={companionLevel === 0 ? 0.52 : companionLevel === 1 ? 0.78 : 0.94}>
+                  <circle
+                    cx="334"
+                    cy="156"
+                    r="6.0"
+                    fill={companionLevel === 0 ? 'rgba(255,248,232,0.55)' : '#F8EFE0'}
+                    stroke={companionLevel === 0 ? '#E8D6B5' : '#9B654B'}
+                    strokeWidth={companionLevel === 0 ? '1.1' : '1.3'}
+                    strokeDasharray={companionLevel === 0 ? '2 2' : undefined}
+                  />
+                  <path
+                    d="M325 178 C325 167 329 163 334 163 C339 163 343 167 343 178 Z"
+                    fill={companionLevel === 0 ? 'rgba(255,248,232,0.38)' : '#C88464'}
+                    stroke={companionLevel === 0 ? '#E8D6B5' : '#8C5338'}
+                    strokeWidth={companionLevel === 0 ? '1.1' : '1.3'}
+                    strokeDasharray={companionLevel === 0 ? '2 2' : undefined}
+                  />
+                  {companionLevel >= 1 && (
+                    <path
+                      d="M328 164 Q334 167 340 164"
+                      fill="none"
+                      stroke="#F6DFC4"
+                      strokeWidth="2.1"
+                      strokeLinecap="round"
+                    />
+                  )}
+                  <circle
+                    cx="334"
+                    cy="170"
+                    r="1.9"
+                    fill="#F7D58B"
+                    className={partnerActivelyHere ? 'animate-pulse' : ''}
+                  />
+                </g>
+
+                {/* Stage 2+: Joined hands with a warm starlight spark */}
+                {companionLevel >= 2 && (
+                  <g>
+                    <path
+                      d="M314 170 Q320 173 326 170"
+                      fill="none"
+                      stroke="#F7E4C0"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                    />
+                    <circle cx="320" cy="171" r="2.2" fill="#F6D07A" className="animate-pulse" />
+                  </g>
+                )}
+
+                {/* Stage 3: Shared floating star above both companions */}
+                {companionLevel >= 3 && (
+                  <path
+                    d="M320 139 L321.5 142.8 L325.3 144 L321.5 145.2 L320 149 L318.5 145.2 L314.7 144 L318.5 142.8 Z"
+                    fill="#F6D07A"
+                    opacity="0.95"
+                    className="animate-pulse"
+                  />
+                )}
+              </g>
+            )}
           </g>
 
           {/* Window Arch Frame & Mullions (decorative — pass clicks through to sky echo layer) */}
@@ -1576,7 +1746,7 @@ export function WindowsillStage({
           )}
         </svg>
 
-        {catBubbleText && (
+        {(catBubbleText || companionNote) && (
           <div
             role="status"
             aria-live="polite"
@@ -1587,7 +1757,7 @@ export function WindowsillStage({
               border: '1px solid var(--border-warm)',
             }}
           >
-            {catBubbleText}
+            {catBubbleText || companionNote}
           </div>
         )}
 
@@ -1879,7 +2049,11 @@ export function WindowsillStage({
                 <span
                   className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2"
                   style={{
-                    backgroundColor: partnerMember.online ? 'var(--terracotta-fill)' : '#8E8A82',
+                    backgroundColor: partnerActivelyHere
+                      ? 'var(--sage-fill)'
+                      : partnerWindowIdle
+                      ? '#D6A76C'
+                      : '#8E8A82',
                     '--tw-ring-color': 'var(--bg-muted)',
                   } as React.CSSProperties}
                 />
@@ -1891,22 +2065,30 @@ export function WindowsillStage({
                     <span
                       aria-hidden="true"
                       className="w-1.5 h-1.5 rounded-full shrink-0 animate-pulse"
-                      style={{ backgroundColor: 'var(--terracotta)' }}
+                      style={{ backgroundColor: 'var(--sage)' }}
                     />
                   )}
                 </div>
                 <p
                   className="text-xs truncate"
-                  style={{ color: partnerJustActive ? 'var(--terracotta)' : 'var(--ink-soft)' }}
+                  style={{
+                    color: partnerJustActive
+                      ? 'var(--sage)'
+                      : partnerWindowIdle
+                      ? 'var(--ink-faint)'
+                      : 'var(--ink-soft)',
+                  }}
                 >
-                  {partnerMember.online
+                  {partnerActivelyHere
                     ? partnerDrawing
                       ? t(lang, '正在画板上动笔…', 'Sketching now...')
                       : getMoodMeta(partnerMember.mood)
                       ? `${getMoodMeta(partnerMember.mood)!.emoji} ${t(lang, getMoodMeta(partnerMember.mood)!.zh, getMoodMeta(partnerMember.mood)!.en)}`
                       : partnerJustActive
-                      ? t(lang, '刚刚活跃 · 在线', 'Active just now')
-                      : t(lang, '此刻也在角落里', 'Here with you')
+                      ? t(lang, '正在窗台看你 · 刚刚活跃', 'Here at the sill · just active')
+                      : t(lang, '此刻正在窗台', 'Right here with you')
+                    : partnerWindowIdle
+                    ? t(lang, '开着角落 · 忙别的事去了', 'Window open · stepped away')
                     : formatGentleAway(lang, partnerMember.lastSeenAt, syncedNow)}
                 </p>
               </div>

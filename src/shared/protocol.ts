@@ -1,6 +1,8 @@
 export type Lang = 'zh' | 'en';
 
-export type RelationshipVibe = 'couple' | 'besties' | 'study' | 'justus' | 'icebreaker';
+export type RelationshipVibe = 'couple' | 'besties' | 'study' | 'justus' | 'icebreaker' | 'family';
+
+export type PresenceState = 'active' | 'idle' | 'offline';
 
 export type AvatarId = 'cat' | 'rabbit' | 'bear' | 'cloud' | 'star' | 'teacup';
 
@@ -52,6 +54,7 @@ export type PromptPackId =
   | 'couple'
   | 'besties'
   | 'icebreaker'
+  | 'family'
   | 'daily'
   | 'latenight'
   | 'custom';
@@ -154,6 +157,8 @@ export interface RoomMember {
   avatar: AvatarId;
   mood: MoodId;
   online: boolean;
+  /** Honest 3-tier presence: 'active' (viewing nook), 'idle' (window open/backgrounded), 'offline' */
+  presence?: PresenceState;
   joinedAt: number;
   lastSeenAt: number;
   /** Timestamp of last real interaction (mood tap, doodle stroke, nudge, prompt, whisper, etc.) */
@@ -850,6 +855,10 @@ export type ClientMessage =
   | {
       type: 'meal_delete';
       mealId: string;
+    }
+  | {
+      type: 'presence_state';
+      state: 'active' | 'idle';
     }
   | {
       type: 'ping';

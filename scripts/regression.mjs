@@ -1665,6 +1665,82 @@ async function verifySkySillPresence() {
   console.log('✓ Sky-inspired paper boat, presence echo ripple & 5-note pentatonic chimes verified');
 }
 
+async function verifyHonestPresenceAndFamily() {
+  const host = await (
+    await post('rooms', {
+      nickname: '爸爸',
+      avatar: 'bear',
+      vibe: 'family',
+      initialMode: 'quiz',
+    })
+  ).json();
+  const guest = {
+    roomId: host.roomId,
+    memberId: 'kid' + crypto.randomUUID().replace(/-/g, '').slice(0, 13),
+    seatToken: crypto.randomUUID(),
+  };
+  const joinRes = await post(`rooms/${host.roomId}/join`, {
+    type: 'join',
+    memberId: guest.memberId,
+    seatToken: guest.seatToken,
+    newSeat: true,
+    nickname: '小团子',
+    avatar: 'rabbit',
+  });
+  assert.equal(joinRes.status, 200);
+  const joined = await joinRes.json();
+  assert.equal(joined.snapshot.vibe, 'family');
+  assert.equal(joined.snapshot.quizRound.quizId, 'family_sync');
+
+  const action = async (who, message) => {
+    const res = await fetch(`${root}/api/rooms/${host.roomId}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Seat-Token': who.seatToken },
+      body: JSON.stringify({ memberId: who.memberId, message }),
+    });
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+  const snap = async (who) => {
+    const res = await fetch(`${root}/api/rooms/${host.roomId}/snapshot?memberId=${who.memberId}`, {
+      headers: { 'X-Seat-Token': who.seatToken },
+    });
+    assert.equal(res.status, 200);
+    return (await res.json()).snapshot;
+  };
+
+  // Guest reports active -> host sees active; guest reports idle -> host sees idle & rev updates
+  await action(guest, { type: 'presence_state', state: 'active' });
+  const sActive = await snap(host);
+  assert.equal(sActive.members.find((m) => m.id === guest.memberId).presence, 'active');
+
+  await action(guest, { type: 'presence_state', state: 'idle' });
+  const sIdle = await snap(host);
+  assert.equal(sIdle.members.find((m) => m.id === guest.memberId).presence, 'idle');
+  assert.notEqual(sIdle.rev, sActive.rev);
+
+  // Verify honest idle label, starlight companions, and 6-vibe homepage fit cleanly on 390x844
+  const p = await page();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto(root);
+  await p.getByText('亲子角落').first().waitFor();
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  await p.evaluate(({ host }) => {
+    localStorage.setItem(
+      'twonook:room-profile:v1:' + host.roomId,
+      JSON.stringify({ ...host, nickname: '爸爸', avatar: 'bear' })
+    );
+  }, { host });
+  await p.goto(`${root}/r/${host.roomId}`);
+  await p.getByText('开着角落 · 忙别的事去了').waitFor();
+  await p.getByRole('button', { name: /窗边并肩的小身影/ }).click();
+  await p.getByText(/慢慢点亮彼此/).waitFor();
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await p.context().close();
+  console.log('✓ 3-tier honest presence, family vibe/quiz & starlight companions verified');
+}
+
 try {
   browser = await chromium.launch(
     process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }
@@ -1694,6 +1770,7 @@ try {
   await sharedRituals();
   await verifyHardeningAndPwa();
   await verifySkySillPresence();
+  await verifyHonestPresenceAndFamily();
   if (process.argv.includes('--upgrade')) await acceleratedCleanup();
   assert.deepEqual(errors, []);
 } finally {

@@ -1,5 +1,6 @@
 import {advanceTogether, emptyCare, updateCare, type CareState, type TogetherDay} from '../shared/care';
 import { isReturnInWindow } from '../shared/returnWindow';
+import { resolvePresenceState, type ExplicitPresence } from '../shared/presence';
 import { VALID_AVATARS, clampText } from './fields';
 import { hasSeatCredential, reconcileVault, type VaultRecord } from './vault';
 import { nameRequest, challengeRequest, personalAlarm, personalRequest } from './personalKey';
@@ -104,7 +105,7 @@ interface WsAttachment {
 }
 
 const VALID_CAT_ACCESSORIES = new Set<CatAccessoryId>(['none', 'scarf', 'bow', 'glasses', 'santa']);
-const VALID_VIBES = new Set<RelationshipVibe>(['couple', 'besties', 'study', 'justus', 'icebreaker']);
+const VALID_VIBES = new Set<RelationshipVibe>(['couple', 'besties', 'study', 'justus', 'icebreaker', 'family']);
 const VALID_MOODS = new Set<MoodId>(['busy', 'slacking', 'rain', 'sleepy', 'none']);
 const VALID_NUDGES = new Set<NudgeId>([
   'missing',
@@ -152,6 +153,7 @@ const VALID_PACKS = new Set<PromptPackId>([
   'couple',
   'besties',
   'icebreaker',
+  'family',
   'daily',
   'latenight',
   'custom',
@@ -188,6 +190,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
   private activeStrokes = new Map<string, { board: DoodleBoardId; stroke: DoodleStroke }>();
   private syncHolders = new Map<string, number>();
   private httpHeartbeats = new Map<string, number>();
+  private memberPresence = new Map<string, ExplicitPresence>();
   private stateSeq = 0;
 
   // Allocate a fresh monotonically ordered epoch once per wake, without a write per stroke.
@@ -510,6 +513,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       }
       const httpSeen = this.httpHeartbeats.get(r.id) ?? 0;
       const isHttpOnline = now - httpSeen < 15_000;
+      const isOnline = onlineIds.has(r.id) || isHttpOnline;
+      const lastSeenAt = Math.max(r.last_seen_at, httpSeen);
       return {
         seatCode,
         member: {
@@ -517,9 +522,16 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           nickname: r.nickname,
           avatar: (VALID_AVATARS.has(r.avatar as AvatarId) ? r.avatar : 'cat') as AvatarId,
           mood: (VALID_MOODS.has(r.mood as MoodId) ? r.mood : 'none') as MoodId,
-          online: onlineIds.has(r.id) || isHttpOnline,
+          online: isOnline,
+          presence: resolvePresenceState(
+            isOnline,
+            this.memberPresence.get(r.id),
+            activeMap[r.id],
+            lastSeenAt,
+            now
+          ),
           joinedAt: r.joined_at,
-          lastSeenAt: Math.max(r.last_seen_at, httpSeen),
+          lastSeenAt,
           lastActiveAt: activeMap[r.id],
         },
       };
@@ -796,7 +808,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
   private computeRev(members: RoomMember[], focus: FocusState, unlockedCapsules = 0): string {
     const onlineKey = members
       .filter((m) => m.online)
-      .map((m) => m.id)
+      .map((m) => `${m.id}:${m.presence ?? 'active'}`)
       .sort()
       .join(',');
     const holdKey = Array.from(this.syncHolders.keys()).sort().join(',');
@@ -1033,6 +1045,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
   private clearExpiredRoom(): void {
     this.disconnectClosedRoom();
     this.httpHeartbeats.clear();
+    this.memberPresence.clear();
     this.syncHolders.clear();
     this.activeStrokes.clear();
     this.sql.exec('DELETE FROM kv');
@@ -1535,6 +1548,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         const defaultQuizId =
           meta.vibe === 'icebreaker'
             ? 'icebreaker_quiz'
+            : meta.vibe === 'family'
+            ? 'family_sync'
             : meta.vibe === 'besties'
             ? 'bestie_quiz'
             : meta.vibe === 'couple'
@@ -2001,6 +2016,17 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       return {};
     }
     const now = Date.now();
+    // Lightweight in-memory focus/idle presence update: zero SQLite writes, zero warmth/funnel mutation
+    if (msg.type === 'presence_state') {
+      const nextState: 'active' | 'idle' = msg.state === 'idle' ? 'idle' : 'active';
+      const prev = this.memberPresence.get(memberId);
+      this.memberPresence.set(memberId, { state: nextState, at: now });
+      if (prev?.state !== nextState) {
+        this.broadcastSnapshots();
+      }
+      return {};
+    }
+    this.memberPresence.set(memberId, { state: 'active', at: now });
     // Bound replay state per member. Keep IDs across WebSocket/HTTP changes and DO sleep.
     if ((msg.type === 'bucket_toggle' || msg.type === 'toggle_whisper_like' ||
          msg.type === 'workout_cheer' || msg.type === 'meal_cheer' ||
@@ -3639,6 +3665,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       // Update last_seen_at & clear bootstrap HTTP heartbeat on disconnect so departure reflects immediately
       this.sql.exec('UPDATE members SET last_seen_at = ? WHERE id = ?', Date.now(), att.memberId);
       this.httpHeartbeats.delete(att.memberId);
+      this.memberPresence.delete(att.memberId);
       this.syncHolders.delete(att.memberId);
       ws.serializeAttachment({ memberId: null } satisfies WsAttachment);
       this.stateSeq++;
