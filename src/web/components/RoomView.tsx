@@ -2082,10 +2082,23 @@ export function RoomView({
             <aside className="px-2 flex gap-3 items-start">
               <KeyRound aria-hidden="true" className="mt-1 shrink-0" size={17} style={{ color: 'var(--sage)' }} />
               <div className="min-w-0">
-                <p className="text-sm font-semibold">{t(lang, '给自己留一把钥匙', 'Keep a key for your next visit')}</p>
+                <p className="text-sm font-semibold">
+                  {(snapshot.wallNoteTotalCount ?? 0) > 0 || (snapshot.timeCapsules?.length ?? 0) > 0
+                    ? t(lang, '给这些珍贵回忆留一把钥匙', 'Keep a key for these memories')
+                    : t(lang, '给自己留一把钥匙', 'Keep a key for your next visit')}
+                </p>
                 <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-                  {t(lang, '设置专属名和个人密码，换手机也能找回所有已关联的角落。',
-                    'Set a personal name and password to recover linked nooks on a new device.')}
+                  {(snapshot.wallNoteTotalCount ?? 0) > 0 || (snapshot.timeCapsules?.length ?? 0) > 0
+                    ? t(
+                        lang,
+                        '设个专属名和个人密码，以后换手机或微信清缓存，角落里的画作、纸条和慢递信都能一秒找回。',
+                        'Set a personal name and password so your drawings, notes, and capsules always return on any device.'
+                      )
+                    : t(
+                        lang,
+                        '设置专属名和个人密码，换手机也能找回所有已关联的角落。',
+                        'Set a personal name and password to recover linked nooks on a new device.'
+                      )}
                 </p>
                 <div className="flex gap-3 items-center">
                   <button type="button" className="min-h-[44px] text-xs font-semibold cursor-pointer"

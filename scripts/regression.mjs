@@ -1741,6 +1741,84 @@ async function verifyHonestPresenceAndFamily() {
   console.log('✓ 3-tier honest presence, family vibe/quiz & starlight companions verified');
 }
 
+async function verifyV219MetricsAndRetention() {
+  const before = await (
+    await fetch(root + '/api/admin/metrics', { headers: { Authorization: 'Bearer test-admin-key' } })
+  ).json();
+  const getFeat = (res, key) => (res.features ?? []).find((f) => f.feature === key)?.count ?? 0;
+  const whisperBefore = getFeat(before, 'whisper');
+  const capsuleBefore = getFeat(before, 'capsule');
+
+  const host = await (
+    await post('rooms', { nickname: '晚风', avatar: 'cat', vibe: 'couple' })
+  ).json();
+  const guest = {
+    roomId: host.roomId,
+    memberId: 'part' + crypto.randomUUID().replace(/-/g, '').slice(0, 12),
+    seatToken: crypto.randomUUID(),
+  };
+  await post(`rooms/${host.roomId}/join`, {
+    type: 'join',
+    memberId: guest.memberId,
+    seatToken: guest.seatToken,
+    newSeat: true,
+    nickname: '星河',
+    avatar: 'rabbit',
+  });
+
+  const action = async (who, message) => {
+    const res = await fetch(`${root}/api/rooms/${host.roomId}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Seat-Token': who.seatToken },
+      body: JSON.stringify({ memberId: who.memberId, message }),
+    });
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+
+  // Same room sending two whispers on the same UTC+8 day only counts once in feature_metrics
+  await action(host, { type: 'send_whisper', text: '第一张小纸船' });
+  await action(host, { type: 'send_whisper', text: '第二张小纸船' });
+  await action(host, {
+    type: 'create_capsule',
+    title: '七天后的约定',
+    unlockAt: Date.now() + 7 * 86_400_000,
+    letter: '到时候一起拆开看！',
+  });
+  await action(guest, { type: 'presence_state', state: 'idle' });
+  await new Promise((r) => setTimeout(r, 150));
+
+  const after = await (
+    await fetch(root + '/api/admin/metrics', { headers: { Authorization: 'Bearer test-admin-key' } })
+  ).json();
+  assert.equal(getFeat(after, 'whisper'), whisperBefore + 1);
+  assert.equal(getFeat(after, 'capsule'), capsuleBefore + 1);
+  assert.ok((after.vibes ?? []).some((v) => v.vibe === 'couple' && v.created >= 1 && v.secondJoined >= 1));
+
+  // Verify idle gentle paper-boat nudge & Time Capsule .ics calendar button on 390x844
+  const p = await page();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto(root);
+  await p.evaluate(({ host }) => {
+    localStorage.setItem(
+      'twonook:room-profile:v1:' + host.roomId,
+      JSON.stringify({ ...host, nickname: '晚风', avatar: 'cat' })
+    );
+  }, { host });
+  await p.goto(`${root}/r/${host.roomId}`);
+  await p.getByRole('button', { name: /顺手喊 星河 来看小纸船/ }).waitFor();
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  await tap(p, '记忆');
+  const calBtn = p.getByRole('button', { name: '添加到日历提醒' });
+  await calBtn.waitFor();
+  await calBtn.click();
+  await p.getByText('已导出日历文件 (.ics)').waitFor();
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await p.context().close();
+  console.log('✓ v2.19 feature/vibe metrics deduplication, idle whisper nudge & .ics calendar reminder verified');
+}
+
 try {
   browser = await chromium.launch(
     process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }
@@ -1771,6 +1849,7 @@ try {
   await verifyHardeningAndPwa();
   await verifySkySillPresence();
   await verifyHonestPresenceAndFamily();
+  await verifyV219MetricsAndRetention();
   if (process.argv.includes('--upgrade')) await acceleratedCleanup();
   assert.deepEqual(errors, []);
 } finally {

@@ -1,8 +1,32 @@
-import { hasCompleteWindow } from '@shared/returnWindow';
+import { hasCompleteDay7Window, hasCompleteWindow } from '@shared/returnWindow';
 import { useCallback, useEffect, useState } from 'react';
 import { getTodayKey } from '@shared/dailyContent';
-import type { DailyFunnelRow, FeedbackCategory, FeedbackItem } from '@shared/protocol';
+import { VIBES } from '@shared/i18n';
+import type {
+  DailyFunnelRow,
+  FeatureMetricKey,
+  FeatureMetricSummary,
+  FeedbackCategory,
+  FeedbackItem,
+  VibeMetricSummary,
+} from '@shared/protocol';
 import { ArrowLeft, BarChart3, Check, Copy, KeyRound, LogOut, RefreshCw, Trash2 } from 'lucide-react';
+
+const FEATURE_LABELS: Record<FeatureMetricKey, string> = {
+  nudge: '指尖微碰',
+  whisper: '角落留言 / 小纸船',
+  soundscape: '同听环境音',
+  quiz: '默契 5 连测',
+  prompt: '盲盒单题翻牌',
+  pictionary: '你画我猜',
+  gomoku: '11×11 五子棋',
+  doodle: '自由画板 / 钉墙',
+  capsule: '窗台慢递信',
+  wellness: '自律（专注 / 运动 / 饮食）',
+  care: '开心储蓄罐 / 和好 / 小事清单',
+  sill_echo: '窗台互动与星光回响',
+  chime: '五声风铃合奏',
+};
 
 const SESSION_KEY = 'twonook:admin-key';
 
@@ -25,6 +49,8 @@ export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
   const [keyInput, setKeyInput] = useState<string>('');
   const [items, setItems] = useState<FeedbackItem[]>([]);
   const [funnelDays, setFunnelDays] = useState<DailyFunnelRow[]>([]);
+  const [featureStats, setFeatureStats] = useState<FeatureMetricSummary[]>([]);
+  const [vibeStats, setVibeStats] = useState<VibeMetricSummary[]>([]);
   const [filter, setFilter] = useState<'all' | FeedbackCategory>('all');
   const [loading, setLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -52,8 +78,14 @@ export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
       const data = (await res.json()) as { items?: FeedbackItem[] };
       setItems(Array.isArray(data.items) ? data.items : []);
       if (metricsRes?.ok) {
-        const mData = (await metricsRes.json().catch(() => ({}))) as { days?: DailyFunnelRow[] };
+        const mData = (await metricsRes.json().catch(() => ({}))) as {
+          days?: DailyFunnelRow[];
+          features?: FeatureMetricSummary[];
+          vibes?: VibeMetricSummary[];
+        };
         setFunnelDays(Array.isArray(mData.days) ? mData.days : []);
+        setFeatureStats(Array.isArray(mData.features) ? mData.features : []);
+        setVibeStats(Array.isArray(mData.vibes) ? mData.vibes : []);
       }
       sessionStorage.setItem(SESSION_KEY, key);
       setAdminKey(key);
@@ -151,6 +183,8 @@ export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
                   setKeyInput('');
                   setItems([]);
                   setFunnelDays([]);
+                  setFeatureStats([]);
+                  setVibeStats([]);
                 }}
                 className="inline-flex items-center gap-1 min-h-[38px] px-3 rounded-full text-xs font-medium cursor-pointer"
                 style={{
@@ -225,8 +259,10 @@ export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
                   secondJoined: row?.secondJoined ?? 0,
                   bothInteracted: row?.bothInteracted ?? 0,
                   nextDayReturn: row?.nextDayReturn ?? 0,
+                  day7Return: row?.day7Return ?? 0,
                   // Rooms created within the last 48h haven't completed the 20–48h next-day window yet.
                   observing: !hasCompleteWindow(day, nowMs),
+                  observingD7: !hasCompleteDay7Window(day, nowMs),
                 };
               });
               const recent7 = calendar14.slice(0, 7);
@@ -303,7 +339,8 @@ export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
                           <th className="py-1.5 px-1.5 text-right font-medium">打开</th>
                           <th className="py-1.5 px-1.5 text-right font-medium">入座</th>
                           <th className="py-1.5 px-1.5 text-right font-medium">互动</th>
-                          <th className="py-1.5 pl-1.5 text-right font-medium">20–48 小时回访</th>
+                          <th className="py-1.5 px-1.5 text-right font-medium">20–48h</th>
+                          <th className="py-1.5 pl-1.5 text-right font-medium">D7</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y" style={{ borderColor: 'var(--border-warm)' }}>
@@ -324,8 +361,11 @@ export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
                             <td className="py-1.5 px-1.5 text-right">{row.inviteOpened}</td>
                             <td className="py-1.5 px-1.5 text-right">{row.secondJoined}</td>
                             <td className="py-1.5 px-1.5 text-right">{row.bothInteracted}</td>
-                            <td className="py-1.5 pl-1.5 text-right">
+                            <td className="py-1.5 px-1.5 text-right">
                               {row.observing && row.nextDayReturn === 0 ? '观察中' : row.nextDayReturn}
+                            </td>
+                            <td className="py-1.5 pl-1.5 text-right">
+                              {row.observingD7 && row.day7Return === 0 ? '—' : row.day7Return}
                             </td>
                           </tr>
                         ))}
@@ -335,6 +375,105 @@ export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
                 </section>
               );
             })()}
+
+            {/* 14-Day Anonymous Feature Usage & Vibe Retention Breakdown (Decision Dashboard) */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <section className="nook-card rounded-[20px] p-4 space-y-3">
+                <div>
+                  <h2 className="font-serif-editorial text-base font-semibold">
+                    近 14 天功能真实热度（独立房间·日）
+                  </h2>
+                  <p className="text-[11px] mt-0.5" style={{ color: 'var(--ink-soft)' }}>
+                    单房同日同一模块只计 1 次，用于决定哪些入口保留置顶、哪些折叠做减法。
+                  </p>
+                </div>
+                {featureStats.length === 0 ? (
+                  <p className="text-xs py-2" style={{ color: 'var(--ink-faint)' }}>
+                    尚无功能触发记录，上线后自然累计。
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {(() => {
+                      const maxVal = Math.max(1, ...featureStats.map((f) => f.count));
+                      return featureStats.map((row) => (
+                        <div key={row.feature} className="space-y-1">
+                          <div className="flex items-center justify-between text-xs gap-2">
+                            <span className="truncate">{FEATURE_LABELS[row.feature] ?? row.feature}</span>
+                            <span className="font-semibold tabular-nums shrink-0" style={{ color: 'var(--sage)' }}>
+                              {row.count}
+                            </span>
+                          </div>
+                          <div
+                            className="h-1.5 rounded-full overflow-hidden"
+                            style={{ backgroundColor: 'var(--bg-muted)' }}
+                          >
+                            <div
+                              className="h-full rounded-full"
+                              style={{
+                                width: `${Math.max(6, Math.round((row.count / maxVal) * 100))}%`,
+                                backgroundColor: 'var(--sage-fill)',
+                              }}
+                            />
+                          </div>
+                        </div>
+                      ));
+                    })()}
+                  </div>
+                )}
+              </section>
+
+              <section className="nook-card rounded-[20px] p-4 space-y-3">
+                <div>
+                  <h2 className="font-serif-editorial text-base font-semibold">
+                    分氛围转化与回访（近 14 天）
+                  </h2>
+                  <p className="text-[11px] mt-0.5" style={{ color: 'var(--ink-soft)' }}>
+                    对比各关系场景的入座率与回访表现，定位最值得深耕的主战场。
+                  </p>
+                </div>
+                {vibeStats.length === 0 ? (
+                  <p className="text-xs py-2" style={{ color: 'var(--ink-faint)' }}>
+                    尚无分氛围记录，上线后自然累计。
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs tabular-nums">
+                      <thead>
+                        <tr className="text-left" style={{ color: 'var(--ink-faint)' }}>
+                          <th className="py-1 pr-2 font-medium">氛围</th>
+                          <th className="py-1 px-1.5 text-right font-medium">建房</th>
+                          <th className="py-1 px-1.5 text-right font-medium">入座</th>
+                          <th className="py-1 px-1.5 text-right font-medium">20–48h</th>
+                          <th className="py-1 pl-1.5 text-right font-medium">D7</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y" style={{ borderColor: 'var(--border-warm)' }}>
+                        {vibeStats.map((row) => {
+                          const meta = VIBES.find((v) => v.id === row.vibe);
+                          const joinPct = row.created > 0 ? Math.round((row.secondJoined / row.created) * 100) : 0;
+                          return (
+                            <tr key={row.vibe}>
+                              <td className="py-1.5 pr-2 font-medium">{meta?.zh ?? row.vibe}</td>
+                              <td className="py-1.5 px-1.5 text-right">{row.created}</td>
+                              <td className="py-1.5 px-1.5 text-right">
+                                {row.secondJoined}
+                                {row.created > 0 && (
+                                  <span className="ml-1 text-[10px]" style={{ color: 'var(--ink-faint)' }}>
+                                    ({joinPct}%)
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-1.5 px-1.5 text-right">{row.nextDayReturn}</td>
+                              <td className="py-1.5 pl-1.5 text-right">{row.day7Return}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            </div>
 
             <div className="space-y-1 px-0.5">
               <h1 className="font-serif-editorial text-2xl font-semibold">

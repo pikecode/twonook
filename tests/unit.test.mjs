@@ -8,7 +8,13 @@ import {
   personalSeatStatus,
   validPassword,
 } from '../src/shared/personalKey.ts';
-import { hasCompleteWindow, isReturnInWindow } from '../src/shared/returnWindow.ts';
+import {
+  hasCompleteDay7Window,
+  hasCompleteWindow,
+  isDay7ReturnInWindow,
+  isReturnInWindow,
+} from '../src/shared/returnWindow.ts';
+import { buildCapsuleIcsContent } from '../src/web/lib/calendarExport.ts';
 import { IDLE_PRESENCE_MS, resolvePresenceState } from '../src/shared/presence.ts';
 import { getPromptsByPack } from '../src/shared/prompts.ts';
 import { getQuizPackById } from '../src/shared/quizzes.ts';
@@ -188,4 +194,35 @@ test('family vibe: parent-kid prompt pack and 5-Q sync quiz are complete', () =>
   const quiz = getQuizPackById('family_sync');
   assert.ok(quiz);
   assert.equal(quiz.questions.length, 5);
+});
+
+test('returnWindow D7 & calendarExport: day-7 window boundaries and RFC 5545 .ics formatting', () => {
+  const DAY = 24 * 3_600_000;
+  assert.equal(isDay7ReturnInWindow(5.99 * DAY), false);
+  assert.equal(isDay7ReturnInWindow(6 * DAY), true);
+  assert.equal(isDay7ReturnInWindow(7.99 * DAY), true);
+  assert.equal(isDay7ReturnInWindow(8 * DAY), false);
+
+  // Day 2026-12-10 ends at 12-11T00:00+08:00; +8d => 2026-12-19T00:00+08:00
+  assert.equal(hasCompleteDay7Window('2026-12-10', Date.parse('2026-12-18T23:59:59+08:00')), false);
+  assert.equal(hasCompleteDay7Window('2026-12-10', Date.parse('2026-12-19T00:00:00+08:00')), true);
+
+  const unlockAt = Date.UTC(2026, 11, 31, 12, 0, 0);
+  const ics = buildCapsuleIcsContent(
+    {
+      id: 'cap-01',
+      title: '给跨年的我们, 留一句话; 见!',
+      unlockAt,
+      roomUrl: 'https://twonook.com/r/abcd1234',
+      lang: 'zh',
+    },
+    Date.UTC(2026, 11, 23, 10, 0, 0)
+  );
+  assert.ok(ics.includes('BEGIN:VCALENDAR\r\n'));
+  assert.ok(ics.includes('DTSTART:20261231T120000Z\r\n'));
+  assert.ok(ics.includes('DTEND:20261231T123000Z\r\n'));
+  assert.ok(ics.includes('SUMMARY:拆封 TwoNook 慢递信：给跨年的我们\\, 留一句话\\; 见!\r\n'));
+  assert.ok(ics.includes('URL:https://twonook.com/r/abcd1234\r\n'));
+  assert.ok(ics.includes('BEGIN:VALARM\r\nTRIGGER:-PT15M\r\n'));
+  assert.ok(ics.endsWith('END:VCALENDAR\r\n'));
 });

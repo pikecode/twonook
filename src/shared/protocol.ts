@@ -92,6 +92,21 @@ export interface HallwayWindow {
   createdAt: number;
 }
 
+export type FeatureMetricKey =
+  | 'nudge'
+  | 'whisper'
+  | 'soundscape'
+  | 'quiz'
+  | 'prompt'
+  | 'pictionary'
+  | 'gomoku'
+  | 'doodle'
+  | 'capsule'
+  | 'wellness'
+  | 'care'
+  | 'sill_echo'
+  | 'chime';
+
 export interface DailyFunnelRow {
   day: string;
   created: number;
@@ -99,6 +114,20 @@ export interface DailyFunnelRow {
   secondJoined: number;
   bothInteracted: number;
   nextDayReturn: number;
+  day7Return?: number;
+}
+
+export interface FeatureMetricSummary {
+  feature: FeatureMetricKey;
+  count: number;
+}
+
+export interface VibeMetricSummary {
+  vibe: RelationshipVibe;
+  created: number;
+  secondJoined: number;
+  nextDayReturn: number;
+  day7Return: number;
 }
 
 export interface FeedbackItem {

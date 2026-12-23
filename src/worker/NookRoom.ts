@@ -1,5 +1,5 @@
 import {advanceTogether, emptyCare, updateCare, type CareState, type TogetherDay} from '../shared/care';
-import { isReturnInWindow } from '../shared/returnWindow';
+import { isDay7ReturnInWindow, isReturnInWindow } from '../shared/returnWindow';
 import { resolvePresenceState, type ExplicitPresence } from '../shared/presence';
 import { VALID_AVATARS, clampText } from './fields';
 import { hasSeatCredential, reconcileVault, type VaultRecord } from './vault';
@@ -19,6 +19,7 @@ import type {
   DoodleBoardId,
   DoodleStroke,
   DoodleTemplateId,
+  FeatureMetricKey,
   FestiveThemeId,
   FocusState,
   GomokuState,
@@ -91,6 +92,7 @@ interface RoomMetaStored {
   mSecondJoined?: boolean;
   mBothInteracted?: boolean;
   mNextDayReturn?: boolean;
+  mDay7Return?: boolean;
 }
 
 interface SeatAccess {
@@ -284,9 +286,30 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           invite_opened INTEGER NOT NULL DEFAULT 0,
           second_joined INTEGER NOT NULL DEFAULT 0,
           both_interacted INTEGER NOT NULL DEFAULT 0,
-          next_day_return INTEGER NOT NULL DEFAULT 0
+          next_day_return INTEGER NOT NULL DEFAULT 0,
+          day7_return INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS feature_metrics (
+          day TEXT NOT NULL,
+          feature TEXT NOT NULL,
+          count INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY (day, feature)
+        );
+        CREATE TABLE IF NOT EXISTS vibe_metrics (
+          day TEXT NOT NULL,
+          vibe TEXT NOT NULL,
+          created INTEGER NOT NULL DEFAULT 0,
+          second_joined INTEGER NOT NULL DEFAULT 0,
+          next_day_return INTEGER NOT NULL DEFAULT 0,
+          day7_return INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY (day, vibe)
         );
       `);
+      try {
+        this.sql.exec('ALTER TABLE daily_metrics ADD COLUMN day7_return INTEGER NOT NULL DEFAULT 0');
+      } catch {
+        // Column already exists
+      }
       try {
         this.sql.exec("ALTER TABLE members ADD COLUMN seat_code TEXT NOT NULL DEFAULT ''");
       } catch {
@@ -330,7 +353,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     );
   }
 
-  private recordFunnelHit(createdAt: number, field: FunnelField): void {
+  private recordFunnelHit(createdAt: number, field: FunnelField, vibe?: RelationshipVibe): void {
     const ns = this.env?.NOOK_ROOMS;
     if (!ns) return;
     const day = getTodayKey(createdAt);
@@ -340,10 +363,72 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         .fetch('https://nook.internal/internal/metrics/hit', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ day, field }),
+          body: JSON.stringify({ day, field, vibe }),
         })
         .catch(() => {})
     );
+  }
+
+  private recordFeatureUse(feature: FeatureMetricKey, now: number): void {
+    const ns = this.env?.NOOK_ROOMS;
+    if (!ns) return;
+    const day = getTodayKey(now);
+    const seen = this.getKV<{ day: string; features: string[] }>('feature_seen');
+    const list = seen?.day === day && Array.isArray(seen.features) ? seen.features : [];
+    if (list.includes(feature)) return;
+    this.setKV('feature_seen', { day, features: [...list, feature] });
+    const stub = ns.get(ns.idFromName(FEEDBACK_DO_NAME));
+    this.ctx.waitUntil(
+      stub
+        .fetch('https://nook.internal/internal/metrics/feature', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ day, feature }),
+        })
+        .catch(() => {})
+    );
+  }
+
+  private featureKeyForAction(msg: ClientMessage): FeatureMetricKey | null {
+    switch (msg.type) {
+      case 'send_nudge':
+        return 'nudge';
+      case 'send_whisper':
+      case 'toggle_whisper_like':
+        return 'whisper';
+      case 'set_soundscape':
+        return msg.active ? 'soundscape' : null;
+      case 'start_quiz':
+      case 'submit_quiz':
+        return 'quiz';
+      case 'draw_prompt':
+      case 'submit_prompt':
+      case 'react_prompt':
+        return 'prompt';
+      case 'pictionary_start':
+      case 'pictionary_guess':
+        return 'pictionary';
+      case 'gomoku_move':
+        return 'gomoku';
+      case 'pin_note':
+      case 'stroke_commit':
+        return msg.type === 'stroke_commit' && msg.board === 'pictionary' ? 'pictionary' : 'doodle';
+      case 'create_capsule':
+      case 'seal_capsule':
+        return 'capsule';
+      case 'set_focus':
+      case 'workout_action':
+      case 'meal_add':
+        return 'wellness';
+      case 'care_action':
+      case 'bucket_add':
+      case 'bucket_toggle':
+        return 'care';
+      case 'poke_sill':
+        return msg.target === 'chime_note' || msg.target === 'chime' ? 'chime' : 'sill_echo';
+      default:
+        return null;
+    }
   }
 
   private getKV<T>(key: string): T | null {
@@ -1476,7 +1561,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       };
       this.setKV('meta', meta);
       await this.ctx.storage.setAlarm(now + NINETY_DAYS_MS);
-      this.recordFunnelHit(now, 'created');
+      this.recordFunnelHit(now, 'created', meta.vibe);
 
       const nickname = clampText(body.nickname, 24) || 'Guest';
       const avatar = VALID_AVATARS.has(body.avatar) ? body.avatar : 'cat';
@@ -2060,8 +2145,15 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       if (!meta.mNextDayReturn && isReturnInWindow(elapsed)) {
         meta.mNextDayReturn = true;
         this.setKV('meta', meta);
-        this.recordFunnelHit(meta.createdAt, 'next_day_return');
+        this.recordFunnelHit(meta.createdAt, 'next_day_return', meta.vibe);
       }
+      if (!meta.mDay7Return && isDay7ReturnInWindow(elapsed)) {
+        meta.mDay7Return = true;
+        this.setKV('meta', meta);
+        this.recordFunnelHit(meta.createdAt, 'day7_return', meta.vibe);
+      }
+      const featKey = this.featureKeyForAction(msg);
+      if (featKey) this.recordFeatureUse(featKey, now);
     }
     if (msg.type !== 'close_room') void this.touchActivityAndScheduleCleanup();
     let nudgeEvent: NudgeEvent | undefined;
@@ -3597,7 +3689,12 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       if (!meta.mNextDayReturn && isReturnInWindow(elapsed)) {
         meta.mNextDayReturn = true;
         this.setKV('meta', meta);
-        this.recordFunnelHit(meta.createdAt, 'next_day_return');
+        this.recordFunnelHit(meta.createdAt, 'next_day_return', meta.vibe);
+      }
+      if (!meta.mDay7Return && isDay7ReturnInWindow(elapsed)) {
+        meta.mDay7Return = true;
+        this.setKV('meta', meta);
+        this.recordFunnelHit(meta.createdAt, 'day7_return', meta.vibe);
       }
       if (msg.reclaim) {
         this.sql.exec('UPDATE members SET last_seen_at = ? WHERE id = ?', now, memberId);
@@ -3630,7 +3727,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       if (existingMembers.length === 1 && !meta.mSecondJoined) {
         meta.mSecondJoined = true;
         this.setKV('meta', meta);
-        this.recordFunnelHit(meta.createdAt, 'second_joined');
+        this.recordFunnelHit(meta.createdAt, 'second_joined', meta.vibe);
       }
       // As soon as the 2nd person steps in, atomically unlist from the public Hallway!
       if (meta.isPublicHallway) {
