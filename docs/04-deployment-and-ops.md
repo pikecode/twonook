@@ -77,6 +77,14 @@ npm run build && npx wrangler deploy
 
 ## 3. 日常迭代发布标准流水线（Checklist）
 
+### v2.16.1 生产发布记录
+
+2026-12-23 14:30:40（北京时间），Worker `twonook` 由 v2.16 的 `0fb1a6b4-d550-489f-b42b-f2d99f91eafd` 切换至 `6f4a5836-c922-4408-81e4-95943cab066d`（业务提交 `9d0e404`）。Cloudflare 确认新版本承接 100% 流量。`wrangler.jsonc` 中 `NookRoom` 迁移未改动，保留全部现有房间与本地座位。
+
+- 发布前通过 `npm run build`、`npm run test:unit`（7 项零依赖单测）与 `npm run test:upgrade`（32 项含真实 v2.10 SQLite 升级、加速 6 秒关房清理、`join` 4 位口令限流与 PNG PWA 图标检查）。
+- 发布后核验 `https://twonook.com` 与 `https://www.twonook.com`：`/api/health` 均返回 `200 ok`，首页入口脚本 `/assets/index-C7jN3A3Y.js`、`/sw.js`（`twonook-static-v3`）、`/manifest.webmanifest`、`/apple-touch-icon.png`、`/icon-192.png`、`/icon-512.png` 均与本地 `dist/client/` 逐字节 SHA-256 一致；两域名空请求 `POST /api/vault/restore-alias` 均返回 `400`（无跨域 301 重定向）。
+- 生产环境未对真实房间或用户凭据执行写入、关房或改密操作。
+
 ### v2.15.2 发布核对
 
 上次核对的生产版本为 v2.15.1，2026-12-17 16:15:57（北京时间）部署，版本 ID 为 `a6f864c4-4c0a-417e-b640-ea95f3b8fd36`。新版本沿用现有 Durable Object 与迁移，索引按房间初始化。

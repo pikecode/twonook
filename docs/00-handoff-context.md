@@ -132,6 +132,8 @@
 
 ## 3. 当前状态与下一步计划
 
+**v2.16.1 已上线**（2026-12-23 14:30:40 北京时间，业务提交 `9d0e404`，Cloudflare 版本 `6f4a5836-c922-4408-81e4-95943cab066d`，承接 100% 流量，详见[生产发布记录](04-deployment-and-ops.md#v2161-生产发布记录)）。基于代码体检落地安全、移动端/PWA、性能瘦身与可维护性加固：1）`join` 4 位口令 5 次连错锁 15 分钟防爆破、`__feedback_inbox__`/`__hallway_registry__` 匿名 IP 摘要限频与去重、`wall_notes` 笔触点数上限保护；2）补齐 `apple-touch-icon.png`（180×180）、`icon-192.png`、`icon-512.png` 接入 iOS 主屏/PWA/`MediaSession` 锁屏封面；3）`useNookSocket.ts` 支持 `visibilitychange` + `online` 立刻取消退避重建 WS，`main.tsx` 错误边界区分分包更新与真实运行错误；4）拆分按需加载的 `audioTracks.ts`（保留 AudioEngine v2 `<audio>` 锁屏保活与 3 轨 LRU 内存回收）并懒加载 `JoinRoomView`/`SyncBurstOverlay`，`sw.js` 升至 `twonook-static-v3` 增设缓存裁剪与 SWR；5）零迁移抽离 `hallwayFeedback.ts` 与 `roomGames.ts`，新增零依赖 `npm run test:unit`（7 项单测）并通过 `npm run test:upgrade`（32 项升级与 E2E 回归全部通过）。
+
 **v2.16 已上线**（2026-12-23）。见[每日陪伴与和好角落](15-shared-rituals.md)。新增开签邀请、主动揭晓、猜中画作归档、开心储蓄罐、双方自愿的和好流程、每日在线陪伴和自定义运动时长。每日陪伴重新累计，历史成长与作品保留。
 
 2026-12-18 找回页面状态修正已上线，业务提交为 `c2e0372`，部署版本为 `8e56530c-2ca3-48c0-a9f7-8cb950ea320d`。重新检查不沿用旧报告，个人钥匙失败优先于未收录判断，不完整索引保持未核验。报告提供返回首页查看已找回角落的入口。

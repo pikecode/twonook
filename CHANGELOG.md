@@ -4,6 +4,24 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.16.1] - 2026-12-23（已上线）
+
+- **安全与防滥用加固**（`NookRoom.ts`、`hallwayFeedback.ts`、`roomGames.ts`、`worker/index.ts`、`protocol.ts`）：
+  - 房间 4 位口令在 `/join` 与 WebSocket `join` 路径增加 5 次连错锁 15 分钟（`429 RATE_LIMITED`）防爆破限流（空口令 `PASSCODE_REQUIRED` 不计失败，正确口令后清零）；
+  - 为 `__feedback_inbox__` 与 `__hallway_registry__` 单例 DO 增加匿名 IP 摘要滑动窗口限频与重复反馈去重，且亮灯走廊先做限频预检再创建房间 DO，防止刷爆单例或产生孤儿房间；
+  - 对保存至 `wall_notes` 的涂鸦笔触增加单笔点数与总点数上限保护（`clampWallNoteStrokes`），防止极端画作撑大单房 SQLite 行。
+- **移动端 PWA / 锁屏封面、重连与错误边界**（`index.html`、`manifest.webmanifest`、`_headers`、`sw.js`、`useNookSocket.ts`、`main.tsx`）：
+  - 从 `public/icon.svg` 生成 `apple-touch-icon.png`（180×180）、`icon-192.png` 与 `icon-512.png`，接入 `index.html`、`manifest.webmanifest`、`_headers`、`sw.js` 及 `audioEngine.ts` 的 `MediaSession` 锁屏封面；
+  - `useNookSocket.ts` 在 `visibilitychange`（切回前台）与 `window.online` 触发时立刻取消退避定时器并重建 WS 连接；
+  - `main.tsx` 的 `AppErrorBoundary` 区分分包更新失效（`isChunkLoadError`）与普通运行时异常，避免真实报错误导用户反复刷新并提供脱敏诊断摘要与返回首页入口。
+- **首屏包体瘦身、音频内存回收与 SW 缓存治理**（`audioTracks.ts`、`audioEngine.ts`、`RoomView.tsx`、`sw.js`）：
+  - 将 10 条 32kHz PCM 音轨合成器拆出为按需动态加载的 `src/web/lib/audioTracks.ts`，并在 `audioEngine.ts` 中通过用户手势内同步静默 WAV 激活保持 iOS Safari 锁屏兼容、增加 3 条音轨 LRU 与 `URL.revokeObjectURL` 回收；
+  - 将 `JoinRoomView` 与 `SyncBurstOverlay` 改为 `React.lazy` 按需分包，`RoomView` 主包由 `213 KB` 降至 `188 KB`（`55.1 KB gzip`）；
+  - `public/sw.js` 升级至 `twonook-static-v3`，为 `/assets/*` 增加条目数上限裁剪，并将图标与 `manifest.webmanifest` 改为 Stale-While-Revalidate。
+- **零迁移模块化与单元测试**（`hallwayFeedback.ts`、`roomGames.ts`、`tests/unit.test.mjs`、`package.json`）：
+  - 保持 `NookRoom` 类与 `wrangler.jsonc` migrations 零改动，抽离 `src/worker/hallwayFeedback.ts` 与 `src/worker/roomGames.ts`；
+  - 新增零依赖 `node:test` 单元测试套件（`npm run test:unit`，7 项核心纯逻辑单测 ~86 ms 完成）并纳入 `npm test` / `npm run test:upgrade`，补充 `join` 口令限流与 PNG PWA 图标回归用例。
+
 ## [v2.16] - 2026-12-23（已上线）
 
 - 每日签支持站内邀请和分享房间入口。站内邀请保留到当天，不承诺系统推送。
