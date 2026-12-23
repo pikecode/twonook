@@ -28,6 +28,7 @@ export interface ActionFailure {
 const EPHEMERAL_ACTIONS = new Set<ClientMessage['type']>([
   'ping',
   'join',
+  'presence_state',
   'prompt_typing',
   'sync_hold',
   'stroke_start',
@@ -872,8 +873,48 @@ export function useNookSocket({
       }, 8000);
     };
 
+    let lastReportedPresence: 'active' | 'idle' | null = null;
+    let lastPresenceSentAt = 0;
+    let idleTimer: number | null = null;
+
+    const sendPresence = (state: 'active' | 'idle', force = false) => {
+      if (cancelled || fatalErrorRef.current || !identityRef.current?.seatToken) return;
+      const now = Date.now();
+      if (!force && lastReportedPresence === state && now - lastPresenceSentAt < 60_000) return;
+      lastReportedPresence = state;
+      lastPresenceSentAt = now;
+      const payload: ClientMessage = { type: 'presence_state', state };
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN && wsReadyRef.current) {
+        try {
+          ws.send(JSON.stringify(payload));
+          return;
+        } catch {
+          // Fall through to HTTP below
+        }
+      }
+      if (httpHealthyRef.current) {
+        void postActionOverHttp(payload);
+      }
+    };
+
+    const armIdleTimer = () => {
+      if (idleTimer) window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(() => {
+        sendPresence('idle', true);
+      }, 180_000);
+    };
+
+    const markUserActive = () => {
+      if (document.hidden || cancelled || fatalErrorRef.current) return;
+      armIdleTimer();
+      sendPresence('active');
+    };
+
     const wakeConnection = () => {
       if (fatalErrorRef.current || cancelled) return;
+      armIdleTimer();
+      sendPresence('active', true);
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN && wsReadyRef.current) {
         // Immediately probe WS liveness after returning from iOS/WeChat background
@@ -898,14 +939,24 @@ export function useNookSocket({
     };
 
     const onVisibility = () => {
-      if (document.hidden) return;
+      if (document.hidden) {
+        if (idleTimer) {
+          window.clearTimeout(idleTimer);
+          idleTimer = null;
+        }
+        sendPresence('idle', true);
+        return;
+      }
       wakeConnection();
     };
     const onOnline = () => {
       wakeConnection();
     };
+    if (!document.hidden) armIdleTimer();
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('online', onOnline);
+    window.addEventListener('pointerdown', markUserActive, { passive: true });
+    window.addEventListener('keydown', markUserActive, { passive: true });
 
     const connectWs = () => {
       if (cancelled || fatalErrorRef.current) return;
@@ -1099,6 +1150,9 @@ export function useNookSocket({
       wsReadyRef.current = false;
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('online', onOnline);
+      window.removeEventListener('pointerdown', markUserActive);
+      window.removeEventListener('keydown', markUserActive);
+      if (idleTimer) window.clearTimeout(idleTimer);
       if (legacyRetryTimer) window.clearTimeout(legacyRetryTimer);
       if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
       if (pingTimerRef.current) window.clearInterval(pingTimerRef.current);

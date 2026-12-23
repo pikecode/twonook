@@ -570,6 +570,68 @@ export const QUIZ_PACKS: QuizPack[] = [
       },
     ],
   },
+  {
+    id: 'family_sync',
+    emoji: '🏡',
+    titleZh: '亲子默契 5 连测',
+    titleEn: 'Parent & Kid 5-Round Sync',
+    subtitleZh: '不用写作业也不用加班的下午、周末放风与秘密暗号，30 秒零说教默契测',
+    subtitleEn: 'Free afternoon dreams, weekend outings & cozy signals — 30s playful sync',
+    badgeZh: '亲子推荐',
+    badgeEn: 'Parent & Kid',
+    questions: [
+      {
+        id: 'fmq1',
+        zh: '如果今天突然多出一个“不用写作业、也不用加班”的魔法下午，先干嘛？',
+        en: 'If a magic free afternoon appeared (no homework, no work), what comes first?',
+        options: [
+          { id: 'a', zh: '直奔游乐场 / 公园撒欢放风', en: 'Head straight to a park or rides' },
+          { id: 'b', zh: '在家窝沙发看动画/电影 + 吃零食', en: 'Cozy couch movie marathon + snacks' },
+          { id: 'c', zh: '一起挑家好吃的小店探店吃大餐', en: 'Hunt down a yummy treat together' },
+        ],
+      },
+      {
+        id: 'fmq2',
+        zh: '当心里有点闷、不太想讲大道理时，最希望对方用什么方式陪着？',
+        en: 'When feeling low without wanting a lecture, what helps most?',
+        options: [
+          { id: 'a', zh: '静静待在旁边，递杯热饮或点个抱抱', en: 'Sit nearby with a warm drink or hug' },
+          { id: 'b', zh: '拉我去画一幅画或下一盘五子棋散心', en: 'Play a quick sketch or Gomoku game' },
+          { id: 'c', zh: '认真听我说完，站在我这边一起吐槽', en: 'Just listen and be on my team' },
+        ],
+      },
+      {
+        id: 'fmq3',
+        zh: '给咱俩的窗台小猫选一份今晚的秘密加餐，你选哪一个？',
+        en: 'Pick tonight’s secret treat for our windowsill cat:',
+        options: [
+          { id: 'a', zh: '脆脆烤小鱼干 · 经典最爱', en: 'Crunchy toasted fish treats' },
+          { id: 'b', zh: '温温的羊奶小布丁 · 软乎乎', en: 'Warm creamy milk pudding' },
+          { id: 'c', zh: '草莓味猫草小饼干 · 奇奇怪怪', en: 'Berry catnip cookies — fun & quirky' },
+        ],
+      },
+      {
+        id: 'fmq4',
+        zh: '平时各忙各的，每天 15 分钟在角落里最喜欢哪种小互动？',
+        en: 'During a quick 15-minute daily check-in here, which moment feels best?',
+        options: [
+          { id: 'a', zh: '轮流你画我猜，看谁画得最搞笑', en: 'Taking turns guessing funny doodles' },
+          { id: 'b', zh: '在窗台留一只小纸船，写件今天的小事', en: 'Leaving a paper boat note about the day' },
+          { id: 'c', zh: '一起看场流星/下雪，敲几声五声风铃', en: 'Watching meteors/snow & chiming notes' },
+        ],
+      },
+      {
+        id: 'fmq5',
+        zh: '下一件最想一起完成的小冒险，你投哪一票？',
+        en: 'Vote for the next tiny adventure we should do together:',
+        options: [
+          { id: 'a', zh: '一起做一道没试过的神秘料理/甜点', en: 'Cook a brand-new mystery snack together' },
+          { id: 'b', zh: '挑个晴天去逛逛没去过的新地方', en: 'Explore a brand-new spot on a sunny day' },
+          { id: 'c', zh: '把最近的小开心都画下来存进纪念墙', en: 'Draw our recent happy moments for Memory' },
+        ],
+      },
+    ],
+  },
 ];
 
 export const RANDOM_QUIZ_PACK_ID = 'random_mix';

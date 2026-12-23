@@ -54,6 +54,7 @@ interface SyncQuizPanelProps {
 
 function getRecommendedQuizPackId(vibe?: RelationshipVibe): string {
   if (vibe === 'icebreaker') return 'icebreaker_quiz';
+  if (vibe === 'family') return 'family_sync';
   if (vibe === 'besties') return 'bestie_quiz';
   if (vibe === 'couple') return 'heart_quiz';
   if (vibe === 'study') return 'lifestyle_quiz';

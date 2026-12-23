@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.17';
+export const APP_VERSION = 'v2.18';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,22 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.18',
+    date: '2026-12-23',
+    titleZh: '真实在场 3 档状态 · 🏡 亲子角落 · 并肩星光小身影',
+    titleEn: 'Honest 3-tier presence, Parent & Kid nook & growing sill silhouettes',
+    itemsZh: [
+      '真实在场 3 档状态：区分「此刻正在窗台」「开着角落 · 忙别的事去了」与「暂离留灯」，切去后台或闲置 3 分钟自动切换，告别“显示在线却没反应”的失落感。',
+      '新增「🏡 亲子角落」私密氛围：配备零尴尬亲子微碰、16 道不说教的亲子心里话盲答题与「亲子默契 5 连测」，让忙碌父母每天 15 分钟也能和孩子轻松画画下棋聊小事。',
+      '窗边并肩星光小身影：2 人角落初遇时像两团微光轮廓，随彼此共同陪伴一点点变得清晰、牵起手并点亮头顶小星，只增不减、不打分、零压力。',
+    ],
+    itemsEn: [
+      'Honest 3-tier presence: distinguishes “Right here with you”, “Window open · stepped away” (auto-switches on background tab or 3 min idle), and gentle away status.',
+      'New private “🏡 Parent & Kid” vibe with gentle nudges, 16 non-preachy heart-to-heart prompts, and a 5-round Parent & Kid Sync quiz for cozy 15-minute daily check-ins.',
+      'Growing Starlight Companions on the sill: two faint outlines gradually brighten, join hands, and share a star through mutual warmth — never scored, never fades.',
+    ],
+  },
   {
     version: 'v2.17',
     date: '2026-12-23',
