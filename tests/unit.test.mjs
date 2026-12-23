@@ -18,6 +18,13 @@ import { buildCapsuleIcsContent } from '../src/web/lib/calendarExport.ts';
 import { IDLE_PRESENCE_MS, resolvePresenceState } from '../src/shared/presence.ts';
 import { getPromptsByPack } from '../src/shared/prompts.ts';
 import { getQuizPackById } from '../src/shared/quizzes.ts';
+import {
+  computeCompanionMilestones,
+  computeDaysTogether,
+  evaluateAnniversaries,
+  isValidIsoDate,
+} from '../src/shared/milestones.ts';
+import { getLove36ByStage, LOVE36_QUESTIONS } from '../src/shared/love36.ts';
 import { checkHallwayTextSafety } from '../src/shared/safety.ts';
 import { clampWallNoteStrokes, detectGomokuWin, GOMOKU_SIZE } from '../src/worker/roomGames.ts';
 import { evaluateThrottle } from '../src/worker/hallwayFeedback.ts';
@@ -225,4 +232,77 @@ test('returnWindow D7 & calendarExport: day-7 window boundaries and RFC 5545 .ic
   assert.ok(ics.includes('URL:https://twonook.com/r/abcd1234\r\n'));
   assert.ok(ics.includes('BEGIN:VALARM\r\nTRIGGER:-PT15M\r\n'));
   assert.ok(ics.endsWith('END:VCALENDAR\r\n'));
+});
+
+test('milestones & anniversaries: progressive companion unlocks and auto-derived celebrations', () => {
+  assert.equal(isValidIsoDate('2026-02-28'), true);
+  assert.equal(isValidIsoDate('2026-02-29'), false);
+  assert.equal(isValidIsoDate('2026-13-01'), false);
+
+  const now = Date.parse('2026-05-10T12:00:00+08:00');
+  const createdToday = Date.parse('2026-05-10T09:00:00+08:00');
+
+  assert.equal(computeDaysTogether(createdToday, null, now), 1);
+  assert.equal(computeDaysTogether(createdToday, '2026-05-04', now), 7);
+  assert.equal(computeDaysTogether(createdToday, '2026-04-11', now), 30);
+
+  const day1 = computeCompanionMilestones({ createdAt: createdToday, metDate: null, nowMs: now });
+  assert.equal(day1.giftsUnlocked, false);
+  assert.equal(day1.exchangeUnlocked, false);
+  assert.equal(day1.love36UnlockedStage, 1);
+
+  // Completing Stage 1 (12 Qs) unlocks Stage 2 even on Day 1
+  const day1DoneS1 = computeCompanionMilestones({
+    createdAt: createdToday,
+    metDate: null,
+    nowMs: now,
+    answered36Count: 12,
+  });
+  assert.equal(day1DoneS1.love36UnlockedStage, 2);
+
+  const day7 = computeCompanionMilestones({ createdAt: createdToday, metDate: '2026-05-04', nowMs: now });
+  assert.equal(day7.giftsUnlocked, true);
+  assert.equal(day7.exchangeUnlocked, false);
+  assert.equal(day7.love36UnlockedStage, 2);
+
+  const day30 = computeCompanionMilestones({ createdAt: createdToday, metDate: '2026-04-11', nowMs: now });
+  assert.equal(day30.exchangeUnlocked, true);
+  assert.equal(day30.deepKeepsakeUnlocked, false);
+  assert.equal(day30.love36UnlockedStage, 3);
+
+  const day90 = computeCompanionMilestones({ createdAt: createdToday, metDate: '2026-02-10', nowMs: now });
+  assert.equal(day90.deepKeepsakeUnlocked, true);
+
+  // Auto-derived 1-month (30-day) celebration on exact 30th day together
+  const anniv30 = evaluateAnniversaries([], '2026-04-11', now);
+  assert.equal(anniv30.today.length, 1);
+  assert.equal(anniv30.today[0].id, 'auto-met-30');
+
+  // Custom birthday today
+  const bday = evaluateAnniversaries(
+    [
+      {
+        id: 'a1',
+        kind: 'birthday',
+        title: 'TA 的生日',
+        date: '1998-05-10',
+        repeatYearly: true,
+        createdBy: 'm1',
+        createdAt: now,
+      },
+    ],
+    null,
+    now
+  );
+  assert.ok(bday.today.some((c) => c.titleZh === 'TA 的生日'));
+});
+
+test('love36: complete 36 bilingual Arthur Aron questions across 3 stages of 12', () => {
+  assert.equal(LOVE36_QUESTIONS.length, 36);
+  assert.equal(getLove36ByStage(1).length, 12);
+  assert.equal(getLove36ByStage(2).length, 12);
+  assert.equal(getLove36ByStage(3).length, 12);
+  const ids = LOVE36_QUESTIONS.map((q) => q.id);
+  assert.deepEqual(ids, Array.from({ length: 36 }, (_, i) => i + 1));
+  assert.ok(LOVE36_QUESTIONS.every((q) => q.zh.trim().length > 4 && q.en.trim().length > 8));
 });

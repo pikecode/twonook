@@ -1,4 +1,9 @@
 import {advanceTogether, emptyCare, updateCare, type CareState, type TogetherDay} from '../shared/care';
+import {
+  computeCompanionMilestones,
+  evaluateAnniversaries,
+  isValidIsoDate,
+} from '../shared/milestones';
 import { isDay7ReturnInWindow, isReturnInWindow } from '../shared/returnWindow';
 import { resolvePresenceState, type ExplicitPresence } from '../shared/presence';
 import { VALID_AVATARS, clampText } from './fields';
@@ -9,6 +14,8 @@ import { GOMOKU_PRIZES, GOMOKU_SIZE, clampWallNoteStrokes, detectGomokuWin } fro
 import { handleHallwayOrFeedbackRequest, type FunnelField } from './hallwayFeedback';
 import { DurableObject } from 'cloudflare:workers';
 import type {
+  AnniversaryItem,
+  AnniversaryKind,
   AvatarId,
   BucketItem,
   CatAccessoryId,
@@ -22,7 +29,10 @@ import type {
   FeatureMetricKey,
   FestiveThemeId,
   FocusState,
+  GiftExchangeState,
+  GiftWishItem,
   GomokuState,
+  Love36State,
   MealCheerId,
   MealLogItem,
   MealTagId,
@@ -426,6 +436,15 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         return 'care';
       case 'poke_sill':
         return msg.target === 'chime_note' || msg.target === 'chime' ? 'chime' : 'sill_echo';
+      case 'gift_add':
+      case 'gift_draw_for_bucket':
+      case 'gift_mark_exchanged':
+      case 'gift_exchange_ready':
+      case 'gift_exchange_complete':
+      case 'anniversary_add':
+        return 'gifts';
+      case 'love36_answer':
+        return 'love36';
       default:
         return null;
     }
@@ -985,6 +1004,40 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     const promptHistory = this.getPromptHistory();
     const seenPromptIds = this.getSeenPromptIds(promptHistory);
 
+    const metDate = this.getKV<string>('met_date') ?? null;
+    const rawGifts = this.getGiftWishlist();
+    // Strictly mask partner's hidden gifts before draw or mutual gift-exchange reveal!
+    const giftWishlist: GiftWishItem[] = rawGifts.map((item) => {
+      if (item.ownerId !== viewerId && item.status === 'hidden') {
+        return {
+          ...item,
+          title: '',
+          note: undefined,
+          masked: true,
+        };
+      }
+      return { ...item, masked: false };
+    });
+
+    const rawLove36 = this.getLove36();
+    const revealed36Set = new Set(rawLove36.revealedIds);
+    // Strictly mask partner's Love36 answer for each question until both members answer!
+    const maskedLove36Answers: Record<string, Record<string, string>> = {};
+    for (const [qKey, byMember] of Object.entries(rawLove36.answers)) {
+      const qNum = Number(qKey);
+      if (revealed36Set.has(qNum)) {
+        maskedLove36Answers[qKey] = byMember;
+      } else if (byMember && byMember[viewerId] !== undefined) {
+        maskedLove36Answers[qKey] = { [viewerId]: byMember[viewerId] };
+      }
+    }
+    const love36: Love36State = {
+      revealedIds: rawLove36.revealedIds,
+      submittedBy: rawLove36.submittedBy,
+      answers: maskedLove36Answers,
+      updatedAt: rawLove36.updatedAt,
+    };
+
     return {
       roomId: meta.roomId,
       vibe: meta.vibe,
@@ -1039,7 +1092,36 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       workoutSession: this.getWorkoutSession(now),
       workoutLogs: this.getWorkoutLogs(),
       mealLogs: this.getMealLogs(),
+      metDate,
+      giftWishlist,
+      anniversaries: this.getAnniversaries(),
+      giftExchange: this.getGiftExchange(),
+      love36,
     };
+  }
+
+  private getGiftWishlist(): GiftWishItem[] {
+    const raw = this.getKV<GiftWishItem[]>('gift_wishlist');
+    return Array.isArray(raw) ? raw : [];
+  }
+
+  private getAnniversaries(): AnniversaryItem[] {
+    const raw = this.getKV<AnniversaryItem[]>('anniversaries');
+    return Array.isArray(raw) ? raw : [];
+  }
+
+  private getGiftExchange(): GiftExchangeState {
+    const raw = this.getKV<GiftExchangeState>('gift_exchange');
+    if (raw && Array.isArray(raw.readyIds)) return raw;
+    return { readyIds: [], revealedAt: null, exchangedAt: null };
+  }
+
+  private getLove36(): Love36State {
+    const raw = this.getKV<Love36State>('love36');
+    if (raw && Array.isArray(raw.revealedIds) && raw.submittedBy && raw.answers) {
+      return raw;
+    }
+    return { revealedIds: [], submittedBy: {}, answers: {}, updatedAt: 0 };
   }
 
   private sendTo(ws: WebSocket, msg: ServerMessage): void {
@@ -2116,7 +2198,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     if ((msg.type === 'bucket_toggle' || msg.type === 'toggle_whisper_like' ||
          msg.type === 'workout_cheer' || msg.type === 'meal_cheer' ||
          msg.type === 'pin_note' || msg.type === 'bucket_add' || msg.type === 'meal_add' ||
-         msg.type === 'workout_action') && validToken(msg.requestId)) {
+         msg.type === 'workout_action' || msg.type === 'gift_add' ||
+         msg.type === 'gift_draw_for_bucket' || msg.type === 'anniversary_add') && validToken(msg.requestId)) {
       const key = `recent_actions:${memberId}`;
       const ids = this.getKV<string[]>(key) ?? [];
       const id = msg.type + ':' + msg.requestId;
@@ -3555,6 +3638,255 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           this.setKV('meal_logs', next);
           this.broadcastSnapshots();
         }
+        break;
+      }
+
+      case 'set_met_date': {
+        if (msg.date === null || msg.date === '') {
+          this.sql.exec("DELETE FROM kv WHERE key = 'met_date'");
+          this.broadcastSnapshots();
+          break;
+        }
+        if (!isValidIsoDate(msg.date)) break;
+        this.setKV('met_date', msg.date);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'gift_add': {
+        const title = clampText(msg.title, 60);
+        if (!title) break;
+        const metDate = this.getKV<string>('met_date') ?? null;
+        const milestones = computeCompanionMilestones({
+          createdAt: meta.createdAt,
+          metDate,
+          nowMs: now,
+          answered36Count: this.getLove36().revealedIds.length,
+        });
+        if (!milestones.giftsUnlocked) break;
+        const list = this.getGiftWishlist();
+        if (list.length >= 40) break;
+        const sender = this.getMembers().find((m) => m.id === memberId);
+        const item: GiftWishItem = {
+          id: crypto.randomUUID().slice(0, 10),
+          ownerId: memberId,
+          ownerName: sender?.nickname ?? 'Guest',
+          title,
+          note: clampText(msg.note, 120) || undefined,
+          status: 'hidden',
+          createdAt: now,
+        };
+        this.setKV('gift_wishlist', [item, ...list]);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'gift_delete': {
+        const list = this.getGiftWishlist();
+        const next = list.filter((g) => !(g.id === msg.giftId && g.ownerId === memberId));
+        if (next.length !== list.length) {
+          this.setKV('gift_wishlist', next);
+          this.broadcastSnapshots();
+        }
+        break;
+      }
+
+      case 'gift_mark_exchanged': {
+        const list = this.getGiftWishlist();
+        const target = list.find((g) => g.id === msg.giftId);
+        if (!target || (target.status !== 'drawn' && target.status !== 'revealed')) break;
+        target.status = 'exchanged';
+        target.exchangedAt = now;
+        this.setKV('gift_wishlist', list);
+        this.addWarmth(WARMTH_REWARDS.note);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'gift_draw_for_bucket': {
+        const metDate = this.getKV<string>('met_date') ?? null;
+        const milestones = computeCompanionMilestones({
+          createdAt: meta.createdAt,
+          metDate,
+          nowMs: now,
+          answered36Count: this.getLove36().revealedIds.length,
+        });
+        if (!milestones.giftsUnlocked) break;
+        const bucketList = this.getBucketList();
+        const bucketItem = bucketList.find((b) => b.id === msg.bucketItemId);
+        if (!bucketItem || !bucketItem.done || bucketItem.drawnGiftId) break;
+        const gifts = this.getGiftWishlist();
+        const partnerHidden = gifts.filter((g) => g.ownerId !== memberId && g.status === 'hidden');
+        if (partnerHidden.length === 0) break;
+        const picked = partnerHidden[Math.floor(Math.random() * partnerHidden.length)];
+        const sender = this.getMembers().find((m) => m.id === memberId);
+        picked.status = 'drawn';
+        picked.revealedAt = now;
+        picked.drawnById = memberId;
+        picked.drawnByName = sender?.nickname ?? 'Guest';
+        picked.drawnReason = bucketItem.text;
+        bucketItem.drawnGiftId = picked.id;
+        bucketItem.drawnGiftTitle = picked.title;
+        this.setKV('gift_wishlist', gifts);
+        this.setKV('bucket_list', bucketList);
+        this.addWarmth(WARMTH_REWARDS.prompt);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'gift_exchange_ready': {
+        const metDate = this.getKV<string>('met_date') ?? null;
+        const anniversaries = this.getAnniversaries();
+        const milestones = computeCompanionMilestones({
+          createdAt: meta.createdAt,
+          metDate,
+          nowMs: now,
+          answered36Count: this.getLove36().revealedIds.length,
+        });
+        const hasTodayCelebration = evaluateAnniversaries(anniversaries, metDate, now).today.length > 0;
+        if (!milestones.exchangeUnlocked && !hasTodayCelebration) break;
+        const exchange = this.getGiftExchange();
+        if (exchange.revealedAt && !exchange.exchangedAt) {
+          this.broadcastSnapshots();
+          break;
+        }
+        const baseReadyIds = exchange.exchangedAt ? [] : exchange.readyIds;
+        const wantReady = typeof msg.ready === 'boolean' ? msg.ready : !baseReadyIds.includes(memberId);
+        let readyIds = baseReadyIds.filter((id) => id !== memberId);
+        if (wantReady) readyIds = [...readyIds, memberId];
+        const occasionTitle = clampText(msg.occasionTitle, 40) || exchange.occasionTitle;
+
+        const nextExchange: GiftExchangeState = {
+          readyIds,
+          occasionTitle,
+          revealedAt: null,
+          exchangedAt: null,
+        };
+
+        // Both members confirmed in-person gift exchange -> reveal all hidden wishlist gifts!
+        if (readyIds.length >= 2) {
+          const gifts = this.getGiftWishlist();
+          let revealedAny = false;
+          for (const g of gifts) {
+            if (g.status === 'hidden') {
+              g.status = 'revealed';
+              g.revealedAt = now;
+              revealedAny = true;
+            }
+          }
+          if (revealedAny) {
+            this.setKV('gift_wishlist', gifts);
+          }
+          nextExchange.revealedAt = now;
+          this.addWarmth(WARMTH_REWARDS.prompt);
+        }
+        this.setKV('gift_exchange', nextExchange);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'gift_exchange_complete': {
+        const exchange = this.getGiftExchange();
+        if (!exchange.revealedAt) break;
+        const gifts = this.getGiftWishlist();
+        let changed = false;
+        for (const g of gifts) {
+          if (g.status === 'revealed') {
+            g.status = 'exchanged';
+            g.exchangedAt = now;
+            changed = true;
+          }
+        }
+        if (changed) {
+          this.setKV('gift_wishlist', gifts);
+        }
+        this.setKV('gift_exchange', {
+          ...exchange,
+          exchangedAt: now,
+        });
+        this.addWarmth(WARMTH_REWARDS.note);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'gift_exchange_reset': {
+        this.setKV('gift_exchange', {
+          readyIds: [],
+          revealedAt: null,
+          exchangedAt: null,
+        } satisfies GiftExchangeState);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'anniversary_add': {
+        const validKinds = new Set<AnniversaryKind>(['met', 'birthday', 'valentine', 'custom']);
+        const kind: AnniversaryKind = validKinds.has(msg.kind) ? msg.kind : 'custom';
+        const title = clampText(msg.title, 36);
+        if (!title || !isValidIsoDate(msg.date)) break;
+        const list = this.getAnniversaries();
+        if (list.length >= 12) break;
+        const item: AnniversaryItem = {
+          id: crypto.randomUUID().slice(0, 10),
+          kind,
+          title,
+          date: msg.date,
+          repeatYearly: typeof msg.repeatYearly === 'boolean' ? msg.repeatYearly : true,
+          createdBy: memberId,
+          createdAt: now,
+        };
+        this.setKV('anniversaries', [item, ...list]);
+        if (kind === 'met' && !this.getKV<string>('met_date')) {
+          this.setKV('met_date', msg.date);
+        }
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'anniversary_delete': {
+        const list = this.getAnniversaries();
+        const next = list.filter((a) => a.id !== msg.anniversaryId);
+        if (next.length !== list.length) {
+          this.setKV('anniversaries', next);
+          this.broadcastSnapshots();
+        }
+        break;
+      }
+
+      case 'love36_answer': {
+        const qId = Math.floor(Number(msg.questionId));
+        if (!Number.isInteger(qId) || qId < 1 || qId > 36) break;
+        const answer = clampText(msg.answer, 320);
+        if (!answer) break;
+        const state = this.getLove36();
+        const metDate = this.getKV<string>('met_date') ?? null;
+        const milestones = computeCompanionMilestones({
+          createdAt: meta.createdAt,
+          metDate,
+          nowMs: now,
+          answered36Count: state.revealedIds.length,
+        });
+        const stage: 1 | 2 | 3 = qId <= 12 ? 1 : qId <= 24 ? 2 : 3;
+        if (stage > milestones.love36UnlockedStage) break;
+
+        const qKey = String(qId);
+        const byMember = { ...(state.answers[qKey] ?? {}), [memberId]: answer };
+        const submitted = Array.from(new Set([...(state.submittedBy[qKey] ?? []), memberId]));
+        state.answers[qKey] = byMember;
+        state.submittedBy[qKey] = submitted;
+        state.updatedAt = now;
+
+        const members = this.getMembers();
+        const bothAnswered =
+          members.length >= 2
+            ? members.every((m) => Boolean(byMember[m.id]))
+            : Object.keys(byMember).length >= 2;
+        if (bothAnswered && !state.revealedIds.includes(qId)) {
+          state.revealedIds = [...state.revealedIds, qId].sort((a, b) => a - b);
+          this.addWarmth(WARMTH_REWARDS.prompt);
+        }
+        this.setKV('love36', state);
+        this.broadcastSnapshots();
         break;
       }
     }

@@ -26,6 +26,8 @@ const FEATURE_LABELS: Record<FeatureMetricKey, string> = {
   care: '开心储蓄罐 / 和好 / 小事清单',
   sill_echo: '窗台互动与星光回响',
   chime: '五声风铃合奏',
+  gifts: '秘密礼物清单与纪念日交换',
+  love36: '爱人问答 36 问',
 };
 
 const SESSION_KEY = 'twonook:admin-key';

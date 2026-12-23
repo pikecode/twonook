@@ -3,7 +3,7 @@ import { t } from '@shared/i18n';
 import type { BucketItem, Lang } from '@shared/protocol';
 import { audioEngine } from '@web/lib/audioEngine';
 import { triggerHaptic } from '@web/lib/storage';
-import { Check, ChevronDown, ChevronUp, ListChecks, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Gift, ListChecks, Plus, Sparkles, Trash2 } from 'lucide-react';
 
 interface BucketListCardProps {
   lang: Lang;
@@ -11,6 +11,9 @@ interface BucketListCardProps {
   onAdd: (text: string) => void;
   onToggle: (itemId: string, memoryNote?: string) => void;
   onDelete: (itemId: string) => void;
+  canDrawGift?: boolean;
+  partnerHiddenGiftCount?: number;
+  onDrawGiftForBucket?: (bucketItemId: string) => void;
 }
 
 const CURATED_IDEAS: { zh: string; en: string }[] = [
@@ -32,6 +35,9 @@ export function BucketListCard({
   onAdd,
   onToggle,
   onDelete,
+  canDrawGift = false,
+  partnerHiddenGiftCount = 0,
+  onDrawGiftForBucket,
 }: BucketListCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState('');
@@ -192,21 +198,63 @@ export function BucketListCard({
                               )
                             : t(lang, `${item.createdByName} 写下`, `Added by ${item.createdByName}`)}
                         </div>
+                        {item.done && item.drawnGiftTitle && (
+                          <div
+                            className="inline-flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold"
+                            style={{
+                              backgroundColor: 'var(--terracotta-soft)',
+                              color: 'var(--terracotta)',
+                            }}
+                          >
+                            <Gift className="w-3 h-3 shrink-0" />
+                            <span>
+                              {t(
+                                lang,
+                                `已盲抽心愿礼物：${item.drawnGiftTitle}`,
+                                `Drawn gift: ${item.drawnGiftTitle}`
+                              )}
+                            </span>
+                          </div>
+                        )}
                       </div>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(item.id)}
-                      aria-label={t(lang, '删除这条清单', 'Remove item')}
-                      className="min-w-[32px] h-8 px-1.5 rounded-lg flex items-center justify-center text-[11px] font-semibold cursor-pointer shrink-0"
-                      style={{
-                        backgroundColor: confirming ? 'var(--terracotta-fill)' : 'transparent',
-                        color: confirming ? 'var(--on-terracotta)' : 'var(--ink-faint)',
-                      }}
-                    >
-                      {confirming ? t(lang, '删?', 'Del?') : <Trash2 className="w-3.5 h-3.5" />}
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {item.done &&
+                        !item.drawnGiftId &&
+                        canDrawGift &&
+                        partnerHiddenGiftCount > 0 &&
+                        onDrawGiftForBucket && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic(18);
+                              audioEngine.playGentleChime('reveal');
+                              onDrawGiftForBucket(item.id);
+                            }}
+                            className="min-h-[32px] px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-transform active:scale-95"
+                            style={{
+                              backgroundColor: 'var(--terracotta-fill)',
+                              color: 'var(--on-terracotta)',
+                            }}
+                          >
+                            <Gift className="w-3 h-3 shrink-0" />
+                            <span>{t(lang, '盲抽 TA 礼物', 'Draw 1 gift')}</span>
+                          </button>
+                        )}
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(item.id)}
+                        aria-label={t(lang, '删除这条清单', 'Remove item')}
+                        className="min-w-[32px] h-8 px-1.5 rounded-lg flex items-center justify-center text-[11px] font-semibold cursor-pointer shrink-0"
+                        style={{
+                          backgroundColor: confirming ? 'var(--terracotta-fill)' : 'transparent',
+                          color: confirming ? 'var(--on-terracotta)' : 'var(--ink-faint)',
+                        }}
+                      >
+                        {confirming ? t(lang, '删?', 'Del?') : <Trash2 className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
                   </li>
                 );
               })}

@@ -13,6 +13,7 @@ import type {
   SyncBurstEffect,
 } from '@shared/protocol';
 import { getUnlockedStageIndex, WINDOWSILL_MILESTONES } from '@shared/windowsill';
+import { computeCompanionMilestones, evaluateAnniversaries } from '@shared/milestones';
 import { audioEngine } from '@web/lib/audioEngine';
 import type { ExportedPolaroid } from '@web/lib/polaroidExport';
 import {
@@ -40,6 +41,7 @@ import {
   Brush,
   Check,
   Grid3x3,
+  Heart,
   KeyRound,
   Home,
   Lamp,
@@ -102,6 +104,12 @@ const PolaroidGalleryWall = lazy(() =>
 const BucketListCard = lazy(() =>
   import('./BucketListCard').then((m) => ({ default: m.BucketListCard }))
 );
+const GiftWishlistCard = lazy(() =>
+  import('./GiftWishlistCard').then((m) => ({ default: m.GiftWishlistCard }))
+);
+const Love36Panel = lazy(() =>
+  import('./Love36Panel').then((m) => ({ default: m.Love36Panel }))
+);
 const TimeCapsuleCard = lazy(() =>
   import('./TimeCapsuleCard').then((m) => ({ default: m.TimeCapsuleCard }))
 );
@@ -133,7 +141,7 @@ const NookVaultModal = lazy(() =>
 );
 
 type ActiveTab = 'home' | 'play' | 'wellness' | 'memories';
-type PlayActivity = 'quiz' | 'single' | 'pictionary' | 'gomoku' | 'free';
+type PlayActivity = 'quiz' | 'single' | 'love36' | 'pictionary' | 'gomoku' | 'free';
 
 interface ActiveRipple {
   id: string;
@@ -211,6 +219,7 @@ export function RoomView({
   const [visitedDoodleGroup, setVisitedDoodleGroup] = useState<boolean>(
     () => initialGoMode === 'pictionary'
   );
+  const [visitedLove36, setVisitedLove36] = useState<boolean>(false);
   const [showCatModal, setShowCatModal] = useState(false);
   const [syncBurstState, setSyncBurstState] = useState<{
     count: number;
@@ -1064,6 +1073,8 @@ export function RoomView({
     setPlayActivity(next);
     if (next === 'quiz' || next === 'single') {
       setVisitedPromptGroup(true);
+    } else if (next === 'love36') {
+      setVisitedLove36(true);
     } else {
       setVisitedDoodleGroup(true);
     }
@@ -1103,6 +1114,8 @@ export function RoomView({
       void import('./MemoryTimeline');
       void import('./PolaroidGalleryWall');
       void import('./BucketListCard');
+      void import('./GiftWishlistCard');
+      void import('./Love36Panel');
       void import('./TimeCapsuleCard');
     }, 900);
     const t2 = window.setTimeout(() => {
@@ -1368,6 +1381,56 @@ export function RoomView({
   const partnerMember = snapshot.members.find((m) => m.id !== selfId);
   const unlockedStageCount = getUnlockedStageIndex(snapshot.warmthPoints) + 1;
 
+  const love36State = snapshot.love36 ?? {
+    revealedIds: [],
+    submittedBy: {},
+    answers: {},
+    updatedAt: 0,
+  };
+  const companionMilestones = computeCompanionMilestones({
+    createdAt: snapshot.createdAt,
+    metDate: snapshot.metDate ?? null,
+    nowMs: snapshot.serverNow ?? Date.now(),
+    answered36Count: love36State.revealedIds.length,
+  });
+  const { today: todayCelebrations } = evaluateAnniversaries(
+    snapshot.anniversaries ?? [],
+    snapshot.metDate ?? null,
+    snapshot.serverNow ?? Date.now()
+  );
+  const love36NeedsMe = Object.entries(love36State.submittedBy).some(
+    ([qKey, ids]) =>
+      !love36State.revealedIds.includes(Number(qKey)) &&
+      ids.length > 0 &&
+      !ids.includes(selfId)
+  );
+  const partnerHiddenGiftCount = (snapshot.giftWishlist ?? []).filter(
+    (g) => g.ownerId !== selfId && g.status === 'hidden'
+  ).length;
+  const giftExchangeState = snapshot.giftExchange ?? {
+    readyIds: [],
+    revealedAt: null,
+    exchangedAt: null,
+  };
+  const exchangeNeedsMe = Boolean(
+    partnerMember &&
+      !giftExchangeState.exchangedAt &&
+      !giftExchangeState.revealedAt &&
+      giftExchangeState.readyIds.includes(partnerMember.id) &&
+      !giftExchangeState.readyIds.includes(selfId)
+  );
+  const triggerCelebrationFireworks = () => {
+    audioEngine.playGentleChime('jingle');
+    audioEngine.playGentleChime('reveal');
+    triggerHaptic([24, 40, 28, 40, 36]);
+    setSyncBurstState({
+      count: (snapshot.syncHold?.burstCount ?? 0) + 1,
+      effect: 'fireworks',
+      preview: false,
+    });
+    window.setTimeout(() => setSyncBurstState(null), 5000);
+  };
+
   const navTabs = [
     { id: 'home' as const, icon: Home, zh: '窗台', en: 'Nook', dot: hasUnseenLiveWhisper },
     {
@@ -1378,18 +1441,26 @@ export function RoomView({
       dot:
         quizNeedsMyAnswer ||
         singleNeedsMyAnswer ||
+        love36NeedsMe ||
         pictionaryNeedsMe ||
         gomokuNeedsMe ||
         Boolean(remoteCursor) ||
         hasUnseenWallNote,
     },
     { id: 'wellness' as const, icon: Activity, zh: '自律', en: 'Routine', dot: wellnessLive },
-    { id: 'memories' as const, icon: BookHeart, zh: '记忆', en: 'Memory', dot: hasUnlockedCapsule },
+    {
+      id: 'memories' as const,
+      icon: BookHeart,
+      zh: '记忆',
+      en: 'Memory',
+      dot: hasUnlockedCapsule || exchangeNeedsMe || todayCelebrations.length > 0,
+    },
   ];
 
   const playActivityItems = [
     { id: 'quiz' as const, icon: Zap, zh: '5 连测', en: '5-Q Sync', dot: quizNeedsMyAnswer },
     { id: 'single' as const, icon: Sparkles, zh: '单题翻牌', en: 'Blind Q', dot: singleNeedsMyAnswer },
+    { id: 'love36' as const, icon: Heart, zh: '36 问', en: '36 Qs', dot: love36NeedsMe },
     { id: 'pictionary' as const, icon: Brush, zh: '你画我猜', en: 'Draw', dot: pictionaryNeedsMe },
     { id: 'gomoku' as const, icon: Grid3x3, zh: '五子棋', en: 'Gomoku', dot: gomokuNeedsMe },
     { id: 'free' as const, icon: Palette, zh: '自由画板', en: 'Canvas', dot: Boolean(remoteCursor) },
@@ -1399,6 +1470,7 @@ export function RoomView({
     if (tabId === 'play') {
       // Smart-route directly to the highest-priority pending partner activity (F22)
       if (quizNeedsMyAnswer) handleSelectPlayActivity('quiz');
+      else if (love36NeedsMe) handleSelectPlayActivity('love36');
       else if (pictionaryNeedsMe) handleSelectPlayActivity('pictionary');
       else if (gomokuNeedsMe) handleSelectPlayActivity('gomoku');
       else if (singleNeedsMyAnswer) handleSelectPlayActivity('single');
@@ -1951,6 +2023,42 @@ export function RoomView({
 
         {/* TAB 1: HOME (窗台) — Ultra-clean Solo Waiting Room or 2-Person Living Sanctuary */}
         <div className={activeTab === 'home' ? 'space-y-4' : 'hidden'}>
+          {snapshot.members.length >= 2 && todayCelebrations.length > 0 && (
+            <div
+              className="nook-card rounded-[20px] p-3.5 sm:p-4 flex items-center justify-between gap-3 flex-wrap"
+              style={{
+                backgroundColor: 'var(--terracotta-soft)',
+                border: '1px solid rgba(176, 98, 66, 0.28)',
+              }}
+            >
+              <div className="min-w-0 space-y-0.5">
+                <div className="text-sm font-serif-editorial font-semibold" style={{ color: 'var(--terracotta)' }}>
+                  🎉 {t(lang, `今天是「${todayCelebrations[0].titleZh}」`, `Today is ${todayCelebrations[0].titleEn}`)}
+                </div>
+                <p className="text-xs" style={{ color: 'var(--ink-soft)' }}>
+                  {t(lang, todayCelebrations[0].subtitleZh, todayCelebrations[0].subtitleEn)}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={triggerCelebrationFireworks}
+                  className="min-h-[36px] px-3 rounded-xl text-xs font-semibold cursor-pointer"
+                  style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+                >
+                  🎆 {t(lang, '放烟花', 'Fireworks')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchTab('memories')}
+                  className="min-h-[36px] px-3 rounded-xl text-xs font-semibold cursor-pointer"
+                  style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink)' }}
+                >
+                  🎁 {t(lang, '交换礼物', 'Exchange Gifts')}
+                </button>
+              </div>
+            </div>
+          )}
           {snapshot.members.length < 2 ? (
             <SoloConnectCard
               lang={lang}
@@ -2246,6 +2354,24 @@ export function RoomView({
               </div>
             )}
 
+            {visitedLove36 && (
+              <div className={playActivity === 'love36' ? '' : 'hidden'}>
+                <Love36Panel
+                  lang={lang}
+                  selfId={selfId}
+                  members={snapshot.members}
+                  createdAt={snapshot.createdAt}
+                  metDate={snapshot.metDate ?? null}
+                  love36={love36State}
+                  onAnswer={(questionId, answer) =>
+                    send({ type: 'love36_answer', questionId, answer })
+                  }
+                  onOpenPolaroid={(p) => setPolaroidPreview(p)}
+                  onCelebrateFireworks={triggerCelebrationFireworks}
+                />
+              </div>
+            )}
+
             {visitedDoodleGroup && (
               <div
                 className={
@@ -2432,9 +2558,41 @@ export function RoomView({
                 }
               }}
             />
+            <GiftWishlistCard
+              lang={lang}
+              selfId={selfId}
+              members={snapshot.members}
+              createdAt={snapshot.createdAt}
+              metDate={snapshot.metDate ?? null}
+              gifts={snapshot.giftWishlist ?? []}
+              anniversaries={snapshot.anniversaries ?? []}
+              giftExchange={giftExchangeState}
+              love36Count={love36State.revealedIds.length}
+              onSetMetDate={(date) => send({ type: 'set_met_date', date })}
+              onAddGift={(title, note) => send({ type: 'gift_add', title, note })}
+              onDeleteGift={(giftId) => send({ type: 'gift_delete', giftId })}
+              onMarkGiftExchanged={(giftId) => send({ type: 'gift_mark_exchanged', giftId })}
+              onExchangeReady={(ready, occasionTitle) =>
+                send({ type: 'gift_exchange_ready', ready, occasionTitle })
+              }
+              onExchangeComplete={() => send({ type: 'gift_exchange_complete' })}
+              onExchangeReset={() => send({ type: 'gift_exchange_reset' })}
+              onAddAnniversary={(kind, title, date) =>
+                send({ type: 'anniversary_add', kind, title, date })
+              }
+              onDeleteAnniversary={(anniversaryId) =>
+                send({ type: 'anniversary_delete', anniversaryId })
+              }
+              onCelebrateFireworks={triggerCelebrationFireworks}
+            />
             <BucketListCard
               lang={lang}
               items={snapshot.bucketList ?? []}
+              canDrawGift={companionMilestones.giftsUnlocked}
+              partnerHiddenGiftCount={partnerHiddenGiftCount}
+              onDrawGiftForBucket={(bucketItemId) =>
+                send({ type: 'gift_draw_for_bucket', bucketItemId })
+              }
               onAdd={(text) => send({ type: 'bucket_add', text })}
               onToggle={(itemId, memoryNote) => {
                 const item = snapshot.bucketList?.find((entry) => entry.id === itemId);

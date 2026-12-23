@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.19';
+export const APP_VERSION = 'v2.20';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,24 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.20',
+    date: '2026-12-23',
+    titleZh: '全屏烟花流星 · 秘密礼物清单与纪念日交换 · 爱人问答 36 问 · 阶段陪伴惊喜',
+    titleEn: 'Fullscreen fireworks & meteors, secret gift wishlist, 36 Questions & companion milestones',
+    itemsZh: [
+      '全屏烟花与流星雨视觉升级：烟花多波次在整屏绽放、流星雨铺满整屏并叠加柔和夜幕微光，日间模式下无需向上翻页也能一眼沉浸观赏。',
+      '秘密礼物清单与纪念日见面交换：双方偷偷写下心愿礼物（服务端严格保密，揭晓前对方不可见）；每完成一条「一起想做的小事」，受益方即可盲抽对方 1 份心愿；到达相识满月/生日/情人节等纪念日可放全屏烟花并双方同步确认揭晓清单、线下见面交换礼物。',
+      '心理学经典「爱人问答 36 问」：按 3 阶 × 12 题渐进开启，采用服务端盲答双锁机制，点亮 36 颗星光网格并支持一键生成 3:4《36 问星光纪念卡》长图。',
+      '反 KPI 阶段陪伴惊喜：核心玩法第一天即开放，随相伴 7 天 / 30 天 / 90 天自然解锁秘密礼物、纪念日交换仪式与三月长情徽章（永不掉级、不惩罚；填写你们真实的相识日即可立刻点亮对应阶段）。',
+    ],
+    itemsEn: [
+      'Fullscreen fireworks & meteors: multi-wave bursts and full-viewport meteor trails with a soft twilight veil so every celebration shines clearly in both light and dark modes without scrolling.',
+      'Secret Gift Wishlist & Anniversary Exchange: privately jot down gift wishes (strictly server-masked until revealed); completing a shared bucket-list item lets you blind-draw 1 wish, and special anniversaries trigger fireworks plus a 2-person in-person gift exchange reveal.',
+      'Classic 36 Questions (3 stages × 12): server-masked blind answers reveal together across a 36-star constellation grid, with 1-tap 3:4 keepsake card export.',
+      'Anti-KPI Companion Milestones: core activities open on Day 1 while 7d / 30d / 90d milestones gently unlock secret gifts, exchange rituals, and the 3-Month Deep Bond emblem — never resets, and setting your real met date unlocks matching stages right away.',
+    ],
+  },
   {
     version: 'v2.19',
     date: '2026-12-23',

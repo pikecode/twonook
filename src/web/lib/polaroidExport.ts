@@ -1737,3 +1737,184 @@ export function generateSeatRecoveryCard(
   if (!dataUrl.startsWith('data:image/png')) return null;
   return { title, privateSaveOnly: true, filename: 'twonook-private-seat.png', dataUrl };
 }
+
+export interface Love36KeepsakePolaroidInput {
+  lang: Lang;
+  memberAName: string;
+  memberBName: string;
+  revealedIds: number[];
+  highlights: Array<{
+    id: number;
+    question: string;
+    answerA: string;
+    answerB: string;
+  }>;
+}
+
+/**
+ * Generates a 1080×1440 (3:4) Love 36 Questions starlight keepsake PNG card.
+ */
+export function generateLove36KeepsakePolaroid(
+  input: Love36KeepsakePolaroidInput
+): ExportedPolaroid | null {
+  const canvas = document.createElement('canvas');
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const zh = input.lang === 'zh';
+  drawPaperBackdrop(ctx);
+
+  // Header pill
+  ctx.textAlign = 'center';
+  ctx.font = `600 24px ${SANS_FONT}`;
+  const pillText = zh ? '✦ 爱人问答 36 问 · 星光纪念卡' : '✦ 36 Questions · Starlight Keepsake';
+  const pillW = Math.min(WIDTH - 160, ctx.measureText(pillText).width + 72);
+  drawRoundedRect(ctx, (WIDTH - pillW) / 2, 92, pillW, 54, 27);
+  ctx.fillStyle = '#E6EEE9';
+  ctx.fill();
+  ctx.fillStyle = '#3D5B4D';
+  ctx.fillText(pillText, WIDTH / 2, 128);
+
+  // Title & Couple names
+  ctx.fillStyle = '#1F2220';
+  ctx.font = `600 46px ${SERIF_FONT}`;
+  ctx.fillText(
+    zh ? `${input.memberAName} & ${input.memberBName}` : `${input.memberAName} & ${input.memberBName}`,
+    WIDTH / 2,
+    212,
+    880
+  );
+
+  const count = input.revealedIds.length;
+  ctx.fillStyle = '#9D5536';
+  ctx.font = `600 30px ${SANS_FONT}`;
+  ctx.fillText(
+    zh ? `已共同点亮 ${count} / 36 颗星光问答` : `${count} / 36 starlight answers unlocked together`,
+    WIDTH / 2,
+    264
+  );
+
+  // 3 x 12 Starlight Constellation Grid
+  const gridX = 104;
+  const gridY = 304;
+  const gridW = WIDTH - 208;
+  const gridH = 216;
+  drawRoundedRect(ctx, gridX, gridY, gridW, gridH, 28);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(61, 91, 77, 0.16)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  const revealedSet = new Set(input.revealedIds);
+  const stageLabels = zh ? ['第一阶', '第二阶', '第三阶'] : ['Stage I', 'Stage II', 'Stage III'];
+  for (let row = 0; row < 3; row++) {
+    const cy = gridY + 46 + row * 62;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#57534B';
+    ctx.font = `600 20px ${SANS_FONT}`;
+    ctx.fillText(stageLabels[row], gridX + 28, cy + 7);
+
+    const startX = gridX + 138;
+    const stepX = (gridW - 170) / 11;
+    for (let col = 0; col < 12; col++) {
+      const qId = row * 12 + col + 1;
+      const cx = startX + col * stepX;
+      const lit = revealedSet.has(qId);
+      ctx.beginPath();
+      ctx.arc(cx, cy, lit ? 14 : 10, 0, Math.PI * 2);
+      ctx.fillStyle = lit ? (row === 2 ? '#C4704D' : '#3D5B4D') : '#ECE6DC';
+      ctx.fill();
+      if (lit) {
+        ctx.fillStyle = '#FFFDF7';
+        ctx.textAlign = 'center';
+        ctx.font = `700 14px ${SANS_FONT}`;
+        ctx.fillText('★', cx, cy + 5);
+      }
+    }
+  }
+
+  // Highlighted Q&A Cards (up to 3)
+  const cards = input.highlights.slice(0, 3);
+  let curY = 552;
+  const cardW = WIDTH - 168;
+  const cardX = 84;
+  const cardH = cards.length <= 2 ? 290 : 216;
+  const cardGap = 22;
+
+  ctx.textAlign = 'left';
+  if (cards.length === 0) {
+    drawRoundedRect(ctx, cardX, curY + 40, cardW, 240, 28);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#57534B';
+    ctx.font = `500 28px ${SERIF_FONT}`;
+    ctx.fillText(
+      zh ? '两人都写下同一题的答案后，' : 'Once you both answer the same question,',
+      WIDTH / 2,
+      curY + 145
+    );
+    ctx.fillText(
+      zh ? '这里会珍藏属于你们的星光对话。' : 'your shared reflections will appear here.',
+      WIDTH / 2,
+      curY + 195
+    );
+  } else {
+    for (const item of cards) {
+      drawRoundedRect(ctx, cardX, curY, cardW, cardH, 26);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(61, 91, 77, 0.14)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#3D5B4D';
+      ctx.font = `600 22px ${SERIF_FONT}`;
+      const qLines = wrapLines(ctx, `Q${item.id}. ${item.question}`, cardW - 56, 2);
+      let y = curY + 42;
+      for (const ql of qLines) {
+        ctx.fillText(ql, cardX + 28, y);
+        y += 30;
+      }
+
+      const ansMaxLines = cards.length <= 2 ? 2 : 1;
+      ctx.fillStyle = '#9D5536';
+      ctx.font = `600 20px ${SANS_FONT}`;
+      const aLines = wrapLines(ctx, `${input.memberAName}：${item.answerA}`, cardW - 56, ansMaxLines);
+      y += 8;
+      for (const al of aLines) {
+        ctx.fillText(al, cardX + 28, y);
+        y += 28;
+      }
+
+      ctx.fillStyle = '#2F483C';
+      ctx.font = `600 20px ${SANS_FONT}`;
+      const bLines = wrapLines(ctx, `${input.memberBName}：${item.answerB}`, cardW - 56, ansMaxLines);
+      y += 4;
+      for (const bl of bLines) {
+        ctx.fillText(bl, cardX + 28, y);
+        y += 28;
+      }
+
+      curY += cardH + cardGap;
+    }
+  }
+
+  const dateStr = new Date().toLocaleDateString(zh ? 'zh-CN' : 'en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+  drawFooter(ctx, dateStr, input.lang);
+
+  const dataUrl = canvas.toDataURL('image/png');
+  if (!dataUrl.startsWith('data:image/png')) return null;
+  return {
+    title: zh ? '我们的 36 问星光纪念卡' : 'Our 36 Questions Keepsake',
+    filename: 'twonook-love36-keepsake.png',
+    dataUrl,
+  };
+}

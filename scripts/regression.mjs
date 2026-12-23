@@ -1819,6 +1819,173 @@ async function verifyV219MetricsAndRetention() {
   console.log('✓ v2.19 feature/vibe metrics deduplication, idle whisper nudge & .ics calendar reminder verified');
 }
 
+async function verifyV220GiftsLove36Milestones() {
+  const host = await (
+    await post('rooms', { nickname: '晴空', avatar: 'cat', vibe: 'couple' })
+  ).json();
+  const guest = {
+    roomId: host.roomId,
+    memberId: 'part' + crypto.randomUUID().replace(/-/g, '').slice(0, 12),
+    seatToken: crypto.randomUUID(),
+  };
+  await post(`rooms/${host.roomId}/join`, {
+    type: 'join',
+    memberId: guest.memberId,
+    seatToken: guest.seatToken,
+    newSeat: true,
+    nickname: '微雨',
+    avatar: 'rabbit',
+  });
+
+  const action = async (who, message) => {
+    const res = await fetch(`${root}/api/rooms/${host.roomId}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Seat-Token': who.seatToken },
+      body: JSON.stringify({ memberId: who.memberId, message }),
+    });
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+  const snap = async (who) => {
+    const res = await fetch(`${root}/api/rooms/${host.roomId}/snapshot?memberId=${who.memberId}`, {
+      headers: { 'X-Seat-Token': who.seatToken },
+    });
+    assert.equal(res.status, 200);
+    return (await res.json()).snapshot;
+  };
+
+  // Day 1: Secret gifts & Love36 Stage 2 are locked by companion milestones
+  await action(host, { type: 'gift_add', title: '不应该成功的早期礼物' });
+  await action(host, { type: 'love36_answer', questionId: 13, answer: '第二阶未解锁答案' });
+  const day1Snap = await snap(host);
+  assert.equal((day1Snap.giftWishlist ?? []).length, 0);
+  assert.equal(day1Snap.love36.answers['13'], undefined);
+
+  // Set real metDate 35 days ago (UTC+8) -> unlocks gifts, exchange & all 3 stages of Love 36
+  const metMs = Date.now() + 8 * 3_600_000 - 35 * 86_400_000;
+  const metDate = new Date(metMs).toISOString().slice(0, 10);
+  await action(host, { type: 'set_met_date', date: metDate });
+
+  await action(host, { type: 'gift_add', title: '复古胶片相机', note: '银色机身' });
+  await action(host, { type: 'gift_add', title: '手冲咖啡壶' });
+  await action(guest, { type: 'gift_add', title: '降噪头戴耳机', note: '米白色' });
+  await action(guest, { type: 'gift_add', title: '手工羊毛围巾' });
+
+  // Strict server-side masking: host must NOT see guest's hidden gift titles or notes
+  const hostMaskedSnap = await snap(host);
+  const hostRawJson = JSON.stringify(hostMaskedSnap);
+  assert.equal(hostRawJson.includes('降噪头戴耳机'), false);
+  assert.equal(hostRawJson.includes('手工羊毛围巾'), false);
+  assert.equal(hostRawJson.includes('米白色'), false);
+  const guestHiddenForHost = hostMaskedSnap.giftWishlist.filter((g) => g.ownerId === guest.memberId);
+  assert.equal(guestHiddenForHost.length, 2);
+  assert.ok(guestHiddenForHost.every((g) => g.masked === true && g.title === '' && g.note === undefined));
+
+  // Complete a bucket item and blind-draw exactly 1 secret gift from partner's hidden list
+  await action(host, { type: 'bucket_add', text: '一起去海边看一次日落' });
+  const afterAddBucket = await snap(host);
+  const bucketId = afterAddBucket.bucketList[0].id;
+  await action(host, { type: 'bucket_toggle', itemId: bucketId, done: true });
+  await action(host, { type: 'gift_draw_for_bucket', bucketItemId: bucketId });
+
+  const afterDraw = await snap(host);
+  const drawnBucket = afterDraw.bucketList.find((b) => b.id === bucketId);
+  assert.ok(drawnBucket.drawnGiftId && drawnBucket.drawnGiftTitle);
+  const drawnCount = afterDraw.giftWishlist.filter(
+    (g) => g.ownerId === guest.memberId && g.status === 'drawn'
+  ).length;
+  const stillHiddenCount = afterDraw.giftWishlist.filter(
+    (g) => g.ownerId === guest.memberId && g.status === 'hidden' && g.masked === true && g.title === ''
+  ).length;
+  assert.equal(drawnCount, 1);
+  assert.equal(stillHiddenCount, 1);
+
+  // Mutual in-person gift exchange: 1st ready keeps remaining gift masked; 2nd ready reveals all
+  await action(host, { type: 'gift_exchange_ready', ready: true, occasionTitle: '满月约会' });
+  const oneReadySnap = await snap(host);
+  assert.equal(
+    oneReadySnap.giftWishlist.filter((g) => g.ownerId === guest.memberId && g.masked === true).length,
+    1
+  );
+
+  await action(guest, { type: 'gift_exchange_ready', ready: true });
+  const bothReadySnap = await snap(host);
+  assert.ok(bothReadySnap.giftExchange.revealedAt);
+  assert.equal(
+    bothReadySnap.giftWishlist.filter((g) => g.status === 'hidden').length,
+    0
+  );
+  assert.equal(JSON.stringify(bothReadySnap).includes('降噪头戴耳机'), true);
+  assert.equal(JSON.stringify(bothReadySnap).includes('手工羊毛围巾'), true);
+
+  await action(host, { type: 'gift_exchange_complete' });
+  const completedExchangeSnap = await snap(host);
+  assert.ok(completedExchangeSnap.giftExchange.exchangedAt);
+  assert.ok(
+    completedExchangeSnap.giftWishlist
+      .filter((g) => g.status !== 'drawn')
+      .every((g) => g.status === 'exchanged')
+  );
+
+  // Love 36 Questions: strict server-side blind masking before both submit
+  await action(host, { type: 'love36_answer', questionId: 1, answer: '想和外婆一起吃晚饭' });
+  const guestBeforeLove36 = await snap(guest);
+  assert.equal(JSON.stringify(guestBeforeLove36).includes('想和外婆一起吃晚饭'), false);
+  assert.ok(guestBeforeLove36.love36.submittedBy['1'].includes(host.memberId));
+  assert.equal(guestBeforeLove36.love36.revealedIds.includes(1), false);
+
+  await action(guest, { type: 'love36_answer', questionId: 1, answer: '想和宫崎骏聊一顿饭' });
+  const hostAfterLove36 = await snap(host);
+  assert.equal(hostAfterLove36.love36.revealedIds.includes(1), true);
+  assert.equal(hostAfterLove36.love36.answers['1'][host.memberId], '想和外婆一起吃晚饭');
+  assert.equal(hostAfterLove36.love36.answers['1'][guest.memberId], '想和宫崎骏聊一顿饭');
+
+  // Add today's anniversary so celebration banner appears on Home tab
+  const todayIso = new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10);
+  await action(host, { type: 'anniversary_add', kind: 'birthday', title: '微雨的生日', date: todayIso });
+
+  // Mobile 390x844 UI & full-screen fireworks check
+  const p = await page();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto(root);
+  await p.evaluate(({ host }) => {
+    localStorage.setItem(
+      'twonook:room-profile:v1:' + host.roomId,
+      JSON.stringify({ ...host, nickname: '晴空', avatar: 'cat' })
+    );
+  }, { host });
+  await p.goto(`${root}/r/${host.roomId}`);
+  await p.getByText(/今天是「微雨的生日」/).waitFor();
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  // Trigger full-screen fireworks and confirm canvas covers full viewport
+  await p.getByRole('button', { name: /放烟花/ }).first().click();
+  const fwCanvas = p.locator('canvas').first();
+  await fwCanvas.waitFor();
+  const box = await fwCanvas.boundingBox();
+  assert.ok(box && box.width >= 380 && box.height >= 830);
+
+  // Play tab -> 36 问 (defaults to next open Q2; tapping Q1 shows both revealed answers)
+  await tap(p, '一起玩');
+  await p.getByRole('tab', { name: /36 问/ }).click();
+  await p.getByTestId('love36-panel').waitFor();
+  await p.getByText('★ 1 / 36').waitFor();
+  await p.getByRole('button', { name: 'Q1', exact: true }).click();
+  await p.getByText('想和宫崎骏聊一顿饭').waitFor();
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  // Memories tab -> Gift Wishlist + Bucket List drawn gift badge
+  await tap(p, '记忆');
+  await p.getByTestId('gift-wishlist-card').waitFor();
+  await p.getByText('相伴第 36 天').waitFor();
+  await p.getByText('一起想做的小事清单').click();
+  await p.getByText(/已盲抽心愿礼物/).waitFor();
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  await p.context().close();
+  console.log('✓ v2.20 secret gift masking, bucket-list draw, mutual exchange, Love 36 & fullscreen fireworks verified');
+}
+
 try {
   browser = await chromium.launch(
     process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }
@@ -1850,6 +2017,7 @@ try {
   await verifySkySillPresence();
   await verifyHonestPresenceAndFamily();
   await verifyV219MetricsAndRetention();
+  await verifyV220GiftsLove36Milestones();
   if (process.argv.includes('--upgrade')) await acceleratedCleanup();
   assert.deepEqual(errors, []);
 } finally {
