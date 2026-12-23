@@ -4,6 +4,8 @@
 
 ## 当前版本与交付状态
 
+2026-12-23 18:10:48（北京时间）**v2.19 已全量发布并验收通过**。业务提交为 `fa384ca`，Cloudflare 生产版本为 `f011b48e-c2f6-4162-981e-28d33c4a1433`（承接 100% 流量，`wrangler.jsonc` 迁移未改动）。详见 [16-v2.19-focus-and-retention-plan.md](16-v2.19-focus-and-retention-plan.md)：落地零 PII 功能热度/分氛围/D7 决策看板、慢递信 `.ics` 系统日历提醒、忙碌/暂离小纸船轻喊与价值瞬间钥匙引导；已通过 `npm test`（10/10 单测 + 全量 34 项浏览器回归含 `verifyV219MetricsAndRetention`）与双域名 7 项入口/样式/PWA 资源逐字节核验。
+
 2026-12-23 16:47:13（北京时间）**v2.18 已全量发布并验收通过**。业务提交为 `439b126`，Cloudflare 生产版本为 `57412e83-093e-49b6-a70c-6b66db04a54f`（承接 100% 流量，`wrangler.jsonc` 迁移未改动）。落地真实在场 3 档状态（`active` / `idle` / `offline`）、私密「🏡 亲子角落 (`family`)」氛围 + 16 道反说教亲子盲答题 + 亲子 5 连测，以及窗边随陪伴慢慢被点亮的并肩星光小身影；已通过 `npm test`（9/9 单测 + 全量浏览器回归含 `verifyHonestPresenceAndFamily`）与双域名 7 项入口/样式/PWA 资源逐字节核验。
 
 2026-12-23 16:03:07（北京时间）**v2.17 已全量发布并验收通过**。业务提交为 `e40f513`，Cloudflare 生产版本为 `ba5984d4-5878-457e-98ce-354f174dc641`（承接 100% 流量，`wrangler.jsonc` 迁移未改动）。落地 3 项《光·遇》灵感窗台微光升级（窗台小纸船/发光信封/签条留痕、双人并肩微光与窗景星光回响、五声风铃合奏）；已通过 `npm test`（含 `verifySkySillPresence`）与 `twonook.com`/`www.twonook.com` 双域名健康检查及 7 项入口/样式/PWA 资源逐字节核验。

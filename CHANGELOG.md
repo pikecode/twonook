@@ -4,6 +4,18 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.19] - 2026-12-23（已上线）
+
+- **零 PII 匿名功能热度、分氛围漏斗与 D7 留存决策看板**（`returnWindow.ts`、`protocol.ts`、`NookRoom.ts`、`hallwayFeedback.ts`、`AdminFeedbackView.tsx`）：
+  - `daily_metrics` 零迁移热扩 `day7_return` 列（建房满 6–8 天首次回访）；新增 `feature_metrics`（13 个核心模块按 UTC+8 独立房间·日去重统计）与 `vibe_metrics`（按 6 种氛围聚合建房、入座、20–48h 与 D7 回访）；
+  - `/admin/feedback` 新增「近 14 天功能真实热度」横向占比条与「分氛围转化与回访对比」表格，为后续 14 天减法与主战场聚焦提供真实数据依据。
+- **零成本反 KPI 温柔回访触达**（`calendarExport.ts`、`TimeCapsuleCard.tsx`、`QuietPresencePanel.tsx`）：
+  - 慢递信新增纯前端 RFC 5545 `.ics` 一键导出系统日历提醒（含 15 分钟前提醒与直达本角落链接），穿透微信沉底限制且零推送打扰；
+  - 对方处于 `offline` 或 `idle`（开着角落去忙别的）时，留完纸条后自动呈现自然真人口吻的「顺手喊 TA 来看小纸船」一键复制入口。
+- **价值瞬间个人钥匙引导与方案文档**（`RoomView.tsx`、`docs/16-v2.19-focus-and-retention-plan.md`）：
+  - 当角落已有拍立得画作或慢递信时，个人钥匙提示自动切换为回忆保护语境；输出完整 4 周焦点收口与真机/用户观察计划文档。
+- **自动化验证**：`tests/unit.test.mjs` 扩至 10/10 通过（新增 D7 窗口与 `.ics` 转义格式单测），`scripts/regression.mjs` 新增 `verifyV219MetricsAndRetention`（全量 34 项回归通过）。
+
 ## [v2.18] - 2026-12-23（已上线）
 
 - **真实在场 3 档状态（消除“假在线”落差）**（`presence.ts`、`protocol.ts`、`NookRoom.ts`、`useNookSocket.ts`、`WindowsillStage.tsx`）：
