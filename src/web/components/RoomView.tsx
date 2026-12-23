@@ -68,7 +68,11 @@ import { SyncHoldOrb } from './SyncHoldOrb';
 import { createPrivateId } from '@web/lib/storage';
 import { CareCorner } from './CareCorner';
 import { DailyFortuneCard } from './DailyFortuneCard';
-import { WindowsillStage } from './WindowsillStage';
+import {
+  WindowsillStage,
+  type ChimePulseState,
+  type SillEchoRipple,
+} from './WindowsillStage';
 
 const JoinRoomView = lazy(() =>
   import('./JoinRoomView').then((m) => ({ default: m.JoinRoomView }))
@@ -288,8 +292,13 @@ export function RoomView({
     nudgeId: NudgeId | null;
     nudgeAt: number;
     sillTarget: SillPokeEvent['target'] | null;
+    sillNote?: number;
     sillAt: number;
   }>({ catPetAt: 0, nudgeId: null, nudgeAt: 0, sillTarget: null, sillAt: 0 });
+  const [echoRipples, setEchoRipples] = useState<SillEchoRipple[]>([]);
+  const [chimePulse, setChimePulse] = useState<ChimePulseState | null>(null);
+  const [paperBoatDismissed, setPaperBoatDismissed] = useState(false);
+  const chimePulseTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -435,13 +444,61 @@ export function RoomView({
       const isSelf = event.byId === selfIdRef.current;
       if (isSelf && !isLocalOptimistic) {
         const echo = localEchoRef.current;
-        if (echo.sillTarget === event.target && Date.now() - echo.sillAt < 6000) {
+        if (
+          echo.sillTarget === event.target &&
+          Date.now() - echo.sillAt < 6000 &&
+          (event.target !== 'echo' && event.target !== 'chime_note'
+            ? true
+            : echo.sillNote === event.note)
+        ) {
           return;
         }
       }
       if (!isSelf) {
         setPartnerLocalActiveAt(Date.now() + serverClockOffsetRef.current);
       }
+
+      if (event.target === 'echo') {
+        audioEngine.playPentatonicNote(event.note ?? 2, 'echo');
+        if (!isSelf) triggerHaptic(8);
+        const ripple: SillEchoRipple = {
+          id: `${event.id}-${Date.now()}`,
+          x: typeof event.x === 'number' ? event.x : 0.5,
+          y: typeof event.y === 'number' ? event.y : 0.36,
+          isSelf,
+          byName: event.byName,
+        };
+        setEchoRipples((prev) => [...prev.slice(-7), ripple]);
+        window.setTimeout(() => {
+          setEchoRipples((prev) => prev.filter((r) => r.id !== ripple.id));
+        }, 1650);
+        if (!isSelf) {
+          setCatBubbleText((prev) =>
+            prev ??
+            t(lang, `${event.byName} 在窗外点起了一圈星光 ✨`, `${event.byName} sent a starlight echo ✨`)
+          );
+          window.setTimeout(() => setCatBubbleText(null), 2600);
+        }
+        return;
+      }
+
+      if (event.target === 'chime_note') {
+        const note = typeof event.note === 'number' ? event.note : 0;
+        audioEngine.playPentatonicNote(note, 'chime');
+        if (!isSelf) triggerHaptic(8);
+        setChimePulse({ note, isSelf, at: Date.now() });
+        if (chimePulseTimerRef.current) window.clearTimeout(chimePulseTimerRef.current);
+        chimePulseTimerRef.current = window.setTimeout(() => setChimePulse(null), 540);
+        if (!isSelf) {
+          setCatBubbleText((prev) =>
+            prev ??
+            t(lang, `${event.byName} 轻敲了窗台五声风铃 🎐`, `${event.byName} chimed a note on the sill 🎐`)
+          );
+          window.setTimeout(() => setCatBubbleText(null), 2400);
+        }
+        return;
+      }
+
       triggerHaptic(12);
       let bubble = '';
       if (event.target === 'lamp') {
@@ -792,6 +849,7 @@ export function RoomView({
     if (latest && latest.id !== prevLatestWhisperIdRef.current) {
       prevLatestWhisperIdRef.current = latest.id;
       if (latest.authorId !== selfId) {
+        setPaperBoatDismissed(false);
         audioEngine.playGentleChime('nudge');
         triggerHaptic(14);
         if (activeTabRef.current !== 'home') {
@@ -1295,6 +1353,18 @@ export function RoomView({
       (c) => c.unlocked && Object.keys(c.letters).some((id) => id !== selfId)
     )
   );
+  const hasUnreadPartnerWhisper = Boolean(
+    hasUnseenLiveWhisper ||
+      (!paperBoatDismissed &&
+        (snapshot.whispers ?? []).some(
+          (w) => w.authorId !== selfId && w.createdAt > seenWhisperBaselineRef.current
+        ))
+  );
+  const hasFortuneInvite = Boolean(
+    snapshot.dailyFortune?.invitedBy &&
+      snapshot.dailyFortune.invitedBy !== selfId &&
+      !snapshot.dailyFortune.drawnByIds.includes(selfId)
+  );
   const partnerMember = snapshot.members.find((m) => m.id !== selfId);
   const unlockedStageCount = getUnlockedStageIndex(snapshot.warmthPoints) + 1;
 
@@ -1673,6 +1743,11 @@ export function RoomView({
             catBubbleText={catBubbleText}
             catCompanion={snapshot.catCompanion}
             copiedInvite={copiedInvite}
+            hasUnreadWhisper={hasUnreadPartnerWhisper}
+            hasUnlockedCapsule={hasUnlockedCapsule}
+            hasFortuneInvite={hasFortuneInvite}
+            echoRipples={echoRipples}
+            chimePulse={chimePulse}
             onPetCat={() => {
               const now = Date.now();
               localEchoRef.current.catPetAt = now;
@@ -1683,6 +1758,7 @@ export function RoomView({
             onPokeSill={(target) => {
               const now = Date.now();
               localEchoRef.current.sillTarget = target;
+              localEchoRef.current.sillNote = undefined;
               localEchoRef.current.sillAt = now;
               handleSillPoked(
                 {
@@ -1696,6 +1772,69 @@ export function RoomView({
                 true
               );
               send({ type: 'poke_sill', target });
+            }}
+            onSkyEcho={(x, y, note) => {
+              const now = Date.now();
+              localEchoRef.current.sillTarget = 'echo';
+              localEchoRef.current.sillNote = note;
+              localEchoRef.current.sillAt = now;
+              handleSillPoked(
+                {
+                  id: `local-echo-${now}`,
+                  target: 'echo',
+                  byId: selfId,
+                  byName: seated?.nickname ?? '',
+                  at: now,
+                  x,
+                  y,
+                  note,
+                },
+                true
+              );
+              send({ type: 'poke_sill', target: 'echo', x, y, note });
+            }}
+            onPlayChimeNote={(note) => {
+              const now = Date.now();
+              localEchoRef.current.sillTarget = 'chime_note';
+              localEchoRef.current.sillNote = note;
+              localEchoRef.current.sillAt = now;
+              handleSillPoked(
+                {
+                  id: `local-chime-${now}`,
+                  target: 'chime_note',
+                  byId: selfId,
+                  byName: seated?.nickname ?? '',
+                  at: now,
+                  note,
+                },
+                true
+              );
+              send({ type: 'poke_sill', target: 'chime_note', note });
+            }}
+            onOpenPaperBoat={() => {
+              setPaperBoatDismissed(true);
+              setHasUnseenLiveWhisper(false);
+              const latest = snapshot.whispers?.[0];
+              if (latest) {
+                seenWhisperBaselineRef.current = Math.max(seenWhisperBaselineRef.current, latest.createdAt);
+                markWhisperSeen(roomId, latest.createdAt);
+              }
+              if (activeTab !== 'home') handleSwitchTab('home');
+              window.setTimeout(() => {
+                document.getElementById('nook-whisper-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }, 60);
+            }}
+            onOpenGlowingEnvelope={() => {
+              handleSwitchTab('memories');
+              window.setTimeout(() => {
+                document.getElementById('nook-capsule-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }, 120);
+            }}
+            onOpenFortuneBeacon={() => {
+              if (activeTab !== 'home') handleSwitchTab('home');
+              window.setTimeout(() => {
+                document.getElementById('nook-fortune-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }, 60);
             }}
             onChangeWindowScene={(scene) => send({ type: 'set_window_scene', scene })}
             onToggleFestive={(festiveTheme) => send({ type: 'set_festive_theme', festiveTheme })}
@@ -1892,7 +2031,8 @@ export function RoomView({
             />
           )}
 
-          <QuietPresencePanel
+          <div id="nook-whisper-section">
+            <QuietPresencePanel
             lang={lang}
             roomVibe={snapshot.vibe}
             soloMode={snapshot.members.length < 2}
@@ -1936,6 +2076,7 @@ export function RoomView({
             }}
             onToggleMute={handleToggleMute}
           />
+          </div>
 
           {reminderFor === selfId && !isSession(loadVaultCode()) && seated?.seatCode && (
             <aside className="px-2 flex gap-3 items-start">
@@ -1992,7 +2133,8 @@ export function RoomView({
             onAction={msg => send(msg)} onChess={() => { handleSwitchTab('play'); handleSelectPlayActivity('gomoku'); }} />
           {/* Daily Sill Fortune belongs on the Home windowsill (only once both are seated!) */}
           {snapshot.members.length >= 2 && (
-            <DailyFortuneCard
+            <div id="nook-fortune-section">
+              <DailyFortuneCard
               lang={lang}
               roomId={snapshot.roomId}
               selfId={selfId}
@@ -2002,6 +2144,7 @@ export function RoomView({
               onInvite={() => send({type:'invite_daily_fortune', requestId: createPrivateId()})}
               onShare={() => setShowInviteModal(true)}
             />
+            </div>
           )}
         </div>
 
@@ -2290,7 +2433,8 @@ export function RoomView({
               onDelete={(itemId) => send({ type: 'bucket_delete', itemId })}
             />
 
-            <TimeCapsuleCard
+            <div id="nook-capsule-section">
+              <TimeCapsuleCard
               lang={lang}
               capsules={snapshot.timeCapsules ?? []}
               members={snapshot.members}
@@ -2304,6 +2448,7 @@ export function RoomView({
               }
               onDeleteCapsule={(capsuleId) => send({ type: 'delete_capsule', capsuleId })}
             />
+            </div>
             <PolaroidGalleryWall
               lang={lang}
               isDark={isDark}

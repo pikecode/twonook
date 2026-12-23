@@ -16,6 +16,7 @@ import {
   Check,
   ChevronDown,
   Mountain,
+  Music,
   Share2,
   SlidersHorizontal,
   Sparkles,
@@ -28,6 +29,28 @@ import { AvatarIcon } from './AvatarIcon';
 
 export type SkyPeriod = 'dawn' | 'day' | 'dusk' | 'night';
 type SkyOverride = 'auto' | SkyPeriod;
+
+export interface SillEchoRipple {
+  id: string;
+  x: number;
+  y: number;
+  isSelf: boolean;
+  byName?: string;
+}
+
+export interface ChimePulseState {
+  note: number;
+  isSelf: boolean;
+  at: number;
+}
+
+const PENTATONIC_KEYS = [
+  { zh: '宫', en: 'C', tone: '#7DA08E' },
+  { zh: '商', en: 'D', tone: '#94AD92' },
+  { zh: '角', en: 'E', tone: '#C9A472' },
+  { zh: '徵', en: 'G', tone: '#CE8C6A' },
+  { zh: '羽', en: 'A', tone: '#B68A7B' },
+] as const;
 
 interface WindowsillStageProps {
   lang: Lang;
@@ -48,9 +71,19 @@ interface WindowsillStageProps {
   catBubbleText: string | null;
   catCompanion?: CatCompanionState;
   copiedInvite: boolean;
+  hasUnreadWhisper?: boolean;
+  hasUnlockedCapsule?: boolean;
+  hasFortuneInvite?: boolean;
+  echoRipples?: SillEchoRipple[];
+  chimePulse?: ChimePulseState | null;
   onPetCat: () => void;
   onOpenCatModal?: () => void;
   onPokeSill: (target: SillPokeTarget) => void;
+  onSkyEcho?: (x: number, y: number, note: number) => void;
+  onPlayChimeNote?: (note: number) => void;
+  onOpenPaperBoat?: () => void;
+  onOpenGlowingEnvelope?: () => void;
+  onOpenFortuneBeacon?: () => void;
   onChangeWindowScene: (scene: WindowSceneId) => void;
   onToggleFestive: (next: FestiveThemeId) => void;
   onOpenKeepsakes: () => void;
@@ -153,9 +186,19 @@ export function WindowsillStage({
   catBubbleText,
   catCompanion,
   copiedInvite,
+  hasUnreadWhisper = false,
+  hasUnlockedCapsule = false,
+  hasFortuneInvite = false,
+  echoRipples = [],
+  chimePulse = null,
   onPetCat,
   onOpenCatModal,
   onPokeSill,
+  onSkyEcho,
+  onPlayChimeNote,
+  onOpenPaperBoat,
+  onOpenGlowingEnvelope,
+  onOpenFortuneBeacon,
   onChangeWindowScene,
   onToggleFestive,
   onOpenKeepsakes,
@@ -168,6 +211,7 @@ export function WindowsillStage({
   const [aromaGlow, setAromaGlow] = useState(false);
   const [treeSparkle, setTreeSparkle] = useState(false);
   const [decorOpen, setDecorOpen] = useState(false);
+  const [chimeOpen, setChimeOpen] = useState(false);
   const [moodOpen, setMoodOpen] = useState(false);
   const [hasPokedSill, setHasPokedSill] = useState<boolean>(() => {
     try {
@@ -740,23 +784,123 @@ export function WindowsillStage({
                 ))}
               </g>
             )}
+
+            {/* Side-by-side quiet presence glow & drifting warm motes when both members are here */}
+            {partnerMember?.online && (
+              <g pointerEvents="none">
+                <circle
+                  cx="320"
+                  cy="148"
+                  r="158"
+                  fill="url(#lampHalo)"
+                  opacity={isDark ? 0.34 : 0.24}
+                  className="animate-lamp"
+                />
+                {[
+                  [192, 92, 2.3, '0s'],
+                  [278, 66, 2.0, '1.4s'],
+                  [374, 84, 2.4, '2.6s'],
+                  [448, 114, 1.9, '0.8s'],
+                ].map(([mx, my, mr, delay], idx) => (
+                  <g
+                    key={`presence-mote-${idx}`}
+                    className="animate-sill-mote"
+                    style={{ animationDelay: String(delay) }}
+                  >
+                    <circle cx={Number(mx)} cy={Number(my)} r={Number(mr) * 3.1} fill="#F7DC98" opacity="0.22" />
+                    <circle cx={Number(mx)} cy={Number(my)} r={Number(mr)} fill="#FFF2CA" opacity="0.92" />
+                  </g>
+                ))}
+              </g>
+            )}
+
+            {/* Tap open window sky to send a soft starlight echo ripple synced to both windows */}
+            {onSkyEcho && (
+              <rect
+                x="118"
+                y="16"
+                width="404"
+                height="198"
+                fill="transparent"
+                className="cursor-pointer"
+                role="button"
+                tabIndex={0}
+                aria-label={t(lang, '轻点窗外天空发出柔光回响', 'Tap the sky to send a soft starlight echo')}
+                onClick={(e) => {
+                  const svg = e.currentTarget.ownerSVGElement;
+                  if (!svg) return;
+                  const rect = svg.getBoundingClientRect();
+                  if (!rect.width || !rect.height) return;
+                  const nx = Math.min(0.86, Math.max(0.18, (e.clientX - rect.left) / rect.width));
+                  const ny = Math.min(0.74, Math.max(0.1, (e.clientY - rect.top) / rect.height));
+                  const noteIdx = Math.min(4, Math.max(0, Math.floor(((nx - 0.18) / 0.68) * 5)));
+                  markSillTipSeen();
+                  triggerHaptic(8);
+                  onSkyEcho(nx, ny, noteIdx);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    markSillTipSeen();
+                    onSkyEcho(0.5, 0.36, 2);
+                  }
+                }}
+              />
+            )}
+
+            {/* Live sky starlight echo ripples (self = warm gold, partner = luminous sage-pearl) */}
+            {echoRipples.map((r) => {
+              const cx = r.x * 640;
+              const cy = r.y * 272;
+              const strokeColor = r.isSelf ? '#F6D07A' : '#9CE0C2';
+              return (
+                <g key={r.id} pointerEvents="none">
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r="22"
+                    fill="none"
+                    stroke={strokeColor}
+                    strokeWidth="2.2"
+                    className="animate-sill-echo"
+                  />
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r="16"
+                    fill="none"
+                    stroke={strokeColor}
+                    strokeWidth="1.5"
+                    className="animate-sill-echo"
+                    style={{ animationDelay: '0.18s' }}
+                  />
+                  <path
+                    d={`M${cx} ${cy - 7} L${cx + 2} ${cy - 2} L${cx + 7} ${cy} L${cx + 2} ${cy + 2} L${cx} ${cy + 7} L${cx - 2} ${cy + 2} L${cx - 7} ${cy} L${cx - 2} ${cy - 2} Z`}
+                    fill={strokeColor}
+                    opacity="0.95"
+                  />
+                </g>
+              );
+            })}
           </g>
 
-          {/* Window Arch Frame & Mullions */}
-          <path
-            d="M120 218 V110 C120 44 210 16 320 16 C430 16 520 44 520 110 V218"
-            fill="none"
-            stroke={isDark ? '#464C47' : '#D5C9B8'}
-            strokeWidth="12"
-          />
-          <path
-            d="M120 218 V110 C120 44 210 16 320 16 C430 16 520 44 520 110 V218"
-            fill="none"
-            stroke={isDark ? '#58615A' : '#8C7E6D'}
-            strokeWidth="2"
-          />
-          <line x1="320" y1="18" x2="320" y2="218" stroke={isDark ? '#4B524D' : '#CBBFAD'} strokeWidth="6" />
-          <line x1="122" y1="124" x2="518" y2="124" stroke={isDark ? '#4B524D' : '#CBBFAD'} strokeWidth="6" />
+          {/* Window Arch Frame & Mullions (decorative — pass clicks through to sky echo layer) */}
+          <g pointerEvents="none">
+            <path
+              d="M120 218 V110 C120 44 210 16 320 16 C430 16 520 44 520 110 V218"
+              fill="none"
+              stroke={isDark ? '#464C47' : '#D5C9B8'}
+              strokeWidth="12"
+            />
+            <path
+              d="M120 218 V110 C120 44 210 16 320 16 C430 16 520 44 520 110 V218"
+              fill="none"
+              stroke={isDark ? '#58615A' : '#8C7E6D'}
+              strokeWidth="2"
+            />
+            <line x1="320" y1="18" x2="320" y2="218" stroke={isDark ? '#4B524D' : '#CBBFAD'} strokeWidth="6" />
+            <line x1="122" y1="124" x2="518" y2="124" stroke={isDark ? '#4B524D' : '#CBBFAD'} strokeWidth="6" />
+          </g>
 
           {/* Christmas Arch Pine Garland & Warm Twinkling Fairy Lights */}
           {isChristmas && (
@@ -821,20 +965,24 @@ export function WindowsillStage({
             <circle cx="12" cy="1" r="1.7" fill={dailyFlora.center} />
           </g>
 
-          {/* Stage 6: Delicate Glass Wind Chime (Clickable — rings on both screens!) */}
+          {/* Stage 6: Delicate Glass Wind Chime (Clickable — rings & reveals pentatonic chime bar!) */}
           {unlockedStage >= 5 && (
             <g
               onClick={() => {
+                markSillTipSeen();
                 triggerHaptic(10);
                 onPokeSill('chime');
+                if (onPlayChimeNote) setChimeOpen(true);
               }}
               role="button"
               tabIndex={0}
-              aria-label={t(lang, '轻碰玻璃风铃', 'Ring the glass wind chime')}
+              aria-label={t(lang, '轻碰玻璃风铃并展开五声合奏', 'Ring the glass wind chime and open pentatonic chimes')}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
+                  markSillTipSeen();
                   onPokeSill('chime');
+                  if (onPlayChimeNote) setChimeOpen(true);
                 }
               }}
               className="animate-chime cursor-pointer"
@@ -1297,6 +1445,135 @@ export function WindowsillStage({
               <circle cx="575" cy="198" r="2.7" fill="#F4CF81" />
             </g>
           )}
+
+          {/* Sky-inspired Tangible Sill Traces: Paper Boat (Unread Whisper), Glowing Envelope (Unlocked Capsule), Fortune Ribbon */}
+          {hasFortuneInvite && onOpenFortuneBeacon && (
+            <g
+              onClick={() => {
+                triggerHaptic(10);
+                onOpenFortuneBeacon();
+              }}
+              role="button"
+              tabIndex={0}
+              aria-label={t(lang, '对方邀你拆今日窗台一签', 'Partner invited you to open today’s fortune')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onOpenFortuneBeacon();
+                }
+              }}
+              className="cursor-pointer focus:outline-none"
+            >
+              <rect x="418" y="34" width="52" height="68" fill="transparent" />
+              <circle cx="444" cy="76" r="22" fill="url(#lampHalo)" opacity="0.65" />
+              <g className="animate-chime">
+                <line x1="444" y1="36" x2="444" y2="56" stroke="#C07A58" strokeWidth="1.4" />
+                <rect
+                  x="433"
+                  y="56"
+                  width="22"
+                  height="36"
+                  rx="4"
+                  fill="#FCF8EF"
+                  stroke="#C07A58"
+                  strokeWidth="1.5"
+                />
+                <text
+                  x="444"
+                  y="78"
+                  textAnchor="middle"
+                  fontSize="12"
+                  fontWeight="600"
+                  fill="#A85A3A"
+                >
+                  {lang === 'zh' ? '签' : '✦'}
+                </text>
+              </g>
+            </g>
+          )}
+
+          {hasUnreadWhisper && onOpenPaperBoat && (
+            <g
+              onClick={() => {
+                triggerHaptic(10);
+                onOpenPaperBoat();
+              }}
+              role="button"
+              tabIndex={0}
+              aria-label={t(lang, '窗台停着一只新留言小纸船，轻点查看', 'A paper boat arrived with a new note — tap to read')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onOpenPaperBoat();
+                }
+              }}
+              className="cursor-pointer focus:outline-none"
+            >
+              <rect x="178" y="188" width="52" height="52" fill="transparent" />
+              <circle cx="204" cy="214" r="22" fill="url(#lampHalo)" opacity="0.82" />
+              <g className="animate-sill-boat">
+                {/* Hand-drawn origami paper boat */}
+                <path
+                  d="M188 214 L204 199 L220 214 Z"
+                  fill="#FFFDF8"
+                  stroke="#A98C70"
+                  strokeWidth="1.35"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M184 214 H224 L217 223 H191 Z"
+                  fill="#F7EFE1"
+                  stroke="#8F7358"
+                  strokeWidth="1.45"
+                  strokeLinejoin="round"
+                />
+                <line x1="204" y1="199" x2="204" y2="214" stroke="#C07A58" strokeWidth="1.15" opacity="0.7" />
+                <circle cx="218" cy="202" r="3.2" fill="#D57A58" className="animate-pulse" />
+              </g>
+            </g>
+          )}
+
+          {hasUnlockedCapsule && onOpenGlowingEnvelope && (
+            <g
+              onClick={() => {
+                triggerHaptic(10);
+                onOpenGlowingEnvelope();
+              }}
+              role="button"
+              tabIndex={0}
+              aria-label={t(lang, '窗台有一封已到期的慢递信，轻点拆封', 'An unlocked time capsule letter is glowing on the sill — tap to open')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onOpenGlowingEnvelope();
+                }
+              }}
+              className="cursor-pointer focus:outline-none"
+            >
+              <circle cx="458" cy="222" r="24" fill="url(#lampHalo)" opacity="0.9" className="animate-pulse" />
+              <g transform="rotate(-4 458 222)">
+                <rect
+                  x="442"
+                  y="212"
+                  width="32"
+                  height="21"
+                  rx="3.5"
+                  fill="#FFFBF2"
+                  stroke="#B57554"
+                  strokeWidth="1.5"
+                />
+                <path
+                  d="M443 213 L458 223 L473 213"
+                  fill="none"
+                  stroke="#B57554"
+                  strokeWidth="1.3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <circle cx="458" cy="223" r="3.1" fill="#C96452" />
+              </g>
+            </g>
+          )}
         </svg>
 
         {catBubbleText && (
@@ -1358,6 +1635,30 @@ export function WindowsillStage({
             </button>
           )}
 
+          {onPlayChimeNote && (
+            <button
+              type="button"
+              onClick={() => {
+                markSillTipSeen();
+                setChimeOpen((v) => !v);
+              }}
+              aria-expanded={chimeOpen}
+              aria-label={t(lang, '展开五声风铃合奏', 'Toggle 5-note pentatonic wind chimes')}
+              className="inline-flex items-center justify-center min-h-[36px] min-w-[36px] px-2.5 rounded-full text-xs font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95"
+              style={{
+                backgroundColor: chimeOpen
+                  ? 'var(--terracotta-fill)'
+                  : isDark
+                  ? 'rgba(25,28,26,0.72)'
+                  : 'rgba(253,251,247,0.82)',
+                color: chimeOpen ? 'var(--on-terracotta)' : 'var(--ink-soft)',
+                border: `1px solid ${chimeOpen ? 'var(--terracotta-fill)' : 'var(--border-warm)'}`,
+              }}
+            >
+              <Music className="w-3.5 h-3.5 shrink-0" />
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setDecorOpen((v) => !v)}
@@ -1379,6 +1680,71 @@ export function WindowsillStage({
           </button>
         </div>
       </div>
+
+      {/* Collapsible 5-Note Pentatonic Wind Chime Ensemble (Zero wrong notes, live duet sync) */}
+      {chimeOpen && onPlayChimeNote && (
+        <div
+          className="px-3.5 py-2.5 space-y-2"
+          style={{
+            backgroundColor: 'var(--bg-muted)',
+            borderTop: '1px solid var(--border-warm)',
+          }}
+        >
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-medium" style={{ color: 'var(--ink-soft)' }}>
+              {partnerMember?.online
+                ? t(lang, '🎐 五声风铃 · 轻点与 TA 合奏', '🎐 Pentatonic Chimes · Play together')
+                : t(lang, '🎐 五声风铃 · 随便点都好听', '🎐 Pentatonic Chimes · Every note harmonizes')}
+            </span>
+            <button
+              type="button"
+              onClick={() => setChimeOpen(false)}
+              className="text-xs cursor-pointer"
+              style={{ color: 'var(--ink-faint)' }}
+            >
+              {t(lang, '收起', 'Hide')}
+            </button>
+          </div>
+          <div className="grid grid-cols-5 gap-1.5" role="group" aria-label={t(lang, '五声风铃音键', 'Pentatonic wind chime notes')}>
+            {PENTATONIC_KEYS.map((keyMeta, idx) => {
+              const isPulsing = chimePulse?.note === idx;
+              const pulseColor = chimePulse?.isSelf ? 'var(--terracotta)' : 'var(--sage)';
+              return (
+                <button
+                  key={keyMeta.en}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic(8);
+                    onPlayChimeNote(idx);
+                  }}
+                  aria-label={t(lang, `风铃音 ${keyMeta.zh} (${keyMeta.en})`, `Chime note ${keyMeta.en}`)}
+                  className="min-h-[48px] rounded-2xl flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-all active:scale-95"
+                  style={{
+                    backgroundColor: isPulsing
+                      ? chimePulse?.isSelf
+                        ? 'var(--amber-soft)'
+                        : 'var(--sage-soft)'
+                      : 'var(--bg-card)',
+                    border: `1.5px solid ${isPulsing ? pulseColor : 'var(--border-warm)'}`,
+                    boxShadow: isPulsing ? `0 0 0 3px ${chimePulse?.isSelf ? 'rgba(218,165,92,0.25)' : 'rgba(91,134,112,0.28)'}` : 'none',
+                  }}
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-full transition-transform"
+                    style={{
+                      backgroundColor: keyMeta.tone,
+                      transform: isPulsing ? 'scale(1.35)' : 'scale(1)',
+                    }}
+                  />
+                  <span className="text-xs font-semibold" style={{ color: 'var(--ink)' }}>
+                    {lang === 'zh' ? keyMeta.zh : keyMeta.en}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Progressive Disclosure Window Decor Toolbar (Sky / Scene / Festive + Daily Bloom Note) */}
       {decorOpen && (

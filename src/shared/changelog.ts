@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.16.1';
+export const APP_VERSION = 'v2.17';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,22 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.17',
+    date: '2026-12-23',
+    titleZh: '窗台纸船留痕 · 并肩星光回响 · 五声风铃合奏',
+    titleEn: 'Paper boat traces, sky starlight echoes & pentatonic wind chimes',
+    itemsZh: [
+      '窗台具象化留痕：对方留下未读留言条时，窗台会停一只轻摇的手绘小纸船；慢递信到期会亮起火漆小信封，今日签邀请会垂下小签条，推门一眼可见、轻点直达。',
+      '双人并肩微光与窗景星光回响：两人同时在线时，窗拱内泛起温柔流萤与暖光；轻点窗外天空会在指尖荡开同步星光涟漪与清澈呼唤泛音。',
+      '不会弹错的五声风铃合奏：轻点窗台右上角音符（或玻璃风铃）展开宫商角徵羽 5 枚风铃片，闭眼随手点都和谐治愈，两人在线时实时合奏。',
+    ],
+    itemsEn: [
+      'Tangible sill traces: an unread partner note arrives as a gently rocking origami paper boat, an unlocked time capsule glows as a wax-sealed envelope, and a fortune invite hangs as a soft slip.',
+      'Side-by-side presence glow & sky echoes: when both of you are here, soft fireflies and warm light fill the window; tap open sky anywhere to send a synced starlight ripple and gentle harmonic call.',
+      'Zero-wrong-note pentatonic wind chimes: open the collapsible 5-note chime bar (C/D/E/G/A) to play soothing harmonies solo or duet live across both windows.',
+    ],
+  },
   {
     version: 'v2.16.1',
     date: '2026-12-23',

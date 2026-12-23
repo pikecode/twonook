@@ -62,7 +62,15 @@ export type WindowSceneId = 'hills' | 'sunset' | 'moonlake' | 'meteors' | 'city'
 
 export type FestiveThemeId = 'none' | 'christmas';
 
-export type SillPokeTarget = 'lamp' | 'tea' | 'chime' | 'aroma' | 'vinyl' | 'tree';
+export type SillPokeTarget =
+  | 'lamp'
+  | 'tea'
+  | 'chime'
+  | 'aroma'
+  | 'vinyl'
+  | 'tree'
+  | 'echo'
+  | 'chime_note';
 
 export type ReactionId = 'heart' | 'leaf' | 'sparkle' | 'laugh';
 
@@ -266,6 +274,9 @@ export interface SillPokeEvent {
   byName: string;
   at: number;
   lampOn?: boolean;
+  x?: number;
+  y?: number;
+  note?: number;
 }
 
 export interface TimeCapsule {
@@ -606,6 +617,9 @@ export type ClientMessage =
   | {
       type: 'poke_sill';
       target: SillPokeTarget;
+      x?: number;
+      y?: number;
+      note?: number;
     }
   | {
       type: 'set_window_scene';
