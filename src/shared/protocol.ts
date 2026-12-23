@@ -105,7 +105,9 @@ export type FeatureMetricKey =
   | 'wellness'
   | 'care'
   | 'sill_echo'
-  | 'chime';
+  | 'chime'
+  | 'gifts'
+  | 'love36';
 
 export interface DailyFunnelRow {
   day: string;
@@ -447,6 +449,59 @@ export interface BucketItem {
   doneAt?: number;
   doneByName?: string;
   memoryNote?: string;
+  /** Gift blindly drawn from partner's hidden wishlist upon completing this item */
+  drawnGiftId?: string;
+  drawnGiftTitle?: string;
+}
+
+export type GiftWishStatus = 'hidden' | 'drawn' | 'revealed' | 'exchanged';
+
+export interface GiftWishItem {
+  id: string;
+  ownerId: string;
+  ownerName: string;
+  /** Empty string when status === 'hidden' and viewer !== ownerId (server-masked) */
+  title: string;
+  note?: string;
+  masked?: boolean;
+  status: GiftWishStatus;
+  createdAt: number;
+  revealedAt?: number;
+  exchangedAt?: number;
+  drawnById?: string;
+  drawnByName?: string;
+  drawnReason?: string;
+}
+
+export type AnniversaryKind = 'met' | 'birthday' | 'valentine' | 'custom';
+
+export interface AnniversaryItem {
+  id: string;
+  kind: AnniversaryKind;
+  title: string;
+  /** ISO date YYYY-MM-DD */
+  date: string;
+  repeatYearly: boolean;
+  createdBy: string;
+  createdAt: number;
+}
+
+export interface GiftExchangeState {
+  /** Member IDs who confirmed ready to reveal & exchange gifts in person */
+  readyIds: string[];
+  revealedAt?: number | null;
+  exchangedAt?: number | null;
+  occasionTitle?: string;
+}
+
+export interface Love36State {
+  /** Question IDs (1..36) where both members have answered and answers are revealed */
+  revealedIds: number[];
+  /** Map of String(questionId) -> memberIds who have submitted */
+  submittedBy: Record<string, string[]>;
+  /** Map of String(questionId) -> memberId -> answer text (partner answer masked until revealed) */
+  answers: Record<string, Record<string, string>>;
+  updatedAt: number;
 }
 
 export interface SyncHoldState {
@@ -548,6 +603,11 @@ export interface RoomSnapshot {
   workoutSession?: WorkoutSessionState | null;
   workoutLogs?: WorkoutLogItem[];
   mealLogs?: MealLogItem[];
+  metDate?: string | null;
+  giftWishlist?: GiftWishItem[];
+  anniversaries?: AnniversaryItem[];
+  giftExchange?: GiftExchangeState;
+  love36?: Love36State;
 }
 
 export interface CreateRoomRequest {
@@ -888,6 +948,57 @@ export type ClientMessage =
   | {
       type: 'presence_state';
       state: 'active' | 'idle';
+    }
+  | {
+      type: 'set_met_date';
+      date: string | null;
+    }
+  | {
+      type: 'gift_add';
+      title: string;
+      note?: string;
+      requestId?: string;
+    }
+  | {
+      type: 'gift_delete';
+      giftId: string;
+    }
+  | {
+      type: 'gift_draw_for_bucket';
+      bucketItemId: string;
+      requestId?: string;
+    }
+  | {
+      type: 'gift_mark_exchanged';
+      giftId: string;
+    }
+  | {
+      type: 'gift_exchange_ready';
+      ready?: boolean;
+      occasionTitle?: string;
+    }
+  | {
+      type: 'gift_exchange_complete';
+    }
+  | {
+      type: 'gift_exchange_reset';
+    }
+  | {
+      type: 'anniversary_add';
+      kind: AnniversaryKind;
+      title: string;
+      date: string;
+      repeatYearly?: boolean;
+      requestId?: string;
+    }
+  | {
+      type: 'anniversary_delete';
+      anniversaryId: string;
+    }
+  | {
+      type: 'love36_answer';
+      questionId: number;
+      answer: string;
     }
   | {
       type: 'ping';

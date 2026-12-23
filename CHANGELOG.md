@@ -4,6 +4,20 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.20] - 2026-12-23（待发布 · 本地全量回归已通过）
+
+- **全屏烟花与流星雨特效修复**（`SyncBurstOverlay.tsx`）：
+  - 将烟花爆点分布扩展至全屏中段多波次绽放、流星雨覆盖全屏 8 档纵深并补齐窗口 resize 监听与柔和暮色半透明底幕，彻底解决此前仅贴顶渲染且浅色模式下不易察觉的问题，达到与初雪同等的全屏沉浸惊喜。
+- **反 KPI 阶段陪伴里程碑引擎**（`milestones.ts`、`protocol.ts`、`NookRoom.ts`）：
+  - 核心玩法 Day 1 全开放，按真实相伴天数（支持设置 `metDate` 真实相识日或默认建房日，只增不减、零断签惩罚）在 **7 天 / 30 天 / 90 天** 逐步解锁「秘密礼物清单 & 小事清单盲抽」、「纪念日见面交换礼物仪式 & 36 问第三阶」、「三月长情徽章」；老情侣填入真实相识日即刻点亮对应阶段。
+- **秘密礼物清单 + 纪念日庆祝与线下交换 + 小事清单盲抽**（`GiftWishlistCard.tsx`、`BucketListCard.tsx`、`NookRoom.ts`、`RoomView.tsx`）：
+  - 双方私密写下礼物心愿（`buildSnapshotFor` 服务端严格脱敏，未盲抽/未揭晓前对对方不返回 `title`/`note`）；
+  - 勾掉一条「一起想做的小事清单」后，可一键从对方保密清单中随机盲抽 1 份礼物（每条小事限抽 1 份，其余仍保持严格保密）；
+  - 自动推算相识满 1 个月（30 天）、100 天、周年及自定义生日/情人节，当天在窗台顶部呈现庆祝条（一键放全屏烟花 + 跳转交换礼物），支持线下见面时两人同时确认开启「见面交换礼物揭晓仪式」并记录已交换。
+- **爱人问答 36 问（3 阶星光旅程 + 纪念卡导出）**（`love36.ts`、`Love36Panel.tsx`、`polaroidExport.ts`、`RoomView.tsx`）：
+  - 懒加载完整 36 道双语 Arthur Aron 经典问答（3 阶 × 12 题，首屏 0 字节负担），服务端严格按题号盲答脱敏、双方提交后同时点亮星光网格；支持答完本阶提前解锁下一阶，并可一键导出 `1080×1440`《我们的 36 问星光纪念卡》PNG。
+- **自动化验证**：`tests/unit.test.mjs` 扩至 12/12 通过（新增里程碑/纪念日推算与 36 问结构单测），`scripts/regression.mjs` 新增 `verifyV220GiftsLove36Milestones`（全量 35 项回归含服务端保密脱敏、小事盲抽、双人见面揭晓、36 问盲答、全屏烟花画布尺寸及 `390×844` 零横向溢出验证）。
+
 ## [v2.19] - 2026-12-23（已上线）
 
 - **零 PII 匿名功能热度、分氛围漏斗与 D7 留存决策看板**（`returnWindow.ts`、`protocol.ts`、`NookRoom.ts`、`hallwayFeedback.ts`、`AdminFeedbackView.tsx`）：
