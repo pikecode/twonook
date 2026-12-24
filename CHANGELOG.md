@@ -6,9 +6,9 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ## [v2.23.1] - 2026-12-24（已上线）
 
-- **圣诞限定「送个苹果 / 平安果」**（`src/shared/protocol.ts`、`src/shared/i18n.ts`、`src/worker/NookRoom.ts`、`NudgeAnimations.tsx`、`QuietPresencePanel.tsx`、`WindowsillStage.tsx`）：
+- **圣诞限定「送个苹果 × 两人一起分吃平安果」**（`src/shared/protocol.ts`、`src/shared/i18n.ts`、`src/worker/NookRoom.ts`、`NudgeAnimations.tsx`、`QuietPresencePanel.tsx`、`WindowsillStage.tsx`、`RoomView.tsx`）：
   - 开启圣诞装扮（12 月默认开启）时，全关系 6 种氛围的指尖微碰栏第一位自动替换为手绘「🍎 送个苹果」；
-  - 发出或收到时播放带金色丝带与星光闪烁的专属全屏平安果动画，并在圣诞窗台的小圣诞树旁摆上一颗同步可见的小红苹果。
+  - 发出后在圣诞窗台小圣诞树旁摆上可点击的平安果：先点的人咬下第一口（苹果显示可爱缺口），另一半留给对方，双方都点过后触发「一起分吃完了这颗平安果」温柔庆祝。
 
 ## [v2.23] - 2026-12-24（已上线）
 

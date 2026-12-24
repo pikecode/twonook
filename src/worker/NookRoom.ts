@@ -27,6 +27,7 @@ import type {
   CatAccessoryId,
   CatCompanionState,
   CatPetEvent,
+  ChristmasAppleState,
   ClientMessage,
   DailyFortuneState,
   DoodleBoardId,
@@ -197,6 +198,7 @@ const VALID_SILL_TARGETS = new Set<SillPokeTarget>([
   'aroma',
   'vinyl',
   'tree',
+  'apple',
   'echo',
   'chime_note',
 ]);
@@ -1113,6 +1115,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       recentNudge: this.getRecentNudge(),
       recentCatPet: this.getRecentCatPet(),
       recentSillPoke: this.getRecentSillPoke(),
+      christmasApple: this.getKV<ChristmasAppleState>('christmas_apple'),
       quizRound,
       quizHistory: this.getQuizHistory(),
       seenQuizQuestionIds: this.getSeenQuizQuestionIds(),
@@ -2334,6 +2337,17 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         };
         nudgeEvent = event;
         this.setKV('recent_nudge', event);
+        if (msg.nudgeId === 'apple') {
+          const prevApple = this.getKV<ChristmasAppleState>('christmas_apple');
+          this.setKV('christmas_apple', {
+            active: true,
+            bittenByIds: [],
+            sentByName: sender.nickname,
+            sharedCount: prevApple?.sharedCount ?? 0,
+            updatedAt: now,
+          } satisfies ChristmasAppleState);
+          this.broadcastSnapshots();
+        }
         this.broadcastToAll({ type: 'nudge', event, warmthPoints });
         break;
       }
@@ -2361,10 +2375,39 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         const sender = members.find((m) => m.id === memberId);
         if (!sender) break;
         let nextLampOn: boolean | undefined;
+        let appleStage: SillPokeEvent['appleStage'];
+        let shouldBroadcastSnapshot = false;
         if (msg.target === 'lamp') {
           nextLampOn = !(meta.lampOn ?? true);
           meta.lampOn = nextLampOn;
           this.setKV('meta', meta);
+          shouldBroadcastSnapshot = true;
+        } else if (msg.target === 'apple') {
+          const prevApple = this.getKV<ChristmasAppleState>('christmas_apple');
+          if (!prevApple?.active) break;
+          if (prevApple.bittenByIds.includes(memberId)) {
+            appleStage = 'waiting_partner';
+          } else {
+            const nextBitten = [...prevApple.bittenByIds, memberId];
+            if (nextBitten.length >= 2) {
+              appleStage = 'shared_done';
+              this.setKV('christmas_apple', {
+                active: false,
+                bittenByIds: [],
+                sentByName: prevApple.sentByName,
+                sharedCount: (prevApple.sharedCount ?? 0) + 1,
+                updatedAt: now,
+              } satisfies ChristmasAppleState);
+            } else {
+              appleStage = 'first_bite';
+              this.setKV('christmas_apple', {
+                ...prevApple,
+                bittenByIds: nextBitten,
+                updatedAt: now,
+              } satisfies ChristmasAppleState);
+            }
+            shouldBroadcastSnapshot = true;
+          }
         }
         const clampUnit = (v: unknown, min: number, max: number): number | undefined =>
           typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : undefined;
@@ -2379,6 +2422,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           byName: sender.nickname,
           at: now,
           lampOn: nextLampOn,
+          appleStage,
           x: msg.target === 'echo' ? clampUnit(msg.x, 0.08, 0.92) : undefined,
           y: msg.target === 'echo' ? clampUnit(msg.y, 0.08, 0.78) : undefined,
           note: msg.target === 'echo' || msg.target === 'chime_note' ? note : undefined,
@@ -2386,7 +2430,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         sillPoked = event;
         this.setKV('recent_sill_poke', event);
         this.broadcastToAll({ type: 'sill_poked', event });
-        if (msg.target === 'lamp') {
+        if (shouldBroadcastSnapshot) {
           this.broadcastSnapshots();
         }
         break;

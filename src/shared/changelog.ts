@@ -13,15 +13,15 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
     version: 'v2.23.1',
     date: '2026-12-24',
-    titleZh: '圣诞限定「送个苹果」：隔空递一颗亮晶晶的平安果',
-    titleEn: 'Christmas Peace Apple: send a warm apple across the windowsill',
+    titleZh: '圣诞限定「送个苹果 × 一起吃平安果」：隔空分吃一颗平安果',
+    titleEn: 'Christmas Peace Apple: send and share an apple bite by bite',
     itemsZh: [
-      '开启「圣诞装扮」时（12 月默认开启），指尖微碰栏第一位自动出现「🍎 送个苹果」，一键即可把祝福送给对方。',
-      '对方收到时会绽放手绘平安果与金色星光全屏动效，同时一颗红彤彤的平安果会安静摆在你们窗台的小圣诞树旁。',
+      '开启「圣诞装扮」时（12 月默认开启），指尖微碰栏第一位自动出现「🍎 送个苹果」，送出后会落在两人窗台的小圣诞树旁。',
+      '轻点窗台上的平安果即可咬第一口（苹果会露出缺口，把另一半甜留给对方），等 TA 也点一下就能一起分吃完，弹出温柔祝福。',
     ],
     itemsEn: [
-      'When Christmas theme is active (default in December), “Peace apple” appears first in your gentle nudge row.',
-      'Sending an apple triggers a full-screen glowing Peace Apple celebration and places a cute hand-drawn apple beside the mini Christmas tree on your sill.',
+      'When Christmas theme is active (default in December), “Peace apple” appears first in your gentle nudge row and places a glossy apple on your sill.',
+      'Tap the apple on the sill to take the first bite (saving the second half for your +1) until both of you finish sharing it together.',
     ],
   },
   {
