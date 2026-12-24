@@ -82,6 +82,7 @@ export type SillPokeTarget =
   | 'aroma'
   | 'vinyl'
   | 'tree'
+  | 'apple'
   | 'echo'
   | 'chime_note';
 
@@ -320,9 +321,18 @@ export interface SillPokeEvent {
   byName: string;
   at: number;
   lampOn?: boolean;
+  appleStage?: 'first_bite' | 'shared_done' | 'waiting_partner';
   x?: number;
   y?: number;
   note?: number;
+}
+
+export interface ChristmasAppleState {
+  active: boolean;
+  bittenByIds: string[];
+  sentByName?: string;
+  sharedCount: number;
+  updatedAt: number;
 }
 
 export interface CapsuleReply {
@@ -614,6 +624,7 @@ export interface RoomSnapshot {
   recentNudge: NudgeEvent | null;
   recentCatPet?: CatPetEvent | null;
   recentSillPoke?: SillPokeEvent | null;
+  christmasApple?: ChristmasAppleState | null;
   quizRound?: QuizRoundState | null;
   quizHistory?: QuizHistoryItem[];
   /** Permanent deduplicated list of all 5-round quiz question IDs ever answered in this room */

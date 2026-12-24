@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { MOODS, t } from '@shared/i18n';
 import type {
   CatCompanionState,
+  ChristmasAppleState,
   FestiveThemeId,
   Lang,
   MoodId,
@@ -65,7 +66,7 @@ interface WindowsillStageProps {
   lampOn?: boolean;
   windowScene?: WindowSceneId;
   festiveTheme?: FestiveThemeId;
-  hasPeaceApple?: boolean;
+  christmasApple?: ChristmasAppleState | null;
   serverClockOffset?: number;
   partnerLocalActiveAt?: number | null;
   partnerDrawing?: boolean;
@@ -181,7 +182,7 @@ export function WindowsillStage({
   lampOn = true,
   windowScene = 'hills',
   festiveTheme = 'none',
-  hasPeaceApple = false,
+  christmasApple = null,
   serverClockOffset = 0,
   partnerLocalActiveAt = null,
   partnerDrawing = false,
@@ -1551,9 +1552,27 @@ export function WindowsillStage({
               <path d="M551 190.5 L552 192 L553 190.5" fill="none" stroke="#C07A58" strokeWidth="1.2" strokeLinecap="round" />
             </g>
           )}
-          {/* Christmas Special: Hand-Drawn Mini Tabletop Christmas Tree (Clickable!) */}
-          {isChristmas && hasPeaceApple && (
-            <g aria-label={t(lang, '窗台上的平安果', 'Peace apple on the sill')}>
+          {/* Christmas Special: Clickable Shared Peace Apple on the Wooden Sill */}
+          {isChristmas && christmasApple?.active && (
+            <g
+              onClick={() => {
+                triggerHaptic(12);
+                markSillTipSeen();
+                onPokeSill('apple');
+              }}
+              role="button"
+              tabIndex={0}
+              aria-label={t(lang, '一起吃窗台平安果', 'Eat a bite of the Peace Apple together')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  triggerHaptic(12);
+                  markSillTipSeen();
+                  onPokeSill('apple');
+                }
+              }}
+              className="cursor-pointer focus:outline-none"
+            >
               <ellipse cx="516" cy="218" rx="9" ry="2.2" fill="rgba(44,42,39,0.18)" />
               <path d="M516 202 C516 199 518 197 520 196.5" fill="none" stroke="#6E4E35" strokeWidth="1.5" strokeLinecap="round" />
               <path d="M516.8 199.6 C520.2 197 523.5 198.2 523 200.6 C520.4 201.8 518 201.2 516.8 199.6 Z" fill="#5D846D" stroke="#385644" strokeWidth="0.9" />
@@ -1564,8 +1583,18 @@ export function WindowsillStage({
                 strokeWidth="1.2"
               />
               <path d="M510.6 207.4 C510 209 510 211 510.8 212.2" fill="none" stroke="#FCE5DD" strokeWidth="1.4" strokeLinecap="round" />
+              {/* Half-eaten creamy apple flesh bite mark after the first partner takes a bite */}
+              {christmasApple.bittenByIds.length >= 1 && (
+                <path
+                  d="M522.8 204.6 C520.2 205.8 519.6 208.2 520.4 210.4 C519.4 212.2 520.4 214.4 522.6 214.8 C524.4 212.8 525.2 208.2 522.8 204.6 Z"
+                  fill="#FDF4DF"
+                  stroke="#D9B684"
+                  strokeWidth="0.9"
+                />
+              )}
             </g>
           )}
+          {/* Christmas Special: Hand-Drawn Mini Tabletop Christmas Tree (Clickable!) */}
           {isChristmas && (
             <g
               onClick={handleTapTree}

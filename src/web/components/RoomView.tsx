@@ -547,6 +547,29 @@ export function RoomView({
         bubble = isSelf
           ? t(lang, '点亮了窗台小圣诞树 · 叮叮当~ 🎄', 'Sparkled the Christmas tree · jingle~ 🎄')
           : t(lang, `${event.byName} 轻点了窗台小圣诞树 · 圣诞快乐 🎄`, `${event.byName} sparkled the Christmas tree 🎄`);
+      } else if (event.target === 'apple') {
+        if (event.appleStage === 'shared_done') {
+          audioEngine.playGentleChime('reveal');
+          triggerHaptic([18, 36, 24]);
+          bubble = t(
+            lang,
+            '🍎 两人一起分吃完了这颗平安果，祝你们平平安安！',
+            '🍎 Finished sharing the Peace Apple together — peace & warmth!'
+          );
+        } else if (event.appleStage === 'waiting_partner') {
+          if (!isSelf) return;
+          bubble = t(lang, '🍎 你咬过啦，把另一半甜留给 TA 吧~', '🍎 Saving the second half for your +1~');
+        } else {
+          audioEngine.playGentleChime('nudge');
+          triggerHaptic(14);
+          bubble = isSelf
+            ? t(lang, '咬了一口甜脆平安果，留另一半给 TA 🍎', 'Took a sweet first bite — saving half for +1 🍎')
+            : t(
+                lang,
+                `${event.byName} 咬了一口平安果，把另一半留给了你 🍎（点窗台苹果一起吃掉）`,
+                `${event.byName} took a bite of the Peace Apple and saved half for you 🍎 (tap it on the sill!)`
+              );
+        }
       } else {
         audioEngine.playGentleChime('nudge');
         bubble = isSelf
@@ -1865,7 +1888,7 @@ export function RoomView({
             lampOn={snapshot.lampOn ?? true}
             windowScene={snapshot.windowScene ?? 'hills'}
             festiveTheme={snapshot.festiveTheme ?? 'none'}
-            hasPeaceApple={snapshot.recentNudge?.nudgeId === 'apple'}
+            christmasApple={snapshot.christmasApple ?? null}
             serverClockOffset={serverClockOffset}
             partnerLocalActiveAt={partnerLocalActiveAt}
             partnerDrawing={Boolean(remoteCursor)}
