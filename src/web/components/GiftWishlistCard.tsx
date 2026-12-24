@@ -13,9 +13,11 @@ import type {
   RoomMember,
 } from '@shared/protocol';
 import { audioEngine } from '@web/lib/audioEngine';
+import { downloadAnniversaryIcs } from '@web/lib/calendarExport';
 import { triggerHaptic } from '@web/lib/storage';
 import {
   CalendarHeart,
+  CalendarPlus,
   Check,
   ChevronDown,
   ChevronUp,
@@ -458,13 +460,33 @@ export function GiftWishlistCard({
 
             {upcomingCelebration && todayCelebrations.length === 0 && (
               <div
-                className="rounded-xl px-3 py-2 text-xs flex items-center justify-between gap-2"
+                className="rounded-xl px-3 py-2 text-xs flex items-center justify-between gap-2 flex-wrap"
                 style={{ backgroundColor: 'var(--amber-soft)', color: 'var(--amber)' }}
               >
                 <span>
                   🗓 {t(lang, `距离「${upcomingCelebration.titleZh}」还有 ${upcomingCelebration.daysUntil} 天`, `${upcomingCelebration.daysUntil}d until ${upcomingCelebration.titleEn}`)}
                 </span>
-                <span className="text-[11px] opacity-80">{upcomingCelebration.date}</span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-[11px] opacity-80">{upcomingCelebration.date}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      downloadAnniversaryIcs({
+                        id: upcomingCelebration.id,
+                        title: t(lang, upcomingCelebration.titleZh, upcomingCelebration.titleEn),
+                        date: upcomingCelebration.date,
+                        repeatYearly: !upcomingCelebration.id.startsWith('auto-met-30') && !upcomingCelebration.id.startsWith('auto-met-100'),
+                        roomUrl: typeof window !== 'undefined' ? window.location.href.split('#')[0] : 'https://twonook.com',
+                        lang,
+                      });
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold cursor-pointer"
+                    style={{ backgroundColor: 'rgba(255,255,255,0.65)', color: 'var(--amber)' }}
+                  >
+                    <CalendarPlus className="w-3 h-3" />
+                    {t(lang, '写入日历', 'Calendar')}
+                  </button>
+                </div>
               </div>
             )}
 
@@ -551,6 +573,25 @@ export function GiftWishlistCard({
                     <span className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>
                       {item.date}
                     </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadAnniversaryIcs({
+                          id: item.id,
+                          title: item.title,
+                          date: item.date,
+                          repeatYearly: true,
+                          roomUrl: typeof window !== 'undefined' ? window.location.href.split('#')[0] : 'https://twonook.com',
+                          lang,
+                        })
+                      }
+                      aria-label={t(lang, '写入系统日历提醒', 'Add to calendar')}
+                      title={t(lang, '写入系统日历', 'Add to calendar')}
+                      className="cursor-pointer opacity-70 hover:opacity-100"
+                      style={{ color: 'var(--sage)' }}
+                    >
+                      <CalendarPlus className="w-3 h-3" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => onDeleteAnniversary(item.id)}

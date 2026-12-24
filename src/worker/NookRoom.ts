@@ -124,7 +124,17 @@ interface WsAttachment {
 
 const VALID_CAT_ACCESSORIES = new Set<CatAccessoryId>(['none', 'scarf', 'bow', 'glasses', 'santa']);
 const VALID_VIBES = new Set<RelationshipVibe>(['couple', 'besties', 'study', 'justus', 'icebreaker', 'family']);
-const VALID_MOODS = new Set<MoodId>(['busy', 'slacking', 'rain', 'sleepy', 'none']);
+const VALID_MOODS = new Set<MoodId>([
+  'busy',
+  'slacking',
+  'rain',
+  'sleepy',
+  'home',
+  'commuting',
+  'low_battery',
+  'resting',
+  'none',
+]);
 const VALID_NUDGES = new Set<NudgeId>([
   'missing',
   'hug',

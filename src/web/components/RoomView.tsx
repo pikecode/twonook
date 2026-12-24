@@ -15,8 +15,9 @@ import type {
 import { hasCapsuleNeedingAttention } from '@shared/capsule';
 import { getUnlockedStageIndex, WINDOWSILL_MILESTONES } from '@shared/windowsill';
 import { computeCompanionMilestones, evaluateAnniversaries } from '@shared/milestones';
+import { getTodayKey } from '@shared/dailyContent';
 import { audioEngine } from '@web/lib/audioEngine';
-import type { ExportedPolaroid } from '@web/lib/polaroidExport';
+import { generateAnniversaryPolaroid, type ExportedPolaroid } from '@web/lib/polaroidExport';
 import {
   backupRecoveredSeat,
   loadVaultCode,
@@ -36,6 +37,7 @@ import {
   updateRecentRoomLabel,
 } from '@web/lib/storage';
 import { useNookSocket } from '@web/lib/useNookSocket';
+import { updateAppBadge, usePwaInstallGuide } from '@web/lib/pwaInstall';
 import {
   Activity,
   BookHeart,
@@ -51,11 +53,13 @@ import {
   RefreshCw,
   Settings,
   Share2,
+  Smartphone,
   Sparkles,
   Sun,
   Timer,
   Volume2,
   WifiOff,
+  X,
   Zap,
 } from 'lucide-react';
 import type { RemoteCursorState } from './DoodleWallPanel';
@@ -257,6 +261,9 @@ export function RoomView({
   const [hasUnseenLiveWhisper, setHasUnseenLiveWhisper] = useState(false);
   const [hasUnseenWallNote, setHasUnseenWallNote] = useState(false);
   const [connectTimedOut, setConnectTimedOut] = useState(false);
+  const pwaInstall = usePwaInstallGuide();
+  const [showPwaSteps, setShowPwaSteps] = useState(false);
+  const attentionCountRef = useRef(0);
   const [customLabel, setCustomLabel] = useState<string>(
     () => loadRecentRooms().find((r) => r.roomId === roomId.toLowerCase())?.customLabel ?? ''
   );
@@ -1178,6 +1185,45 @@ export function RoomView({
     }
   }, [error?.code, roomId]);
 
+  const { today: preTodayCelebrations } = snapshot
+    ? evaluateAnniversaries(
+        snapshot.anniversaries ?? [],
+        snapshot.metDate ?? null,
+        snapshot.serverNow ?? Date.now()
+      )
+    : { today: [] };
+  const todayFirstCelebration = preTodayCelebrations[0] ?? null;
+  const todayCelebrationKey =
+    snapshot && todayFirstCelebration
+      ? `twonook:celebrated:${roomId}:${todayFirstCelebration.id}:${getTodayKey(snapshot.serverNow ?? Date.now())}`
+      : null;
+
+  useEffect(() => {
+    if (!snapshot || snapshot.members.length < 2 || !todayCelebrationKey) return;
+    try {
+      if (window.localStorage.getItem(todayCelebrationKey)) return;
+      window.localStorage.setItem(todayCelebrationKey, '1');
+    } catch {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      audioEngine.playGentleChime('jingle');
+      audioEngine.playGentleChime('reveal');
+      triggerHaptic([24, 40, 28, 40, 36]);
+      setSyncBurstState({
+        count: Date.now(),
+        effect: 'fireworks',
+        preview: false,
+      });
+      window.setTimeout(() => setSyncBurstState(null), 5000);
+    }, 850);
+    return () => window.clearTimeout(timer);
+  }, [snapshot?.members.length, todayCelebrationKey]);
+
+  useEffect(() => {
+    updateAppBadge(attentionCountRef.current);
+  });
+
   const handleCompleteFocus = useCallback(() => {
     send({ type: 'set_focus', action: 'complete' });
     audioEngine.playGentleChime('reveal');
@@ -1378,6 +1424,7 @@ export function RoomView({
       snapshot.dailyFortune.invitedBy !== selfId &&
       !snapshot.dailyFortune.drawnByIds.includes(selfId)
   );
+  const selfMember = snapshot.members.find((m) => m.id === selfId);
   const partnerMember = snapshot.members.find((m) => m.id !== selfId);
   const unlockedStageCount = getUnlockedStageIndex(snapshot.warmthPoints) + 1;
 
@@ -1456,6 +1503,16 @@ export function RoomView({
       dot: hasUnlockedCapsule || exchangeNeedsMe || todayCelebrations.length > 0,
     },
   ];
+  attentionCountRef.current = [
+    hasUnseenLiveWhisper,
+    quizNeedsMyAnswer,
+    singleNeedsMyAnswer,
+    love36NeedsMe,
+    pictionaryNeedsMe,
+    gomokuNeedsMe,
+    hasUnlockedCapsule,
+    exchangeNeedsMe,
+  ].filter(Boolean).length;
 
   const playActivityItems = [
     { id: 'quiz' as const, icon: Zap, zh: '5 连测', en: '5-Q Sync', dot: quizNeedsMyAnswer },
@@ -2039,7 +2096,7 @@ export function RoomView({
                   {t(lang, todayCelebrations[0].subtitleZh, todayCelebrations[0].subtitleEn)}
                 </p>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
                 <button
                   type="button"
                   onClick={triggerCelebrationFireworks}
@@ -2048,6 +2105,29 @@ export function RoomView({
                 >
                   🎆 {t(lang, '放烟花', 'Fireworks')}
                 </button>
+                {selfMember && partnerMember && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const card = generateAnniversaryPolaroid({
+                        title: t(lang, todayCelebrations[0].titleZh, todayCelebrations[0].titleEn),
+                        subtitle: t(lang, todayCelebrations[0].subtitleZh, todayCelebrations[0].subtitleEn),
+                        date: todayCelebrations[0].date,
+                        daysTogether: companionMilestones.daysTogether,
+                        memberAName: selfMember.nickname,
+                        memberAAvatar: selfMember.avatar,
+                        memberBName: partnerMember.nickname,
+                        memberBAvatar: partnerMember.avatar,
+                        lang,
+                      });
+                      if (card) setPolaroidPreview(card);
+                    }}
+                    className="min-h-[36px] px-3 rounded-xl text-xs font-semibold cursor-pointer"
+                    style={{ backgroundColor: 'var(--bg-card)', color: 'var(--terracotta)' }}
+                  >
+                    🎂 {t(lang, '纪念卡', 'Keepsake')}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleSwitchTab('memories')}
@@ -2563,6 +2643,8 @@ export function RoomView({
                 } else if (target === 'play-free') {
                   handleSelectPlayActivity('free');
                   handleSwitchTab('play');
+                } else if (target === 'memories-capsule') {
+                  document.getElementById('nook-capsule-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 }
               }}
             />
@@ -2654,6 +2736,84 @@ export function RoomView({
                 handleSwitchTab('play');
               }}
             />
+
+            {!pwaInstall.standalone &&
+              !pwaInstall.dismissed &&
+              (snapshot.members.length >= 2 ||
+                snapshot.wallNotes.length > 0 ||
+                (snapshot.timeCapsules?.length ?? 0) > 0 ||
+                (snapshot.quizHistory?.length ?? 0) > 0) && (
+                <div
+                  className="nook-card rounded-[20px] p-3.5 sm:p-4 space-y-2.5"
+                  style={{
+                    backgroundColor: 'var(--bg-card)',
+                    border: '1px solid var(--border-warm)',
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
+                        style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}
+                      >
+                        <Smartphone className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold truncate" style={{ color: 'var(--ink)' }}>
+                          {t(lang, '把角落放到手机桌面 · 1 秒直达', 'Pin this nook to your Home Screen')}
+                        </p>
+                        <p className="text-[11px] truncate" style={{ color: 'var(--ink-soft)' }}>
+                          {t(lang, '不用找链接，像 App 一样点开就到窗台', 'Open straight into your window without searching links')}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (pwaInstall.canNativeInstall) {
+                            const res = await pwaInstall.triggerNativeInstall();
+                            if (res === 'unavailable') setShowPwaSteps((v) => !v);
+                          } else {
+                            setShowPwaSteps((v) => !v);
+                          }
+                        }}
+                        className="min-h-[34px] px-3 rounded-xl text-xs font-semibold cursor-pointer"
+                        style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                      >
+                        {t(lang, '放到桌面', 'Add shortcut')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={pwaInstall.dismiss}
+                        aria-label={t(lang, '暂不需要', 'Dismiss')}
+                        className="w-8 h-8 rounded-full flex items-center justify-center cursor-pointer opacity-60 hover:opacity-100"
+                        style={{ color: 'var(--ink-soft)' }}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  {showPwaSteps && (
+                    <div
+                      className="rounded-xl px-3 py-2 text-xs leading-relaxed"
+                      style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
+                    >
+                      {pwaInstall.isIos
+                        ? t(
+                            lang,
+                            'Safari 操作：点屏幕底部（或右上角）的「分享 ↑」图标 → 往下滑选择「添加到主屏幕」即可。',
+                            'On iPhone/iPad Safari: tap the Share button ↑ → scroll down and choose “Add to Home Screen”.'
+                          )
+                        : t(
+                            lang,
+                            '浏览器菜单里点击「添加到主屏幕 / 安装应用」，即可在桌面生成独立角落图标。',
+                            'Open your browser menu and tap “Install app” or “Add to Home Screen” to create a shortcut icon.'
+                          )}
+                    </div>
+                  )}
+                </div>
+              )}
           </Suspense>
         </div>
         )}

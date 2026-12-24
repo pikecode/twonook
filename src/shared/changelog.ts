@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.22';
+export const APP_VERSION = 'v2.23';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,22 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.23',
+    date: '2026-12-24',
+    titleZh: '生活轻报备 × 纪念日推门惊喜 × 日历与桌面直达',
+    titleEn: 'Life check-in moods, anniversary auto-celebration & Home Screen shortcut',
+    itemsZh: [
+      '新增「生活轻报备」状态标签：在「听雨/发呆/正在忙/有点困」之外，新增「刚到家 / 在路上 / 快没电了 / 准备睡了」4 个无监控感日常状态，推门就能看到对方的当下节奏。',
+      '纪念日推门自动放烟花 + 纪念卡导出 + 系统日历提醒：特殊日子当天推门进角落会自动绽放一轮烟花并支持导出 3:4《特别纪念日拍立得》；「记忆」Tab 内的纪念日支持一键写入手机/电脑 `.ics` 日历。',
+      '升级「我们的时光」双人志筛选（全部 / 书信 / 画与棋 / 默契），并在有共同回忆后提供轻巧不打扰的「放到桌面」快捷引导与 PWA 桌面角标提示。',
+    ],
+    itemsEn: [
+      '4 new everyday check-in moods: “Got home”, “On the way”, “Low battery”, and “Turning in” alongside classic moods—warm daily context with zero tracking.',
+      'Anniversary auto-celebration, keepsake Polaroid & Calendar export: special days trigger a gentle welcome firework on entry, export a 3:4 Anniversary Keepsake card, and save recurring `.ics` reminders.',
+      'Category filters (All / Letters / Art & Games / Quizzes) in Memory Timeline plus a quiet Home Screen shortcut guide and PWA icon badge.',
+    ],
+  },
   {
     version: 'v2.22',
     date: '2026-12-24',

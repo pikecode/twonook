@@ -132,6 +132,8 @@
 
 ## 3. 当前状态与下一步计划
 
+**v2.23 已上线**（2026-12-24，零 `wrangler.jsonc` 迁移改动）：1）新增「刚到家 / 在路上 / 快没电了 / 准备睡了」4 项生活轻报备状态标签（`protocol.ts`、`i18n.ts`、`NookRoom.ts`、`WindowsillStage.tsx`）；2）纪念日当天两人推门自动触发一轮全屏烟花、新增 `generateAnniversaryPolaroid()` 3:4 纪念贺卡导出与 `downloadAnniversaryIcs()` 一键写入系统日历；3）升级 `MemoryTimeline.tsx` 分类筛选（全部/书信/画与棋/默契），并新增 `src/web/lib/pwaInstall.ts`（`beforeinstallprompt` + iOS 2 步加桌面引导 + `setAppBadge` 桌面角标）。
+
 **v2.22 已上线**（2026-12-24 08:43 北京时间，Cloudflare 版本 `6cf86d52-7b8f-4f57-8b3d-098c1e76ca86`，承接 100% 流量，详见[生产发布记录](04-deployment-and-ops.md#v222-生产发布记录)，零 `wrangler.jsonc` 迁移改动）：窗台书信升级为「可回信的书信往来」：1）新增 `src/shared/capsule.ts` 与 `reply_capsule` / `delete_capsule_reply` 协议及 `create_capsule` `immediate` 支持，拆开收到的信后可在同一书信串下持续来回回信（上限 30 封），既支持「即刻寄达」也支持「慢递回信（1h/1d/3d/7d，到期前服务端严格脱敏）」；2）升级 `TimeCapsuleCard.tsx` 为带邮戳与虚线邮路的信笺往来样式，联动窗台发光信封、`NextActionBanner`、`MemoryTimeline` 与首页/切换器实现「邮筒旗子」式交替提醒。已通过 `npm test`（13/13 单测 + 全量 37 项浏览器回归）及双域名 7 项资源逐字节核验。
 
 **v2.21 已上线**（2026-12-23 19:51:10 北京时间，业务提交 `7ee402e`，Cloudflare 版本 `e4638101-a54e-4348-ba3a-67cf7bb20571`，承接 100% 流量，详见[生产发布记录](04-deployment-and-ops.md#v221-生产发布记录)，零 `wrangler.jsonc` 迁移改动）：面向“质疑 4（4 套找回体系认知负担过重）”落地「单心智 · 双模式」防丢账号：1）新增 `src/worker/emailOtp.ts` 对接 Resend 免费层（`RESEND_API_KEY`），复用 `NookRoom` DO 零迁移实现 6 位一次性邮箱验证码绑定/换机找回（仅存邮箱哈希、55s 冷却、5 次输错锁 15 分钟，未配密钥自动降级、配好后自动亮起）；2）面向没有邮箱的小朋友新增一键生成 3 词治愈暗号（`橘猫-热茶-星星`）并将口令门槛优化为 8 位以上；3）设置页明确区隔「防丢账号（仅自己用）」与「进房门锁（需告诉对方）」，100% 兼容旧版个人钥匙、旧角落簿、Passkey 与单房座位码。已通过 `npm test`（12/12 单测 + 全量 36 项浏览器回归）及双域名 7 项资源逐字节核验。

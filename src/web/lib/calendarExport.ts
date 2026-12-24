@@ -88,3 +88,80 @@ export function downloadCapsuleIcs(input: CapsuleCalendarInput): boolean {
     return false;
   }
 }
+
+export interface AnniversaryCalendarInput {
+  id: string;
+  title: string;
+  /** ISO date YYYY-MM-DD */
+  date: string;
+  repeatYearly?: boolean;
+  roomUrl: string;
+  lang: Lang;
+}
+
+/**
+ * Generates an RFC 5545 all-day (or morning 09:00 local-ish UTC+8 -> 01:00Z) reminder
+ * for an upcoming anniversary or milestone so the system calendar brings both partners back.
+ */
+export function buildAnniversaryIcsContent(input: AnniversaryCalendarInput, nowMs = Date.now()): string {
+  const [y, m, d] = input.date.split('-').map(Number);
+  // 09:00 Asia/Shanghai == 01:00 UTC
+  const startMs = Date.UTC(y, m - 1, d, 1, 0, 0);
+  const endMs = startMs + 30 * 60_000;
+  const summary =
+    input.lang === 'zh'
+      ? `TwoNook 特别日子：${input.title}`
+      : `TwoNook Special Day: ${input.title}`;
+  const description =
+    input.lang === 'zh'
+      ? `今天是「${input.title}」，回角落看看今天窗台的烟花与小惊喜吧：${input.roomUrl}`
+      : `Today is “${input.title}” — drop back into your nook for a quiet celebration: ${input.roomUrl}`;
+  const alarmDesc =
+    input.lang === 'zh' ? `别忘了今天是「${input.title}」` : `Reminder: ${input.title}`;
+  const uid = `twonook-anniv-${input.id.replace(/[^a-z0-9-]/gi, '')}@twonook.com`;
+
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//TwoNook//Anniversary Reminder//EN',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    'BEGIN:VEVENT',
+    `UID:${uid}`,
+    `DTSTAMP:${formatIcsUtc(nowMs)}`,
+    `DTSTART:${formatIcsUtc(startMs)}`,
+    `DTEND:${formatIcsUtc(endMs)}`,
+    ...(input.repeatYearly ? ['RRULE:FREQ=YEARLY'] : []),
+    `SUMMARY:${escapeIcsText(summary)}`,
+    `DESCRIPTION:${escapeIcsText(description)}`,
+    `URL:${input.roomUrl}`,
+    'BEGIN:VALARM',
+    'TRIGGER:-PT15M',
+    'ACTION:DISPLAY',
+    `DESCRIPTION:${escapeIcsText(alarmDesc)}`,
+    'END:VALARM',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ];
+
+  return lines.join('\r\n') + '\r\n';
+}
+
+export function downloadAnniversaryIcs(input: AnniversaryCalendarInput): boolean {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+  try {
+    const ics = buildAnniversaryIcsContent(input);
+    const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `twonook-day-${input.date}.ics`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+    return true;
+  } catch {
+    return false;
+  }
+}
