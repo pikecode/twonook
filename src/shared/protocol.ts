@@ -6,7 +6,16 @@ export type PresenceState = 'active' | 'idle' | 'offline';
 
 export type AvatarId = 'cat' | 'rabbit' | 'bear' | 'cloud' | 'star' | 'teacup';
 
-export type MoodId = 'rain' | 'slacking' | 'busy' | 'sleepy' | 'none';
+export type MoodId =
+  | 'rain'
+  | 'slacking'
+  | 'busy'
+  | 'sleepy'
+  | 'home'
+  | 'commuting'
+  | 'low_battery'
+  | 'resting'
+  | 'none';
 
 export type NudgeId =
   | 'missing'

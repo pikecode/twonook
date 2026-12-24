@@ -22,7 +22,11 @@ export const MOODS: { id: MoodId; emoji: string; zh: string; en: string }[] = [
   { id: 'rain', emoji: '🌧️', zh: '听雨中', en: 'Rainy' },
   { id: 'slacking', emoji: '☁️', zh: '发呆中', en: 'Chill' },
   { id: 'busy', emoji: '🌿', zh: '正在忙', en: 'Busy' },
-  { id: 'sleepy', emoji: '🌙', zh: '有点困', en: 'Sleepy' },
+  { id: 'sleepy', emoji: '😪', zh: '有点困', en: 'Sleepy' },
+  { id: 'home', emoji: '🏠', zh: '刚到家', en: 'Got home' },
+  { id: 'commuting', emoji: '🚇', zh: '在路上', en: 'On the way' },
+  { id: 'low_battery', emoji: '🪫', zh: '快没电了', en: 'Low battery' },
+  { id: 'resting', emoji: '🌙', zh: '准备睡了', en: 'Turning in' },
 ];
 
 export const NUDGES: {

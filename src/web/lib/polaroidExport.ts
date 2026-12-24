@@ -1918,3 +1918,128 @@ export function generateLove36KeepsakePolaroid(
     dataUrl,
   };
 }
+
+export interface AnniversaryPolaroidInput {
+  title: string;
+  subtitle: string;
+  date: string;
+  daysTogether: number;
+  memberAName: string;
+  memberAAvatar: AvatarId;
+  memberBName: string;
+  memberBAvatar: AvatarId;
+  lang: Lang;
+}
+
+export function generateAnniversaryPolaroid(
+  input: AnniversaryPolaroidInput
+): ExportedPolaroid | null {
+  const canvas = document.createElement('canvas');
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const zh = input.lang === 'zh';
+  drawPaperBackdrop(ctx);
+  drawMiniWindowsillArt(ctx, WIDTH / 2, 118);
+
+  // Subtle celebratory star/sparkle dots around the windowsill
+  const sparkles = [
+    [220, 170, 5, '#D2A14A'],
+    [860, 165, 5, '#D2A14A'],
+    [275, 240, 3.5, '#C46F4B'],
+    [810, 245, 3.5, '#5E7C6B'],
+    [180, 290, 4, '#C46F4B'],
+    [900, 285, 4, '#5E7C6B'],
+  ] as const;
+  for (const [sx, sy, sr, color] of sparkles) {
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  // Pill badge
+  drawRoundedRect(ctx, WIDTH / 2 - 148, 282, 296, 46, 23);
+  ctx.fillStyle = 'rgba(176, 98, 66, 0.14)';
+  ctx.fill();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#9D5536';
+  ctx.font = `700 20px ${SANS_FONT}`;
+  ctx.fillText(zh ? '✨ 角落特别纪念日' : '✨ SPECIAL NOOK DAY', WIDTH / 2, 312);
+
+  // Big days-together counter hero
+  ctx.fillStyle = '#2C2A27';
+  ctx.font = `700 132px ${SERIF_FONT}`;
+  ctx.fillText(`${input.daysTogether}`, WIDTH / 2, 476);
+
+  ctx.fillStyle = '#5E7C6B';
+  ctx.font = `600 24px ${SANS_FONT}`;
+  ctx.fillText(
+    zh ? `一起待在安静角落的第 ${input.daysTogether} 天` : `DAY ${input.daysTogether} SIDE BY SIDE`,
+    WIDTH / 2,
+    522
+  );
+
+  // Celebration title & subtitle card
+  const cardX = 96;
+  const cardW = WIDTH - 192;
+  const cardY = 584;
+  const cardH = 380;
+  drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 32);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(176, 98, 66, 0.24)';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  ctx.fillStyle = '#9D5536';
+  ctx.font = `700 44px ${SERIF_FONT}`;
+  const titleLines = wrapLines(ctx, input.title, cardW - 96, 2);
+  let textY = cardY + 114;
+  for (const tl of titleLines) {
+    ctx.fillText(tl, WIDTH / 2, textY);
+    textY += 56;
+  }
+
+  ctx.fillStyle = '#57534B';
+  ctx.font = `500 26px ${SANS_FONT}`;
+  const subLines = wrapLines(ctx, input.subtitle, cardW - 110, 3);
+  textY += 20;
+  for (const sl of subLines) {
+    ctx.fillText(sl, WIDTH / 2, textY);
+    textY += 38;
+  }
+
+  // Date stamp pill inside card
+  drawRoundedRect(ctx, WIDTH / 2 - 120, cardY + cardH - 68, 240, 40, 20);
+  ctx.fillStyle = '#F5EFE6';
+  ctx.fill();
+  ctx.fillStyle = '#736D65';
+  ctx.font = `600 18px ${SANS_FONT}`;
+  ctx.fillText(input.date, WIDTH / 2, cardY + cardH - 41);
+
+  // Dual Avatar Signature Row
+  const sigY = 1090;
+  drawAvatarBadge(ctx, WIDTH / 2 - 130, sigY, input.memberAAvatar, '#9D5536');
+  ctx.fillStyle = '#C46F4B';
+  ctx.font = `700 32px ${SERIF_FONT}`;
+  ctx.fillText('✦', WIDTH / 2, sigY + 10);
+  drawAvatarBadge(ctx, WIDTH / 2 + 130, sigY, input.memberBAvatar, '#3D5B4D');
+
+  ctx.fillStyle = '#2C2A27';
+  ctx.font = `600 24px ${SANS_FONT}`;
+  ctx.fillText(input.memberAName, WIDTH / 2 - 130, sigY + 72);
+  ctx.fillText(input.memberBName, WIDTH / 2 + 130, sigY + 72);
+
+  drawFooter(ctx, input.date, input.lang);
+
+  const dataUrl = canvas.toDataURL('image/png');
+  if (!dataUrl.startsWith('data:image/png')) return null;
+  return {
+    title: zh ? `纪念卡 · ${input.title}` : `Keepsake · ${input.title}`,
+    filename: `twonook-day-${input.date}.png`,
+    dataUrl,
+  };
+}

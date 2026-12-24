@@ -17,7 +17,8 @@ import {
   isDay7ReturnInWindow,
   isReturnInWindow,
 } from '../src/shared/returnWindow.ts';
-import { buildCapsuleIcsContent } from '../src/web/lib/calendarExport.ts';
+import { buildAnniversaryIcsContent, buildCapsuleIcsContent } from '../src/web/lib/calendarExport.ts';
+import { MOODS } from '../src/shared/i18n.ts';
 import {
   countUnlockedCapsuleEntries,
   getCapsuleStatusForViewer,
@@ -402,4 +403,34 @@ test('capsule correspondence: waitingForMyReply ping-pongs cleanly between sende
   assert.equal(statusA.totalArrivedCount, 2);
   assert.equal(getCapsuleStatusForViewer(withArrivedReply, 'b').waitingForMyReply, false);
   assert.equal(countUnlockedCapsuleEntries([withArrivedReply]), 2);
+});
+
+test('life check-in moods and anniversary .ics export', () => {
+  const moodIds = MOODS.map((m) => m.id);
+  for (const expected of ['home', 'commuting', 'low_battery', 'resting']) {
+    assert.ok(moodIds.includes(expected), `MOODS missing ${expected}`);
+  }
+  const icsYearly = buildAnniversaryIcsContent({
+    id: 'a1',
+    title: '相识一周年',
+    date: '2026-12-24',
+    repeatYearly: true,
+    roomUrl: 'https://twonook.com/r/demo1234',
+    lang: 'zh',
+  });
+  assert.ok(icsYearly.includes('BEGIN:VCALENDAR'));
+  assert.ok(icsYearly.includes('RRULE:FREQ=YEARLY'));
+  assert.ok(icsYearly.includes('SUMMARY:TwoNook 特别日子：相识一周年'));
+  assert.ok(icsYearly.includes('URL:https://twonook.com/r/demo1234'));
+
+  const icsOnce = buildAnniversaryIcsContent({
+    id: 'auto-met-100',
+    title: '100 Days Together',
+    date: '2027-04-02',
+    repeatYearly: false,
+    roomUrl: 'https://twonook.com/r/demo1234',
+    lang: 'en',
+  });
+  assert.ok(!icsOnce.includes('RRULE:FREQ=YEARLY'));
+  assert.ok(icsOnce.includes('SUMMARY:TwoNook Special Day: 100 Days Together'));
 });

@@ -15,8 +15,11 @@ interface Props {
   onJumpTo?: (target: MemoryJumpTarget) => void;
 }
 
+type MemoryCategory = 'all' | 'letters' | 'art' | 'quiz';
+
 interface TimelineEvent {
   at: number;
+  category: Exclude<MemoryCategory, 'all'> | 'milestone';
   /** Rich story headline shown in-room (uses only already-authorized snapshot fields) */
   label: string;
   /** Privacy-safe generic label used only on exported memory card PNG (no names/answers) */
@@ -35,6 +38,7 @@ function eventsFor(room: RoomSnapshot, selfId: string | undefined, lang: Lang): 
       : t(lang, '我们在这扇窗前相遇', 'We met by this window');
     events.push({
       at: room.members[1].joinedAt,
+      category: 'milestone',
       label: names,
       cardLabel: t(lang, '我们在这扇窗前相遇', 'We met by this window'),
     });
@@ -71,6 +75,7 @@ function eventsFor(room: RoomSnapshot, selfId: string | undefined, lang: Lang): 
     }
     events.push({
       at: quiz.revealedAt,
+      category: 'quiz',
       label,
       cardLabel: t(lang, '一起揭晓了默契答案', 'Compared our quiz answers'),
       detail,
@@ -88,6 +93,7 @@ function eventsFor(room: RoomSnapshot, selfId: string | undefined, lang: Lang): 
       });
     events.push({
       at: prompt.revealedAt,
+      category: 'quiz',
       label: prompt.customQuestion
         ? t(lang, `一起翻开了「${prompt.customQuestion}」`, `Revealed “${prompt.customQuestion}”`)
         : t(lang, '一起翻开了一张盲答卡', 'Revealed a blind prompt together'),
@@ -100,6 +106,7 @@ function eventsFor(room: RoomSnapshot, selfId: string | undefined, lang: Lang): 
   for (const note of room.wallNotes) {
     events.push({
       at: note.createdAt,
+      category: 'art',
       label: note.trophy
         ? t(
             lang,
@@ -123,6 +130,7 @@ function eventsFor(room: RoomSnapshot, selfId: string | undefined, lang: Lang): 
     if (item.done && item.doneAt) {
       events.push({
         at: item.doneAt,
+        category: 'milestone',
         label: t(lang, `一起完成了「${item.text}」`, `Completed “${item.text}”`),
         cardLabel: t(lang, '完成了一件想做的小事', 'Made a small wish come true'),
         detail: [
@@ -152,6 +160,7 @@ function eventsFor(room: RoomSnapshot, selfId: string | undefined, lang: Lang): 
           : letter.unlockAt;
       events.push({
         at: latestAt,
+        category: 'letters',
         label: isSlowLetter
           ? t(
               lang,
@@ -174,9 +183,12 @@ function eventsFor(room: RoomSnapshot, selfId: string | undefined, lang: Lang): 
 
 export function MemoryTimeline({ snapshot, selfId, lang, onPreview, onJumpTo }: Props) {
   const [limit, setLimit] = useState(5);
+  const [category, setCategory] = useState<MemoryCategory>('all');
   const [failed, setFailed] = useState(false);
   const events = eventsFor(snapshot, selfId, lang);
   if (!events.length) return null;
+  const filteredEvents =
+    category === 'all' ? events : events.filter((e) => e.category === category);
   const today = new Date(snapshot.serverNow ?? Date.now());
   const past = events.find((event) => {
     const date = new Date(event.at);
@@ -220,13 +232,49 @@ export function MemoryTimeline({ snapshot, selfId, lang, onPreview, onJumpTo }: 
           {t(lang, `共 ${events.length} 段记忆`, `${events.length} moments`)}
         </span>
       </div>
+      {events.length > 2 && (
+        <div className="flex flex-wrap gap-1.5">
+          {(
+            [
+              { id: 'all', zh: '全部', en: 'All' },
+              { id: 'letters', zh: '书信', en: 'Letters' },
+              { id: 'art', zh: '画与棋', en: 'Art & Games' },
+              { id: 'quiz', zh: '默契', en: 'Quizzes' },
+            ] as const
+          ).map((tab) => {
+            const active = category === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setCategory(tab.id);
+                  setLimit(5);
+                }}
+                className="px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition-colors"
+                style={{
+                  backgroundColor: active ? 'var(--sage-fill)' : 'var(--bg-muted)',
+                  color: active ? 'var(--on-sage)' : 'var(--ink-soft)',
+                }}
+              >
+                {t(lang, tab.zh, tab.en)}
+              </button>
+            );
+          })}
+        </div>
+      )}
       {past && (
         <p className="text-sm font-medium" style={{ color: 'var(--terracotta)' }}>
           {t(lang, '往年的今天', 'On this day')} · {past.label}
         </p>
       )}
+      {filteredEvents.length === 0 ? (
+        <p className="text-xs py-3 text-center" style={{ color: 'var(--ink-faint)' }}>
+          {t(lang, '这个分类下还没有记忆，去和 TA 一起创造第一条吧。', 'No moments in this category yet.')}
+        </p>
+      ) : (
       <ol className="divide-y" style={{ borderColor: 'var(--border-warm)' }}>
-        {events.slice(0, limit).map(({ at, label, detail, jumpTo }, i) => {
+        {filteredEvents.slice(0, limit).map(({ at, label, detail, jumpTo }, i) => {
           const clickable = Boolean(jumpTo && onJumpTo);
           const content = (
             <>
@@ -267,6 +315,7 @@ export function MemoryTimeline({ snapshot, selfId, lang, onPreview, onJumpTo }: 
           );
         })}
       </ol>
+      )}
       <div className="flex flex-wrap items-center gap-3 pt-1 text-xs font-semibold">
         <button
           type="button"
@@ -277,14 +326,14 @@ export function MemoryTimeline({ snapshot, selfId, lang, onPreview, onJumpTo }: 
           <Image aria-hidden="true" size={16} />
           {t(lang, '预览时光卡', 'Preview memory card')}
         </button>
-        {events.length > 5 && (
+        {filteredEvents.length > 5 && (
           <button
             type="button"
             className="min-h-[44px] px-2 cursor-pointer"
             style={{ color: 'var(--ink-soft)' }}
-            onClick={() => setLimit(limit < events.length ? limit + 8 : 5)}
+            onClick={() => setLimit(limit < filteredEvents.length ? limit + 8 : 5)}
           >
-            {limit < events.length ? t(lang, '再往前看看', 'See earlier') : t(lang, '收起', 'Show less')}
+            {limit < filteredEvents.length ? t(lang, '再往前看看', 'See earlier') : t(lang, '收起', 'Show less')}
           </button>
         )}
       </div>

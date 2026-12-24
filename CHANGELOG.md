@@ -4,6 +4,18 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.23] - 2026-12-24（已上线）
+
+- **生活轻报备状态标签**（`src/shared/protocol.ts`、`src/shared/i18n.ts`、`src/worker/NookRoom.ts`、`WindowsillStage.tsx`）：
+  - 零 SQLite 迁移扩充 `MoodId`，新增 `home`（🏠 刚到家）、`commuting`（🚇 在路上）、`low_battery`（🪫 快没电了）、`resting`（🌙 准备睡了）4 项全关系友好生活状态，移动端升级为 2 列舒适触控网格。
+- **纪念日推门自动惊喜 + 纪念卡导出 + 系统日历提醒**（`RoomView.tsx`、`polaroidExport.ts`、`calendarExport.ts`、`GiftWishlistCard.tsx`）：
+  - `todayCelebrations` 命中当天且两人已入座时，推门延迟 850ms 自动绽放一轮全屏烟花庆祝（按日去重，仅首次自动触发）；
+  - 新增 `generateAnniversaryPolaroid()` 导出 `1080×1440` 3:4《角落特别纪念日》拍立得；
+  - 新增 `buildAnniversaryIcsContent()` / `downloadAnniversaryIcs()`，在「记忆」Tab 的纪念日卡片与即将到来提示条提供一键写入系统日历（支持年度循环 `RRULE:FREQ=YEARLY` 与直达角落链接）。
+- **「我们的时光」双人志分类筛选 & 桌外直达体验**（`MemoryTimeline.tsx`、`src/web/lib/pwaInstall.ts`、`RoomView.tsx`）：
+  - `MemoryTimeline` 新增 `全部 / 书信 / 画与棋 / 默契` 分类筛选，并补齐 `memories-capsule` 锚点平滑跳转；
+  - 新增 `pwaInstall.ts`（`beforeinstallprompt` + iOS Safari 2 步引导 + `navigator.setAppBadge` 桌面角标），在房间产生共同记忆后于「记忆」Tab 底部安静露出可关闭的「把角落放到手机桌面」卡片。
+
 ## [v2.22] - 2026-12-24（已上线）
 
 - **窗台书信 · 来回通信与回信功能**（`src/shared/capsule.ts`、`src/shared/protocol.ts`、`src/worker/NookRoom.ts`、`TimeCapsuleCard.tsx`、`NextActionBanner.tsx`、`RoomView.tsx`、`MemoryTimeline.tsx`）：

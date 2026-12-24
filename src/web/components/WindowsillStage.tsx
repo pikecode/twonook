@@ -2134,7 +2134,7 @@ export function WindowsillStage({
           <div
             role="group"
             aria-label={t(lang, '此刻状态', 'Current mood')}
-            className="grid grid-cols-4 gap-1.5 pt-0.5"
+            className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-0.5"
           >
             {MOODS.map((m) => {
               const active = selfMember?.mood === m.id;
