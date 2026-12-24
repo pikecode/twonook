@@ -2121,6 +2121,145 @@ async function verifyV221EmailOtpAndKidPassphrase() {
   console.log('✓ v2.21 email 6-digit OTP setup/recover/lockout & kid 3-word cozy passphrase verified');
 }
 
+async function verifyLetterCorrespondenceReply() {
+  const host = await (
+    await post('rooms', { nickname: '远山', avatar: 'cat', vibe: 'couple' })
+  ).json();
+  const guest = {
+    roomId: host.roomId,
+    memberId: 'part' + crypto.randomUUID().replace(/-/g, '').slice(0, 12),
+    seatToken: crypto.randomUUID(),
+  };
+  await post(`rooms/${host.roomId}/join`, {
+    type: 'join',
+    memberId: guest.memberId,
+    seatToken: guest.seatToken,
+    newSeat: true,
+    nickname: '青禾',
+    avatar: 'rabbit',
+  });
+
+  const action = async (who, message) => {
+    const res = await fetch(`${root}/api/rooms/${host.roomId}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Seat-Token': who.seatToken },
+      body: JSON.stringify({ memberId: who.memberId, message }),
+    });
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+
+  // 1. Host sends an immediate letter -> arrives unlocked; guest needs attention, host does not
+  const created = await action(host, {
+    type: 'create_capsule',
+    title: '冬夜来信',
+    unlockAt: Date.now(),
+    immediate: true,
+    letter: '今晚雪落得很安静，写封信给你。',
+  });
+  const cap = created.snapshot.timeCapsules[0];
+  assert.equal(cap.unlocked, true);
+  assert.equal(cap.letters[host.memberId], '今晚雪落得很安静，写封信给你。');
+
+  const statusFor = async (who) =>
+    (
+      await (
+        await post('rooms/status', {
+          roomIds: [host.roomId],
+          memberIds: { [host.roomId]: who.memberId },
+          seatTokens: { [host.roomId]: who.seatToken },
+        })
+      ).json()
+    ).rooms[0];
+
+  assert.equal((await statusFor(guest)).capsuleNeedsAttention, true);
+  assert.equal((await statusFor(host)).capsuleNeedsAttention, false);
+
+  // 2. Guest opens room on 390x844 mobile, sees NextActionBanner & replies via UI
+  const p = await page();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto(root);
+  await p.evaluate(({ guest }) => {
+    localStorage.setItem(
+      'twonook:room-profile:v1:' + guest.roomId,
+      JSON.stringify({ ...guest, nickname: '青禾', avatar: 'rabbit' })
+    );
+  }, { guest });
+  await p.goto(`${root}/r/${host.roomId}`);
+  await p.getByText(/远山 寄来一封新信/).waitFor();
+  await p.getByText(/远山 寄来一封新信/).click();
+  await p.getByText('今晚雪落得很安静，写封信给你。').waitFor();
+  await p.getByRole('button', { name: '写一封回信' }).click();
+  await p.getByPlaceholder('见字如晤，想对 TA 回复点什么…').fill('收到你的信啦，窗边热茶正冒着热气。');
+  await p.getByRole('button', { name: '寄出回信' }).click();
+  await p.getByText('收到你的信啦，窗边热茶正冒着热气。').waitFor();
+  await p.getByText('回信 #1').waitFor();
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await p.context().close();
+
+  // 3. After guest replies, attention ping-pongs to host
+  assert.equal((await statusFor(host)).capsuleNeedsAttention, true);
+  assert.equal((await statusFor(guest)).capsuleNeedsAttention, false);
+
+  // 4. Host sends a slow-mail reply -> strictly masked server-side for guest before unlockAt!
+  const slowReply = await action(host, {
+    type: 'reply_capsule',
+    capsuleId: cap.id,
+    letter: '这是寄给明天的回信秘密',
+    unlockAt: Date.now() + 2 * 3_600_000,
+    immediate: false,
+  });
+  const hostReplies = slowReply.snapshot.timeCapsules[0].replies;
+  assert.equal(hostReplies.length, 2);
+  assert.equal(hostReplies[1].unlocked, false);
+  assert.equal(hostReplies[1].text, '这是寄给明天的回信秘密');
+
+  const guestSnapRes = await (
+    await fetch(
+      `${root}/api/rooms/${host.roomId}/snapshot?memberId=${encodeURIComponent(guest.memberId)}`,
+      { headers: { 'X-Seat-Token': guest.seatToken } }
+    )
+  ).json();
+  const guestReplies = guestSnapRes.snapshot.timeCapsules[0].replies;
+  assert.equal(guestReplies.length, 2);
+  assert.equal(guestReplies[1].unlocked, false);
+  assert.equal(guestReplies[1].text, '');
+
+  // 5. Non-author cannot delete partner's reply; author can delete their own reply
+  const badDel = await action(guest, {
+    type: 'delete_capsule_reply',
+    capsuleId: cap.id,
+    replyId: hostReplies[1].id,
+  });
+  assert.equal(badDel.snapshot.timeCapsules[0].replies.length, 2);
+
+  const okDel = await action(host, {
+    type: 'delete_capsule_reply',
+    capsuleId: cap.id,
+    replyId: hostReplies[1].id,
+  });
+  assert.equal(okDel.snapshot.timeCapsules[0].replies.length, 1);
+
+  // 6. Locked slow capsule still rejects reply_capsule before unlockAt
+  const lockedCapRes = await action(host, {
+    type: 'create_capsule',
+    title: '未来之信',
+    unlockAt: Date.now() + 86_400_000,
+    letter: '未到期的信',
+  });
+  const lockedCap = lockedCapRes.snapshot.timeCapsules.find((c) => c.title === '未来之信');
+  const blockedReply = await action(guest, {
+    type: 'reply_capsule',
+    capsuleId: lockedCap.id,
+    letter: '试图提前回信',
+    immediate: true,
+  });
+  const lockedAfter = blockedReply.snapshot.timeCapsules.find((c) => c.id === lockedCap.id);
+  assert.equal((lockedAfter.replies ?? []).length, 0);
+
+  console.log('✓ v2.22 letter correspondence, immediate/slow replies & server masking verified');
+}
+
 try {
   browser = await chromium.launch(
     process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }
@@ -2154,6 +2293,7 @@ try {
   await verifyV219MetricsAndRetention();
   await verifyV220GiftsLove36Milestones();
   await verifyV221EmailOtpAndKidPassphrase();
+  await verifyLetterCorrespondenceReply();
   if (process.argv.includes('--upgrade')) await acceleratedCleanup();
   assert.deepEqual(errors, []);
 } finally {

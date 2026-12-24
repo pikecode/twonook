@@ -383,7 +383,7 @@ export function NookListContent({
               );
               contextUrgent = true;
             } else if (item.capsuleNeedsAttention) {
-              contextLine = t(lang, '✉️ 窗台慢递信有新动态，点进查看', '✉️ Time capsule update — tap to open');
+              contextLine = t(lang, '✉️ 窗台有新来信或回信，点进查看', '✉️ New letter or reply — tap to open');
               contextUrgent = true;
             } else if (!partnerJoined) {
               contextLine = t(lang, '等待对方接受邀请 · 可一键再发链接', 'Waiting for +1 · tap to copy invite');

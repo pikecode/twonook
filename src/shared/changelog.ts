@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.21';
+export const APP_VERSION = 'v2.22';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,22 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.22',
+    date: '2026-12-24',
+    titleZh: '窗台书信支持回信：见字如晤、一封接一封的通信感',
+    titleEn: 'Letter replies & correspondence: write back whenever a letter arrives',
+    itemsZh: [
+      '收到信以后可以直接「写一封回信」：拆开来信或慢递信后，可直接在信笺下方续写回信，一封接一封串联成完整的书信往来（带邮戳与「致对方」称呼），最多支持 30 封往来通信。',
+      '支持「即刻寄出」与「慢递寄出」自由选择：新信与回信既可以马上送到对方窗台，也可以约定 1 小时 / 明天 / 3 天 / 7 天后送达；在路上的慢递回信由服务端严格保密，到期自动拆封。',
+      '像真实邮筒一样交替提醒：收到对方的新信或回信时，窗台火漆信封与顶部提示条会温柔亮起，你回完信后自然熄灭、轮到对方窗台亮起。',
+    ],
+    itemsEn: [
+      'Reply after receiving any letter: once a letter or time capsule arrives, write back directly underneath in a postmarked correspondence thread (up to 30 letters back and forth).',
+      'Choose instant or slow-mail delivery: send new letters and replies right away or schedule them for later (1h / tomorrow / 3d / 7d); slow replies stay server-sealed until arrival.',
+      'Mailbox-flag attention: the glowing sill envelope and top prompt gently light up whenever a new letter or reply awaits you, then pass to your +1 once you write back.',
+    ],
+  },
   {
     version: 'v2.21',
     date: '2026-12-23',

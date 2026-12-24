@@ -1711,7 +1711,7 @@ export function WindowsillStage({
               }}
               role="button"
               tabIndex={0}
-              aria-label={t(lang, '窗台有一封已到期的慢递信，轻点拆封', 'An unlocked time capsule letter is glowing on the sill — tap to open')}
+              aria-label={t(lang, '窗台有一封来信或回信等你拆开，轻点查看', 'A letter or reply is glowing on the sill — tap to open')}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();

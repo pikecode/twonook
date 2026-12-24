@@ -18,6 +18,11 @@ import {
   isReturnInWindow,
 } from '../src/shared/returnWindow.ts';
 import { buildCapsuleIcsContent } from '../src/web/lib/calendarExport.ts';
+import {
+  countUnlockedCapsuleEntries,
+  getCapsuleStatusForViewer,
+  hasCapsuleNeedingAttention,
+} from '../src/shared/capsule.ts';
 import { IDLE_PRESENCE_MS, resolvePresenceState } from '../src/shared/presence.ts';
 import { getPromptsByPack } from '../src/shared/prompts.ts';
 import { getQuizPackById } from '../src/shared/quizzes.ts';
@@ -327,4 +332,74 @@ test('love36: complete 36 bilingual Arthur Aron questions across 3 stages of 12'
   const ids = LOVE36_QUESTIONS.map((q) => q.id);
   assert.deepEqual(ids, Array.from({ length: 36 }, (_, i) => i + 1));
   assert.ok(LOVE36_QUESTIONS.every((q) => q.zh.trim().length > 4 && q.en.trim().length > 8));
+});
+
+test('capsule correspondence: waitingForMyReply ping-pongs cleanly between sender and recipient', () => {
+  const now = Date.now();
+  const base = {
+    id: 'cap1',
+    title: '给你的信',
+    createdBy: 'a',
+    createdAt: now - 10_000,
+    unlockAt: now - 10_000,
+    sealedIds: ['a'],
+    letters: { a: '见字如晤' },
+    unlocked: true,
+    memberSnapshots: {
+      a: { nickname: 'A', avatar: 'cat' },
+      b: { nickname: 'B', avatar: 'rabbit' },
+    },
+    replies: [],
+  };
+
+  // A sent an immediate letter -> B waits to reply, A does not
+  assert.equal(getCapsuleStatusForViewer(base, 'a').waitingForMyReply, false);
+  assert.equal(getCapsuleStatusForViewer(base, 'b').waitingForMyReply, true);
+  assert.equal(hasCapsuleNeedingAttention([base], 'a'), false);
+  assert.equal(hasCapsuleNeedingAttention([base], 'b'), true);
+  assert.equal(countUnlockedCapsuleEntries([base]), 1);
+
+  // B sends an in-transit slow reply -> B no longer waits to reply; A doesn't see it arrived yet
+  const withInTransitReply = {
+    ...base,
+    replies: [
+      {
+        id: 'r1',
+        authorId: 'b',
+        authorName: 'B',
+        authorAvatar: 'rabbit',
+        text: '',
+        createdAt: now - 1000,
+        unlockAt: now + 3_600_000,
+        unlocked: false,
+      },
+    ],
+  };
+  assert.equal(getCapsuleStatusForViewer(withInTransitReply, 'b').waitingForMyReply, false);
+  assert.equal(getCapsuleStatusForViewer(withInTransitReply, 'a').waitingForMyReply, false);
+  assert.ok(getCapsuleStatusForViewer(withInTransitReply, 'a').partnerInTransitReply);
+  assert.equal(countUnlockedCapsuleEntries([withInTransitReply]), 1);
+
+  // Once B's reply arrives -> A waits to reply, B does not
+  const withArrivedReply = {
+    ...base,
+    replies: [
+      {
+        id: 'r1',
+        authorId: 'b',
+        authorName: 'B',
+        authorAvatar: 'rabbit',
+        text: '收到你的信啦',
+        createdAt: now - 5000,
+        unlockAt: now - 1000,
+        unlocked: true,
+      },
+    ],
+  };
+  const statusA = getCapsuleStatusForViewer(withArrivedReply, 'a');
+  assert.equal(statusA.waitingForMyReply, true);
+  assert.equal(statusA.latestIsReply, true);
+  assert.equal(statusA.totalArrivedCount, 2);
+  assert.equal(getCapsuleStatusForViewer(withArrivedReply, 'b').waitingForMyReply, false);
+  assert.equal(countUnlockedCapsuleEntries([withArrivedReply]), 2);
 });

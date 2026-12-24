@@ -4,6 +4,14 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.22] - 2026-12-24（已上线）
+
+- **窗台书信 · 来回通信与回信功能**（`src/shared/capsule.ts`、`src/shared/protocol.ts`、`src/worker/NookRoom.ts`、`TimeCapsuleCard.tsx`、`NextActionBanner.tsx`、`RoomView.tsx`、`MemoryTimeline.tsx`）：
+  - **收到信后可来回回信（书信往来串）**：信件到达/拆封后，收信方可直接点击「写一封回信」在同一封书信下续写回信（每组书信最多 30 封往来，带「回信 #1 / 致 XXX / 邮戳时间」信笺排版与虚线邮路串联），支持本人两步确认撤回；
+  - **支持即刻寄达 + 慢递回信双节奏**：新写书信新增「即刻寄出」与原有「明天 / 3 天后 / 7 天后 / 30 天后」慢递并存；回信同样支持「即刻寄达」或慢递（1 小时 / 明天 / 3 天 / 7 天后），未到期的慢递回信由服务端 `NookRoom.ts` 严格脱敏，对方仅见「正在路上」火漆提示与倒计时，零内容泄露；
+  - **真实邮筒级来回提醒**：抽离共享 `src/shared/capsule.ts`，窗台发光火漆信封、首页/切换器待跟进状态、记忆 Tab 红点与 `NextActionBanner` 随来信与回信自动在双方之间交替点亮（回复后自动熄灭，对方回信后再次亮起），零 `wrangler.jsonc` 迁移改动。
+- **自动化验证**：`tests/unit.test.mjs` 新增书信来回状态单测；`scripts/regression.mjs` 新增 `verifyLetterCorrespondenceReply`（覆盖即刻寄信、390×844 手机端回信 UI、来回提醒切换、慢递回信服务端脱敏、权限隔离撤回与未拆封信拦截提前回信）。
+
 ## [v2.21] - 2026-12-23（已上线）
 
 - **邮箱 6 位验证码防丢账号（Resend 免费层，零依赖纯 `fetch`）**（`src/worker/emailOtp.ts`、`src/worker/personalKey.ts`、`src/worker/NookRoom.ts`、`src/worker/index.ts`、`src/shared/personalKey.ts`）：

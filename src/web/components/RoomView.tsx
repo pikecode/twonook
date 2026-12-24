@@ -12,6 +12,7 @@ import type {
   SoundTrackId,
   SyncBurstEffect,
 } from '@shared/protocol';
+import { hasCapsuleNeedingAttention } from '@shared/capsule';
 import { getUnlockedStageIndex, WINDOWSILL_MILESTONES } from '@shared/windowsill';
 import { computeCompanionMilestones, evaluateAnniversaries } from '@shared/milestones';
 import { audioEngine } from '@web/lib/audioEngine';
@@ -1361,10 +1362,9 @@ export function RoomView({
         (snapshot.gomoku.player1Id !== selfId && snapshot.gomoku.turn === 2))
   );
   const wellnessLive = Boolean(snapshot.workoutSession?.active || snapshot.focus.active);
-  const hasUnlockedCapsule = Boolean(
-    (snapshot.timeCapsules ?? []).some(
-      (c) => c.unlocked && Object.keys(c.letters).some((id) => id !== selfId)
-    )
+  const hasUnlockedCapsule = hasCapsuleNeedingAttention(
+    snapshot.timeCapsules ?? [],
+    selfId
   );
   const hasUnreadPartnerWhisper = Boolean(
     hasUnseenLiveWhisper ||
@@ -2132,9 +2132,17 @@ export function RoomView({
               pictionary={snapshot.pictionary ?? null}
               gomoku={snapshot.gomoku ?? null}
               workoutSession={snapshot.workoutSession ?? null}
+              timeCapsules={snapshot.timeCapsules ?? []}
               onNavigate={(target) => {
                 if (target.playMode) handleSelectPlayActivity(target.playMode);
                 handleSwitchTab(target.tab);
+                if (target.scrollToId) {
+                  window.setTimeout(() => {
+                    document
+                      .getElementById(target.scrollToId!)
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  }, 180);
+                }
               }}
             />
           )}
@@ -2606,19 +2614,25 @@ export function RoomView({
 
             <div id="nook-capsule-section">
               <TimeCapsuleCard
-              lang={lang}
-              capsules={snapshot.timeCapsules ?? []}
-              members={snapshot.members}
-              selfId={selfId}
-              serverNow={snapshot.serverNow}
-              onCreateCapsule={(title, unlockAt, letter) =>
-                send({ type: 'create_capsule', title, unlockAt, letter })
-              }
-              onSealCapsule={(capsuleId, letter) =>
-                send({ type: 'seal_capsule', capsuleId, letter })
-              }
-              onDeleteCapsule={(capsuleId) => send({ type: 'delete_capsule', capsuleId })}
-            />
+                lang={lang}
+                capsules={snapshot.timeCapsules ?? []}
+                members={snapshot.members}
+                selfId={selfId}
+                serverNow={snapshot.serverNow}
+                onCreateCapsule={(title, unlockAt, letter, immediate) =>
+                  send({ type: 'create_capsule', title, unlockAt, letter, immediate })
+                }
+                onSealCapsule={(capsuleId, letter) =>
+                  send({ type: 'seal_capsule', capsuleId, letter })
+                }
+                onReplyCapsule={(capsuleId, letter, unlockAt, immediate) =>
+                  send({ type: 'reply_capsule', capsuleId, letter, unlockAt, immediate })
+                }
+                onDeleteCapsuleReply={(capsuleId, replyId) =>
+                  send({ type: 'delete_capsule_reply', capsuleId, replyId })
+                }
+                onDeleteCapsule={(capsuleId) => send({ type: 'delete_capsule', capsuleId })}
+              />
             </div>
             <PolaroidGalleryWall
               lang={lang}

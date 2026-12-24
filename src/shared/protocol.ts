@@ -315,6 +315,18 @@ export interface SillPokeEvent {
   note?: number;
 }
 
+export interface CapsuleReply {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar: AvatarId;
+  /** Masked to '' server-side for non-authors until unlockAt arrives. */
+  text: string;
+  createdAt: number;
+  unlockAt: number;
+  unlocked: boolean;
+}
+
 export interface TimeCapsule {
   id: string;
   title: string;
@@ -326,6 +338,10 @@ export interface TimeCapsule {
   letters: Record<string, string>;
   unlocked: boolean;
   memberSnapshots: Record<string, { nickname: string; avatar: AvatarId }>;
+  /** Chronological correspondence replies exchanged after the letter arrives. */
+  replies?: CapsuleReply[];
+  /** Latest correspondence timestamp (creation or latest reply) for ordering. */
+  lastActivityAt?: number;
 }
 
 export interface WhisperNote {
@@ -815,14 +831,29 @@ export type ClientMessage =
     }
   | {
       type: 'create_capsule';
+      requestId?: string;
       title: string;
       unlockAt: number;
+      immediate?: boolean;
       letter: string;
     }
   | {
       type: 'seal_capsule';
       capsuleId: string;
       letter: string;
+    }
+  | {
+      type: 'reply_capsule';
+      requestId?: string;
+      capsuleId: string;
+      letter: string;
+      unlockAt?: number;
+      immediate?: boolean;
+    }
+  | {
+      type: 'delete_capsule_reply';
+      capsuleId: string;
+      replyId: string;
     }
   | {
       type: 'delete_capsule';
