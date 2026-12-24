@@ -40,6 +40,7 @@ import { NudgeButtonIcon } from './NudgeAnimations';
 interface QuietPresencePanelProps {
   lang: Lang;
   roomVibe: RelationshipVibe;
+  festiveTheme?: 'christmas' | 'none';
   /** True when the room only has 1 member — hides empty-room nudges & notes for a calm Solo Waiting Room! */
   soloMode?: boolean;
   soundscape: SoundscapeState;
@@ -89,6 +90,7 @@ function formatRelativeAgo(lang: Lang, createdAt: number): string {
 export function QuietPresencePanel({
   lang,
   roomVibe,
+  festiveTheme = 'none',
   soloMode = false,
   soundscape,
   recentNudge,
@@ -167,7 +169,7 @@ export function QuietPresencePanel({
   const visibleWhispers = showAllWhispers ? whispers : whispers.slice(0, 2);
   const partner = members.find((m) => m.id !== selfId) ?? null;
   const latestIsOwn = Boolean(whispers[0] && whispers[0].authorId === selfId);
-  const vibeNudges = getNudgesForVibe(roomVibe);
+  const vibeNudges = getNudgesForVibe(roomVibe, festiveTheme);
   const vibeLabel = VIBES.find((v) => v.id === roomVibe);
 
   const handleCopyWhisperPass = async () => {

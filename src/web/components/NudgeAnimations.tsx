@@ -202,6 +202,38 @@ export function NudgeButtonIcon({
     );
   }
 
+  if (nudgeId === 'apple') {
+    return (
+      <svg viewBox="0 0 28 28" className={cls} aria-hidden="true">
+        <circle cx="14" cy="14" r="12" fill="rgba(184,86,69,0.16)" />
+        {/* Wooden stem & cozy sage leaf */}
+        <path d="M14 9.6 C14 7.8 14.9 6.6 15.8 6.1" fill="none" stroke="#6E4E35" strokeWidth="1.4" strokeLinecap="round" />
+        <path
+          d="M14.3 8.4 C16.5 6.4 19 7.2 18.7 9 C16.8 9.9 15 9.5 14.3 8.4 Z"
+          fill="#5D846D"
+          stroke="#395745"
+          strokeWidth="1"
+          strokeLinejoin="round"
+        />
+        {/* Hand-drawn glossy Peace Apple */}
+        <path
+          d="M14 10.4 C11.8 9.2 8.2 10.5 8.2 14.6 C8.2 18.5 10.7 21.4 12.9 21.2 C13.5 21.1 13.8 20.8 14 20.8 C14.2 20.8 14.5 21.1 15.1 21.2 C17.3 21.4 19.8 18.5 19.8 14.6 C19.8 10.5 16.2 9.2 14 10.4 Z"
+          fill="#C95947"
+          stroke="#7E352A"
+          strokeWidth="1.15"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M10.7 13 C10.4 14 10.4 15.2 10.9 16"
+          fill="none"
+          stroke="#FCE6DF"
+          strokeWidth="1.35"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+
   // breath ('辛苦啦')
   return (
     <svg viewBox="0 0 28 28" className={cls} aria-hidden="true">
@@ -703,6 +735,75 @@ export function NudgeStageOverlay({
               <path d="M152 84 Q166 96 158 114" fill="none" stroke="#C07A58" strokeWidth="3" strokeLinecap="round" />
               <path d="M162 74 Q180 92 170 116" fill="none" stroke="#C07A58" strokeWidth="2.2" strokeLinecap="round" opacity="0.65" />
             </g>
+          </svg>
+        )}
+        {nudgeId === 'apple' && (
+          <svg viewBox="0 0 240 240" className="w-56 h-56 sm:w-64 sm:h-64 overflow-visible" aria-hidden="true">
+            <defs>
+              <radialGradient id="nudgeAppleGlow" cx="50%" cy="54%" r="50%">
+                <stop offset="0%" stopColor="#D66B58" stopOpacity={isDark ? '0.46' : '0.32'} />
+                <stop offset="65%" stopColor="#E6B96E" stopOpacity="0.16" />
+                <stop offset="100%" stopColor="#D66B58" stopOpacity="0" />
+              </radialGradient>
+              <radialGradient id="nudgeAppleSkin" cx="38%" cy="34%" r="68%">
+                <stop offset="0%" stopColor="#E87D6B" />
+                <stop offset="55%" stopColor="#C95443" />
+                <stop offset="100%" stopColor="#94372B" />
+              </radialGradient>
+            </defs>
+            <circle cx="120" cy="126" r="90" fill="url(#nudgeAppleGlow)" />
+            <g className="animate-nudge-heart">
+              {/* Stem & Christmas pine/sage leaf */}
+              <path d="M120 79 C120 63 127 52 136 47" fill="none" stroke="#6E4E35" strokeWidth="5" strokeLinecap="round" />
+              <path
+                d="M123 68 C142 52 164 59 161 74 C144 82 129 77 123 68 Z"
+                fill="#5D846D"
+                stroke="#385644"
+                strokeWidth="2.8"
+                strokeLinejoin="round"
+              />
+              {/* Glossy Peace Apple body */}
+              <path
+                d="M120 84 C101 73 68 85 68 122 C68 158 91 184 111 181 C116 180 118 178 120 178 C122 178 124 180 129 181 C149 184 172 158 172 122 C172 85 139 73 120 84 Z"
+                fill="url(#nudgeAppleSkin)"
+                stroke="#6F2B22"
+                strokeWidth="3.2"
+                strokeLinejoin="round"
+              />
+              {/* Warm specular highlight */}
+              <path
+                d="M90 107 C85 117 85 129 90 138"
+                fill="none"
+                stroke="#FCE5DD"
+                strokeWidth="5"
+                strokeLinecap="round"
+                opacity="0.82"
+              />
+              {/* Delicate golden gift ribbon bow at stem base */}
+              <path
+                d="M118 82 C108 75 99 81 106 89 L118 84 L130 89 C137 81 128 75 118 82 Z"
+                fill="#E8C270"
+                stroke="#9C7730"
+                strokeWidth="2"
+                strokeLinejoin="round"
+              />
+            </g>
+            {[
+              { x: 56, y: 80, r: 4, dx: '-22px', dy: '-30px', delay: '0s' },
+              { x: 184, y: 86, r: 3.5, dx: '22px', dy: '-26px', delay: '0.12s' },
+              { x: 64, y: 162, r: 3, dx: '-18px', dy: '14px', delay: '0.2s' },
+              { x: 180, y: 158, r: 3.8, dx: '20px', dy: '16px', delay: '0.1s' },
+            ].map((s, idx) => (
+              <circle
+                key={idx}
+                cx={s.x}
+                cy={s.y}
+                r={s.r}
+                fill="#EBC978"
+                className="animate-nudge-spark"
+                style={{ '--dx': s.dx, '--dy': s.dy, animationDelay: s.delay } as CSSProperties}
+              />
+            ))}
           </svg>
         )}
 

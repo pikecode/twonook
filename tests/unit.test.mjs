@@ -18,7 +18,7 @@ import {
   isReturnInWindow,
 } from '../src/shared/returnWindow.ts';
 import { buildAnniversaryIcsContent, buildCapsuleIcsContent } from '../src/web/lib/calendarExport.ts';
-import { MOODS } from '../src/shared/i18n.ts';
+import { getNudgesForVibe, MOODS } from '../src/shared/i18n.ts';
 import {
   countUnlockedCapsuleEntries,
   getCapsuleStatusForViewer,
@@ -433,4 +433,12 @@ test('life check-in moods and anniversary .ics export', () => {
   });
   assert.ok(!icsOnce.includes('RRULE:FREQ=YEARLY'));
   assert.ok(icsOnce.includes('SUMMARY:TwoNook Special Day: 100 Days Together'));
+});
+
+test('christmas nudges include sendable peace apple first when festive mode is christmas', () => {
+  const xmasNudges = getNudgesForVibe('couple', 'christmas');
+  assert.equal(xmasNudges[0].id, 'apple');
+  assert.equal(xmasNudges.length, 6);
+  const normalNudges = getNudgesForVibe('couple', 'none');
+  assert.ok(!normalNudges.some((n) => n.id === 'apple'));
 });

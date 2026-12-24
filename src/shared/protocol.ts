@@ -30,7 +30,8 @@ export type NudgeId =
   | 'highfive'
   | 'coffee'
   | 'cheer'
-  | 'wave';
+  | 'wave'
+  | 'apple';
 
 export type SoundTrackId =
   | 'rain'

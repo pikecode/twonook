@@ -141,6 +141,14 @@ export const NUDGES: {
     toastEn: (n) => `${n} waved hello: really nice to meet you 👋`,
     color: '#5B7B6B',
   },
+  {
+    id: 'apple',
+    zh: '送个苹果',
+    en: 'Peace apple',
+    toastZh: (n) => `${n} 隔空送来一颗红彤彤的平安果：圣诞快乐，平平安安 🍎`,
+    toastEn: (n) => `${n} sent you a cozy Christmas apple — wishing you peace and joy 🍎`,
+    color: '#B85645',
+  },
 ];
 
 const VIBE_NUDGE_ORDER: Record<RelationshipVibe, NudgeId[]> = {
@@ -152,8 +160,10 @@ const VIBE_NUDGE_ORDER: Record<RelationshipVibe, NudgeId[]> = {
   icebreaker: ['wave', 'coffee', 'milktea', 'highfive', 'cheer', 'breath'],
 };
 
-export function getNudgesForVibe(vibe: RelationshipVibe) {
-  const ids = VIBE_NUDGE_ORDER[vibe] ?? VIBE_NUDGE_ORDER.justus;
+export function getNudgesForVibe(vibe: RelationshipVibe, festiveTheme?: 'christmas' | 'none') {
+  const baseIds = VIBE_NUDGE_ORDER[vibe] ?? VIBE_NUDGE_ORDER.justus;
+  const ids: NudgeId[] =
+    festiveTheme === 'christmas' ? ['apple', ...baseIds.slice(0, 5)] : baseIds;
   return ids
     .map((id) => NUDGES.find((n) => n.id === id))
     .filter((item): item is (typeof NUDGES)[number] => Boolean(item));

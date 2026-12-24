@@ -1865,6 +1865,7 @@ export function RoomView({
             lampOn={snapshot.lampOn ?? true}
             windowScene={snapshot.windowScene ?? 'hills'}
             festiveTheme={snapshot.festiveTheme ?? 'none'}
+            hasPeaceApple={snapshot.recentNudge?.nudgeId === 'apple'}
             serverClockOffset={serverClockOffset}
             partnerLocalActiveAt={partnerLocalActiveAt}
             partnerDrawing={Boolean(remoteCursor)}
@@ -2231,6 +2232,7 @@ export function RoomView({
             <QuietPresencePanel
             lang={lang}
             roomVibe={snapshot.vibe}
+            festiveTheme={snapshot.festiveTheme ?? 'none'}
             soloMode={snapshot.members.length < 2}
             soundscape={snapshot.soundscape}
             recentNudge={snapshot.recentNudge}

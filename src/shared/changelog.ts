@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.23';
+export const APP_VERSION = 'v2.23.1';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,20 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.23.1',
+    date: '2026-12-24',
+    titleZh: '圣诞限定「送个苹果」：隔空递一颗亮晶晶的平安果',
+    titleEn: 'Christmas Peace Apple: send a warm apple across the windowsill',
+    itemsZh: [
+      '开启「圣诞装扮」时（12 月默认开启），指尖微碰栏第一位自动出现「🍎 送个苹果」，一键即可把祝福送给对方。',
+      '对方收到时会绽放手绘平安果与金色星光全屏动效，同时一颗红彤彤的平安果会安静摆在你们窗台的小圣诞树旁。',
+    ],
+    itemsEn: [
+      'When Christmas theme is active (default in December), “Peace apple” appears first in your gentle nudge row.',
+      'Sending an apple triggers a full-screen glowing Peace Apple celebration and places a cute hand-drawn apple beside the mini Christmas tree on your sill.',
+    ],
+  },
   {
     version: 'v2.23',
     date: '2026-12-24',
