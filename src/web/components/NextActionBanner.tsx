@@ -1,3 +1,4 @@
+import { getCapsuleStatusForViewer } from '@shared/capsule';
 import { t } from '@shared/i18n';
 import type {
   GomokuState,
@@ -6,14 +7,16 @@ import type {
   PromptRoundState,
   QuizRoundState,
   RoomMember,
+  TimeCapsule,
   WorkoutSessionState,
 } from '@shared/protocol';
 import { triggerHaptic } from '@web/lib/storage';
-import { ArrowRight, Brush, Footprints, Grid3x3, Sparkles, Zap } from 'lucide-react';
+import { ArrowRight, Brush, Footprints, Grid3x3, MailOpen, Sparkles, Zap } from 'lucide-react';
 
 export interface NextActionTarget {
   tab: 'play' | 'wellness' | 'memories';
   playMode?: 'quiz' | 'single' | 'pictionary' | 'gomoku' | 'free';
+  scrollToId?: string;
 }
 
 interface NextActionBannerProps {
@@ -25,6 +28,7 @@ interface NextActionBannerProps {
   pictionary: PictionaryState | null;
   gomoku: GomokuState | null;
   workoutSession: WorkoutSessionState | null;
+  timeCapsules?: TimeCapsule[];
   onNavigate: (target: NextActionTarget) => void;
 }
 
@@ -37,6 +41,7 @@ export function NextActionBanner({
   pictionary,
   gomoku,
   workoutSession,
+  timeCapsules,
   onNavigate,
 }: NextActionBannerProps) {
   const partnerName = partner?.nickname ?? t(lang, 'TA', 'Partner');
@@ -112,7 +117,45 @@ export function NextActionBanner({
       };
     }
 
-    // 5. Partner started a live workout
+    // 5. Partner sent a letter or reply awaiting your response
+    const pendingLetter = (timeCapsules ?? [])
+      .map((cap) => ({ cap, status: getCapsuleStatusForViewer(cap, selfId) }))
+      .find(({ status }) => status.waitingForMyReply || status.waitingForMySeal);
+    if (pendingLetter) {
+      const { status } = pendingLetter;
+      if (status.waitingForMyReply) {
+        return {
+          icon: MailOpen,
+          tone: 'terracotta' as const,
+          text: status.latestIsReply
+            ? t(
+                lang,
+                `${partnerName} 给你回了一封信，点此拆开读读`,
+                `${partnerName} replied to your letter — tap to read`
+              )
+            : t(
+                lang,
+                `${partnerName} 寄来一封新信，点此拆开回信`,
+                `${partnerName} sent you a letter — tap to read & reply`
+              ),
+          cta: t(lang, '去回信', 'Reply'),
+          target: { tab: 'memories' as const, scrollToId: 'nook-capsule-section' },
+        };
+      }
+      return {
+        icon: MailOpen,
+        tone: 'terracotta' as const,
+        text: t(
+          lang,
+          `${partnerName} 封好了一封慢递信，等你也塞一封进去`,
+          `${partnerName} sealed a time capsule — slip yours inside`
+        ),
+        cta: t(lang, '去封信', 'Seal'),
+        target: { tab: 'memories' as const, scrollToId: 'nook-capsule-section' },
+      };
+    }
+
+    // 6. Partner started a live workout
     if (workoutSession?.active && workoutSession.startedBy !== selfId) {
       return {
         icon: Footprints,

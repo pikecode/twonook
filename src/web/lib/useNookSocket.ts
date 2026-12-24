@@ -577,6 +577,8 @@ export function useNookSocket({
           rawMsg.type === 'workout_cheer' ||
           rawMsg.type === 'meal_cheer' ||
           rawMsg.type === 'meal_add' ||
+          rawMsg.type === 'create_capsule' ||
+          rawMsg.type === 'reply_capsule' ||
           (rawMsg.type === 'workout_action' &&
             (rawMsg.action === 'log' || rawMsg.action === 'complete'))) &&
         !rawMsg.requestId

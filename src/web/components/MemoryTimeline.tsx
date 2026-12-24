@@ -138,16 +138,33 @@ function eventsFor(room: RoomSnapshot, selfId: string | undefined, lang: Lang): 
 
   for (const letter of room.timeCapsules ?? []) {
     if (letter.unlocked) {
+      const isSlowLetter = letter.unlockAt - letter.createdAt >= 3_600_000;
       const waitDays = Math.max(1, Math.round((letter.unlockAt - letter.createdAt) / 86_400_000));
+      const arrivedReplies = (letter.replies ?? []).filter((r) => r.unlocked);
+      const totalLetters = Object.keys(letter.letters).length + arrivedReplies.length;
+      const replySuffix =
+        arrivedReplies.length > 0
+          ? t(lang, ` · 往来 ${totalLetters} 封`, ` · ${totalLetters} letters`)
+          : '';
+      const latestAt =
+        arrivedReplies.length > 0
+          ? Math.max(letter.unlockAt, arrivedReplies[arrivedReplies.length - 1].unlockAt)
+          : letter.unlockAt;
       events.push({
-        at: letter.unlockAt,
-        label: t(
-          lang,
-          `一封等待了 ${waitDays} 天的慢递信到了`,
-          `A slow letter arrived after ${waitDays} ${waitDays === 1 ? 'day' : 'days'}`
-        ),
-        cardLabel: t(lang, '一封慢递信到了', 'A slow letter arrived'),
-        detail: `《${letter.title}》`,
+        at: latestAt,
+        label: isSlowLetter
+          ? t(
+              lang,
+              `一封等待了 ${waitDays} 天的慢递信到了`,
+              `A slow letter arrived after ${waitDays} ${waitDays === 1 ? 'day' : 'days'}`
+            )
+          : arrivedReplies.length > 0
+          ? t(lang, `来回通信了 ${totalLetters} 封窗台书信`, `Exchanged ${totalLetters} windowsill letters`)
+          : t(lang, '寄出了一封窗台书信', 'Sent a windowsill letter'),
+        cardLabel: isSlowLetter
+          ? t(lang, '一封慢递信到了', 'A slow letter arrived')
+          : t(lang, '窗台书信往来', 'Windowsill letters'),
+        detail: `《${letter.title}》${replySuffix}`,
         jumpTo: 'memories-capsule',
       });
     }

@@ -1,5 +1,9 @@
 import {advanceTogether, emptyCare, updateCare, type CareState, type TogetherDay} from '../shared/care';
 import {
+  countUnlockedCapsuleEntries,
+  hasCapsuleNeedingAttention,
+} from '../shared/capsule';
+import {
   computeCompanionMilestones,
   evaluateAnniversaries,
   isValidIsoDate,
@@ -19,6 +23,7 @@ import type {
   AnniversaryKind,
   AvatarId,
   BucketItem,
+  CapsuleReply,
   CatAccessoryId,
   CatCompanionState,
   CatPetEvent,
@@ -426,6 +431,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         return msg.type === 'stroke_commit' && msg.board === 'pictionary' ? 'pictionary' : 'doodle';
       case 'create_capsule':
       case 'seal_capsule':
+      case 'reply_capsule':
         return 'capsule';
       case 'set_focus':
       case 'workout_action':
@@ -538,32 +544,49 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
   private getTimeCapsulesFor(viewerId: string, now: number): TimeCapsule[] {
     const rows = [
       ...this.sql.exec<{ data: string }>(
-        'SELECT data FROM time_capsules ORDER BY created_at DESC LIMIT 8'
+        'SELECT data FROM time_capsules ORDER BY created_at DESC LIMIT 12'
       ),
     ];
     return rows
-      .map((r) => {
+      .map((r): TimeCapsule | null => {
         try {
           const raw = JSON.parse(r.data) as TimeCapsule;
           const unlocked = now >= raw.unlockAt;
-          if (unlocked) {
-            return { ...raw, unlocked: true };
+          if (!unlocked) {
+            // Strictly mask partner's letter until unlockAt arrives!
+            const ownLetters: Record<string, string> = {};
+            if (raw.letters[viewerId] !== undefined) {
+              ownLetters[viewerId] = raw.letters[viewerId];
+            }
+            return {
+              ...raw,
+              unlocked: false,
+              letters: ownLetters,
+              replies: [],
+            };
           }
-          // Strictly mask partner's letter until unlockAt arrives!
-          const ownLetters: Record<string, string> = {};
-          if (raw.letters[viewerId] !== undefined) {
-            ownLetters[viewerId] = raw.letters[viewerId];
-          }
-          return {
-            ...raw,
-            unlocked: false,
-            letters: ownLetters,
-          };
+          // Strictly mask in-transit slow-mail replies from partner until their unlockAt arrives!
+          const replies: CapsuleReply[] = (raw.replies ?? []).map((rep) => {
+            const repUnlocked = now >= rep.unlockAt;
+            if (repUnlocked) {
+              return { ...rep, unlocked: true };
+            }
+            if (rep.authorId === viewerId) {
+              return { ...rep, unlocked: false };
+            }
+            return { ...rep, unlocked: false, text: '' };
+          });
+          return { ...raw, unlocked: true, replies };
         } catch {
           return null;
         }
       })
-      .filter((x): x is TimeCapsule => x !== null);
+      .filter((x): x is TimeCapsule => x !== null)
+      .sort((a, b) => {
+        const aTime = Math.max(a.lastActivityAt ?? a.createdAt, a.unlocked ? a.unlockAt : 0);
+        const bTime = Math.max(b.lastActivityAt ?? b.createdAt, b.unlocked ? b.unlockAt : 0);
+        return bTime - aTime;
+      });
   }
 
   private getOnlineMemberIds(): Set<string> {
@@ -932,7 +955,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     );
     const focus = this.getFocus();
     const timeCapsules = this.getTimeCapsulesFor(viewerId, now);
-    const unlockedCount = timeCapsules.filter((c) => c.unlocked).length;
+    const unlockedCount = countUnlockedCapsuleEntries(timeCapsules);
     const rev = this.computeRev(members, focus, unlockedCount);
 
     const rawRound = this.getPromptRound();
@@ -1830,12 +1853,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       const now = Date.now();
       const capsules = isMemberViewer ? this.getTimeCapsulesFor(viewerId, now) : [];
       const capsuleNeedsAttention = Boolean(
-        isMemberViewer &&
-          capsules.some(
-            (c) =>
-              c.unlocked ||
-              (!c.sealedIds.includes(viewerId) && c.sealedIds.length > 0)
-          )
+        isMemberViewer && hasCapsuleNeedingAttention(capsules, viewerId)
       );
       const soundscape = this.getSoundscape();
       const latestW = isMemberViewer ? this.getWhispers()[0] ?? null : null;
@@ -2068,7 +2086,9 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       }
       const members = this.getMembers();
       const focus = this.getFocus();
-      const unlockedCount = this.getTimeCapsulesFor(memberId, now).filter((c) => c.unlocked).length;
+      const unlockedCount = countUnlockedCapsuleEntries(
+        this.getTimeCapsulesFor(memberId, now)
+      );
       const currentRev = this.computeRev(members, focus, unlockedCount);
       const since = clampText(url.searchParams.get('since'), 120);
       if (since && since === currentRev) {
@@ -2206,7 +2226,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
          msg.type === 'workout_cheer' || msg.type === 'meal_cheer' ||
          msg.type === 'pin_note' || msg.type === 'bucket_add' || msg.type === 'meal_add' ||
          msg.type === 'workout_action' || msg.type === 'gift_add' ||
-         msg.type === 'gift_draw_for_bucket' || msg.type === 'anniversary_add') && validToken(msg.requestId)) {
+         msg.type === 'gift_draw_for_bucket' || msg.type === 'anniversary_add' ||
+         msg.type === 'create_capsule' || msg.type === 'reply_capsule') && validToken(msg.requestId)) {
       const key = `recent_actions:${memberId}`;
       const ids = this.getKV<string[]>(key) ?? [];
       const id = msg.type + ':' + msg.requestId;
@@ -2841,11 +2862,14 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
 
       case 'create_capsule': {
         const title = clampText(msg.title, 48);
-        const letter = clampText(msg.letter, 600);
+        const letter = clampText(msg.letter, 1000);
         if (!title || !letter) break;
-        const minUnlock = now + 60 * 60 * 1000; // at least 1 hour ahead
+        const isImmediate = msg.immediate === true;
+        const minUnlock = now + 60 * 60 * 1000; // at least 1 hour ahead for slow-mail
         const maxUnlock = now + 365 * 24 * 60 * 60 * 1000;
-        const unlockAt = Math.min(Math.max(Number(msg.unlockAt) || now + 7 * 24 * 3600 * 1000, minUnlock), maxUnlock);
+        const unlockAt = isImmediate
+          ? now
+          : Math.min(Math.max(Number(msg.unlockAt) || now + 7 * 24 * 3600 * 1000, minUnlock), maxUnlock);
         const members = this.getMembers();
         const memberSnapshots: Record<string, { nickname: string; avatar: AvatarId }> = {};
         for (const m of members) {
@@ -2859,8 +2883,10 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           unlockAt,
           sealedIds: [memberId],
           letters: { [memberId]: letter },
-          unlocked: false,
+          unlocked: isImmediate,
           memberSnapshots,
+          replies: [],
+          lastActivityAt: now,
         };
         this.sql.exec(
           'INSERT INTO time_capsules (id, data, created_at) VALUES (?, ?, ?)',
@@ -2869,7 +2895,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           now
         );
         this.sql.exec(
-          'DELETE FROM time_capsules WHERE id NOT IN (SELECT id FROM time_capsules ORDER BY created_at DESC LIMIT 8)'
+          'DELETE FROM time_capsules WHERE id NOT IN (SELECT id FROM time_capsules ORDER BY created_at DESC LIMIT 12)'
         );
         this.addWarmth(WARMTH_REWARDS.note);
         this.broadcastSnapshots();
@@ -2877,7 +2903,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       }
 
       case 'seal_capsule': {
-        const letter = clampText(msg.letter, 600);
+        const letter = clampText(msg.letter, 1000);
         if (!letter) break;
         const rows = [
           ...this.sql.exec<{ data: string }>(
@@ -2899,14 +2925,99 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           if (sender) {
             capsule.memberSnapshots[sender.id] = { nickname: sender.nickname, avatar: sender.avatar };
           }
+          capsule.lastActivityAt = now;
           this.sql.exec(
-            'UPDATE time_capsules SET data = ? WHERE id = ?',
+            'UPDATE time_capsules SET data = ?, created_at = ? WHERE id = ?',
             JSON.stringify(capsule),
+            now,
             capsule.id
           );
           if (wasUnsealed) {
             this.addWarmth(WARMTH_REWARDS.prompt);
           }
+          this.broadcastSnapshots();
+        } catch {
+          // ignore corrupted row
+        }
+        break;
+      }
+
+      case 'reply_capsule': {
+        const letter = clampText(msg.letter, 1000);
+        if (!letter) break;
+        const rows = [
+          ...this.sql.exec<{ data: string }>(
+            'SELECT data FROM time_capsules WHERE id = ?',
+            msg.capsuleId
+          ),
+        ];
+        if (rows.length === 0) break;
+        try {
+          const capsule = JSON.parse(rows[0].data) as TimeCapsule;
+          // Replies are only allowed after the original letter has arrived/unlocked.
+          if (now < capsule.unlockAt) break;
+          const existingReplies = Array.isArray(capsule.replies) ? capsule.replies : [];
+          if (existingReplies.length >= 30) break;
+          const rawUnlock = Number(msg.unlockAt);
+          const isImmediate =
+            msg.immediate === true || !Number.isFinite(rawUnlock) || rawUnlock <= now;
+          const minUnlock = now + 15 * 60 * 1000; // at least 15 minutes for slow reply
+          const maxUnlock = now + 365 * 24 * 60 * 60 * 1000;
+          const replyUnlockAt = isImmediate
+            ? now
+            : Math.min(Math.max(rawUnlock, minUnlock), maxUnlock);
+          const members = this.getMembers();
+          const sender = members.find((m) => m.id === memberId);
+          const authorName = sender?.nickname ?? 'Member';
+          const authorAvatar: AvatarId = sender?.avatar ?? 'cat';
+          if (sender) {
+            capsule.memberSnapshots[sender.id] = { nickname: sender.nickname, avatar: sender.avatar };
+          }
+          const reply: CapsuleReply = {
+            id: crypto.randomUUID().slice(0, 10),
+            authorId: memberId,
+            authorName,
+            authorAvatar,
+            text: letter,
+            createdAt: now,
+            unlockAt: replyUnlockAt,
+            unlocked: isImmediate,
+          };
+          capsule.replies = [...existingReplies, reply];
+          capsule.lastActivityAt = now;
+          this.sql.exec(
+            'UPDATE time_capsules SET data = ?, created_at = ? WHERE id = ?',
+            JSON.stringify(capsule),
+            now,
+            capsule.id
+          );
+          this.addWarmth(WARMTH_REWARDS.note);
+          this.broadcastSnapshots();
+        } catch {
+          // ignore corrupted row
+        }
+        break;
+      }
+
+      case 'delete_capsule_reply': {
+        const rows = [
+          ...this.sql.exec<{ data: string }>(
+            'SELECT data FROM time_capsules WHERE id = ?',
+            msg.capsuleId
+          ),
+        ];
+        if (rows.length === 0) break;
+        try {
+          const capsule = JSON.parse(rows[0].data) as TimeCapsule;
+          const existingReplies = Array.isArray(capsule.replies) ? capsule.replies : [];
+          const target = existingReplies.find((r) => r.id === msg.replyId);
+          if (!target || target.authorId !== memberId) break;
+          capsule.replies = existingReplies.filter((r) => r.id !== msg.replyId);
+          this.sql.exec(
+            'UPDATE time_capsules SET data = ? WHERE id = ?',
+            JSON.stringify(capsule),
+            capsule.id
+          );
           this.broadcastSnapshots();
         } catch {
           // ignore corrupted row

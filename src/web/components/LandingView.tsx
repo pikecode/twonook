@@ -330,7 +330,7 @@ export function LandingView({
       return t(lang, 'TA 锁好了答案，等你来翻牌', 'Waiting for your answer to flip');
     }
     if (st?.capsuleNeedsAttention) {
-      return t(lang, '有一封慢递信等你查看', 'A slow letter is ready to open');
+      return t(lang, '有一封来信或回信等你查看', 'A letter or reply is waiting to open');
     }
     if (st?.latestWhisper?.text) {
       const snippet = st.latestWhisper.text.slice(0, 22);
