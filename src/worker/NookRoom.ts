@@ -149,6 +149,7 @@ const VALID_NUDGES = new Set<NudgeId>([
   'coffee',
   'cheer',
   'wave',
+  'apple',
 ]);
 const VALID_TRACKS = new Set<SoundTrackId>([
   'rain',

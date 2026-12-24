@@ -65,6 +65,7 @@ interface WindowsillStageProps {
   lampOn?: boolean;
   windowScene?: WindowSceneId;
   festiveTheme?: FestiveThemeId;
+  hasPeaceApple?: boolean;
   serverClockOffset?: number;
   partnerLocalActiveAt?: number | null;
   partnerDrawing?: boolean;
@@ -180,6 +181,7 @@ export function WindowsillStage({
   lampOn = true,
   windowScene = 'hills',
   festiveTheme = 'none',
+  hasPeaceApple = false,
   serverClockOffset = 0,
   partnerLocalActiveAt = null,
   partnerDrawing = false,
@@ -1550,6 +1552,20 @@ export function WindowsillStage({
             </g>
           )}
           {/* Christmas Special: Hand-Drawn Mini Tabletop Christmas Tree (Clickable!) */}
+          {isChristmas && hasPeaceApple && (
+            <g aria-label={t(lang, '窗台上的平安果', 'Peace apple on the sill')}>
+              <ellipse cx="516" cy="218" rx="9" ry="2.2" fill="rgba(44,42,39,0.18)" />
+              <path d="M516 202 C516 199 518 197 520 196.5" fill="none" stroke="#6E4E35" strokeWidth="1.5" strokeLinecap="round" />
+              <path d="M516.8 199.6 C520.2 197 523.5 198.2 523 200.6 C520.4 201.8 518 201.2 516.8 199.6 Z" fill="#5D846D" stroke="#385644" strokeWidth="0.9" />
+              <path
+                d="M516 203.2 C512.5 201.4 507.2 203.4 507.2 209.6 C507.2 215.2 511.2 218.5 514.4 218 C515.3 217.9 515.7 217.5 516 217.5 C516.3 217.5 516.7 217.9 517.6 218 C520.8 218.5 524.8 215.2 524.8 209.6 C524.8 203.4 519.5 201.4 516 203.2 Z"
+                fill="#C95443"
+                stroke="#6F2B22"
+                strokeWidth="1.2"
+              />
+              <path d="M510.6 207.4 C510 209 510 211 510.8 212.2" fill="none" stroke="#FCE5DD" strokeWidth="1.4" strokeLinecap="round" />
+            </g>
+          )}
           {isChristmas && (
             <g
               onClick={handleTapTree}
