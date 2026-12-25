@@ -85,6 +85,14 @@ npm run build && npx wrangler deploy
 
 ## 3. 日常迭代发布标准流水线（Checklist）
 
+### v2.24 生产发布记录
+
+2026-12-25 10:57（北京时间），Worker `twonook` 发布生产版本 `92dfd8f6-7d8a-4d22-a64e-dfffe2b5c59c`（业务提交 `5fb22a5`），承接 100% 流量。`wrangler.jsonc` 中 `NookRoom` 迁移未改动，保留全部现有房间、老功能数据与后端协议。
+
+- 发布前通过 `npm test`（Vite 构建 + 双端 TypeScript 检查 + 15/15 项零依赖单测 + 全量 37 项 Playwright/Wrangler 浏览器回归，含黄金 3-Tab 架构、窗台内嵌专注钟、首页 4 核心氛围与单人摸猫/放烟花试玩预览、走廊隐藏及情侣 36 问/老数据礼物清单自动显形）。
+- 发布后核验 `https://twonook.com` 与 `https://www.twonook.com`：`/api/health` 均返回 `200 {"ok":true,"service":"twonook","emailOtp":true}`，首页 HTML、入口脚本 `/assets/index-BhfhDw_E.js`、样式 `/assets/index-B19mx3p2.css`、`/manifest.webmanifest`、`/sw.js`、`/apple-touch-icon.png`、`/icon-192.png` 共 7 项资源均与本地 `dist/client/` 逐字节 SHA-256 一致。
+- 生产环境未对真实房间或用户凭据执行写入、关房或改密操作。
+
 ### v2.22 生产发布记录
 
 2026-12-24 08:43:00（北京时间），Worker `twonook` 由 v2.21 的 `e4638101-a54e-4348-ba3a-67cf7bb20571` 切换至 `6cf86d52-7b8f-4f57-8b3d-098c1e76ca86`。Cloudflare 确认新版本承接 100% 流量。`wrangler.jsonc` 中 `NookRoom` 迁移未改动，保留全部现有房间、书信与历史数据。
