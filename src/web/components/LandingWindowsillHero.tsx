@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { t } from '@shared/i18n';
 import type { Lang } from '@shared/protocol';
 import { audioEngine } from '@web/lib/audioEngine';
-import { CloudRain } from 'lucide-react';
+import { CloudRain, Sparkles } from 'lucide-react';
 
 interface LandingWindowsillHeroProps {
   lang: Lang;
@@ -11,6 +11,8 @@ interface LandingWindowsillHeroProps {
   initialRain?: boolean;
   compact?: boolean;
   showRainToggle?: boolean;
+  /** Optional solo firework preview trigger on the Landing Page */
+  onPreviewFireworks?: () => void;
   /** Omit card elevation when already nested inside an elevated sheet (prevents Russian-doll framing) */
   frameless?: boolean;
 }
@@ -25,9 +27,12 @@ export function LandingWindowsillHero({
   initialRain = false,
   compact = false,
   showRainToggle = true,
+  onPreviewFireworks,
   frameless = false,
 }: LandingWindowsillHeroProps) {
   const [rainPreview, setRainPreview] = useState(initialRain);
+  const [catWhisper, setCatWhisper] = useState<string | null>(null);
+  const catTimerRef = useRef<number | null>(null);
 
   const handleToggleRain = () => {
     const next = !rainPreview;
@@ -40,6 +45,25 @@ export function LandingWindowsillHero({
     } else {
       audioEngine.stop();
     }
+  };
+
+  const handlePetCat = () => {
+    audioEngine.unlock();
+    audioEngine.playGentleChime('purr');
+    const linesZh = [
+      '呼噜呼噜… 等你们一起推门回来',
+      '喵呜～ 窗台一直亮着暖灯',
+      '蹭蹭手心，今天也辛苦啦',
+    ];
+    const linesEn = [
+      'Purr… keeping the sill warm for you two',
+      'Mrrp~ the warm lamp stays on for you',
+      'Soft purr… take a slow breath today',
+    ];
+    const pool = lang === 'zh' ? linesZh : linesEn;
+    setCatWhisper(pool[Math.floor(Math.random() * pool.length)]);
+    if (catTimerRef.current) window.clearTimeout(catTimerRef.current);
+    catTimerRef.current = window.setTimeout(() => setCatWhisper(null), 2600);
   };
 
   const skyTop = isDark ? '#1B242B' : '#B9CFC9';
@@ -183,14 +207,29 @@ export function LandingWindowsillHero({
           <rect x="268" y="169" width="23" height="23" rx="5" fill="#FCF9F4" stroke="#8C7B6A" strokeWidth="1.5" />
         </g>
 
-        {/* Napping cat */}
-        <g className="animate-cat-breathe">
-          <ellipse cx="378" cy="179" rx="31" ry="16" fill="#D8A272" stroke="#6E4E34" strokeWidth="1.6" />
-          <circle cx="402" cy="175" r="14" fill="#E1AF82" stroke="#6E4E34" strokeWidth="1.6" />
-          <path d="M393 164 L396 155 L402 162" fill="#E1AF82" stroke="#6E4E34" strokeWidth="1.5" />
-          <path d="M406 162 L412 156 L413 166" fill="#E1AF82" stroke="#6E4E34" strokeWidth="1.5" />
-          <path d="M395 175 Q398 178 401 175" stroke="#5A3F29" strokeWidth="1.5" strokeLinecap="round" fill="none" />
-          <path d="M405 175 Q408 178 411 175" stroke="#5A3F29" strokeWidth="1.5" strokeLinecap="round" fill="none" />
+        {/* Napping cat (interactive solo preview — static hit wrapper around breathing animation!) */}
+        <g
+          role="button"
+          tabIndex={0}
+          aria-label={t(lang, '摸摸窗台小猫', 'Pet the napping windowsill cat')}
+          onClick={handlePetCat}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              handlePetCat();
+            }
+          }}
+          className="cursor-pointer focus:outline-none"
+        >
+          <rect x="342" y="150" width="82" height="48" fill="transparent" />
+          <g className="animate-cat-breathe">
+            <ellipse cx="378" cy="179" rx="31" ry="16" fill="#D8A272" stroke="#6E4E34" strokeWidth="1.6" />
+            <circle cx="402" cy="175" r="14" fill="#E1AF82" stroke="#6E4E34" strokeWidth="1.6" />
+            <path d="M393 164 L396 155 L402 162" fill="#E1AF82" stroke="#6E4E34" strokeWidth="1.5" />
+            <path d="M406 162 L412 156 L413 166" fill="#E1AF82" stroke="#6E4E34" strokeWidth="1.5" />
+            <path d="M395 175 Q398 178 401 175" stroke="#5A3F29" strokeWidth="1.5" strokeLinecap="round" fill="none" />
+            <path d="M405 175 Q408 178 411 175" stroke="#5A3F29" strokeWidth="1.5" strokeLinecap="round" fill="none" />
+          </g>
         </g>
 
         {/* Warm table lamp */}
@@ -201,27 +240,58 @@ export function LandingWindowsillHero({
         </g>
       </svg>
 
-      {/* Single focused Rain preview pill (no duplicate Night button competing with header!) */}
-      {showRainToggle && (
-        <div className="absolute top-2.5 right-2.5">
-          <button
-            type="button"
-            onClick={handleToggleRain}
-            aria-pressed={rainPreview}
-            className={`inline-flex items-center gap-1.5 px-3 ${compact ? 'min-h-[34px]' : 'min-h-[38px]'} rounded-full text-xs font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95`}
-            style={{
-              backgroundColor: rainPreview
-                ? 'var(--sage-fill)'
-                : isDark
-                ? 'rgba(28,31,29,0.78)'
-                : 'rgba(253,251,247,0.9)',
-              color: rainPreview ? 'var(--on-sage)' : 'var(--ink)',
-              border: '1px solid var(--border-warm)',
-            }}
-          >
-            <CloudRain className="w-3.5 h-3.5" />
-            <span>{rainPreview ? t(lang, '听雨中', 'Rain on') : t(lang, '试听细雨', 'Try rain')}</span>
-          </button>
+      {catWhisper && (
+        <div
+          role="status"
+          className="absolute bottom-2.5 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full text-xs font-medium backdrop-blur-md shadow-sm whitespace-nowrap pointer-events-none"
+          style={{
+            backgroundColor: isDark ? 'rgba(28,31,29,0.88)' : 'rgba(253,251,247,0.94)',
+            color: 'var(--ink)',
+            border: '1px solid var(--border-warm)',
+          }}
+        >
+          🐾 {catWhisper}
+        </div>
+      )}
+
+      {/* Quiet solo preview controls (Rain + optional Fireworks preview) */}
+      {(showRainToggle || onPreviewFireworks) && (
+        <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+          {onPreviewFireworks && (
+            <button
+              type="button"
+              onClick={onPreviewFireworks}
+              className={`inline-flex items-center gap-1 px-2.5 ${compact ? 'min-h-[34px]' : 'min-h-[38px]'} rounded-full text-xs font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95`}
+              style={{
+                backgroundColor: isDark ? 'rgba(28,31,29,0.78)' : 'rgba(253,251,247,0.9)',
+                color: 'var(--terracotta)',
+                border: '1px solid var(--border-warm)',
+              }}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{t(lang, '放烟花', 'Fireworks')}</span>
+            </button>
+          )}
+          {showRainToggle && (
+            <button
+              type="button"
+              onClick={handleToggleRain}
+              aria-pressed={rainPreview}
+              className={`inline-flex items-center gap-1.5 px-3 ${compact ? 'min-h-[34px]' : 'min-h-[38px]'} rounded-full text-xs font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95`}
+              style={{
+                backgroundColor: rainPreview
+                  ? 'var(--sage-fill)'
+                  : isDark
+                  ? 'rgba(28,31,29,0.78)'
+                  : 'rgba(253,251,247,0.9)',
+                color: rainPreview ? 'var(--on-sage)' : 'var(--ink)',
+                border: '1px solid var(--border-warm)',
+              }}
+            >
+              <CloudRain className="w-3.5 h-3.5" />
+              <span>{rainPreview ? t(lang, '听雨中', 'Rain on') : t(lang, '试听细雨', 'Try rain')}</span>
+            </button>
+          )}
         </div>
       )}
     </div>

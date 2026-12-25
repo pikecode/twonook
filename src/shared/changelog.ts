@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.23.1';
+export const APP_VERSION = 'v2.24';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,22 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.24',
+    date: '2026-12-25',
+    titleZh: '精品化大减法：回归黄金 3-Tab × 单人零门槛窗台初体验',
+    titleEn: 'Curated 3-Tab Streamline & Instant Solo Windowsill Preview',
+    itemsZh: [
+      '房内导航由 4-Tab 收口为更清爽舒展的「窗台 / 一起玩 / 记忆」黄金 3-Tab：移除出戏的运动饮食打卡页与原生态和好表单，把「同屏专注钟」自然归位到窗台声音卡片内，听雨专注合二为一。',
+      '首页隐藏陌生人公开走廊并收敛为 4 种核心氛围；首屏活窗台新增「摸摸打盹小猫」与「放烟花」试玩，一个人逛进来也能 5 秒感受到治愈氛围。',
+      '窗台环境音回归 8 条纯粹立体声白噪音、心情收拢为 5 项轻情绪、「今日窗台一签」默认收成轻巧单行条；「一起玩」的 36 问与「记忆」的礼物/纪念日仅在情侣或已有数据时自然显形，并将「窗台书信」与「拍立得纪念墙」置顶为记忆画册主角（老房间数据 100% 无损保留）。',
+    ],
+    itemsEn: [
+      'Streamlined rooms from 4 tabs back to a calm 3-Tab rhythm (Nook / Play / Memory): retired workout/meal logging and raw care form from the main surface while tucking Quiet Focus directly inside the Soundscape card.',
+      'Removed the public hallway from the landing page and focused on 4 core vibes; visitors can now pet the napping cat and preview fullscreen fireworks right on the landing windowsill without creating a room first.',
+      'Focused ambience to 8 pure soundscapes, 5 calm moods, and a single-row collapsible Daily Fortune; Memories now leads with Letters & the Polaroid Wall while keeping Love 36 and Gift Wishlist contextual for couples or existing rooms (100% backward-compatible).',
+    ],
+  },
   {
     version: 'v2.23.1',
     date: '2026-12-24',

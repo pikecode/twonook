@@ -29,9 +29,15 @@ import {
 import { ArrowRight, Brush, Cloud, Dices, Globe, KeyRound, MessageSquareHeart, Moon, Pencil, Share2, Sparkles, Sun, Zap } from 'lucide-react';
 import { ModalLoadingFallback } from './ModalLoadingFallback';
 import { AvatarIcon } from './AvatarIcon';
-import { HallwaySection } from './HallwaySection';
 import { LandingWindowsillHero } from './LandingWindowsillHero';
 import { NookListContent } from './NookListContent';
+
+const SyncBurstOverlay = lazy(() =>
+  import('./SyncBurstOverlay').then((m) => ({ default: m.SyncBurstOverlay }))
+);
+
+const HOME_VIBE_IDS: RelationshipVibe[] = ['justus', 'couple', 'besties', 'icebreaker'];
+const HOME_VIBES = VIBES.filter((v) => HOME_VIBE_IDS.includes(v.id));
 
 const FeedbackModal = lazy(() =>
   import('./FeedbackModal').then((m) => ({ default: m.FeedbackModal }))
@@ -99,6 +105,7 @@ export function LandingView({
   const [showShareSite, setShowShareSite] = useState(false);
   const [showVault, setShowVault] = useState(false);
   const [showChangelog, setShowChangelog] = useState(false);
+  const [heroFireworks, setHeroFireworks] = useState<number | null>(null);
   const [unreadChangelog, setUnreadChangelog] = useState<boolean>(() => hasUnreadChangelog());
   const [vaultCode, setVaultCode] = useState<string | null>(() => loadVaultCode());
   const [vaultAlias, setVaultAlias] = useState<string | null>(() => loadVaultAlias());
@@ -350,8 +357,27 @@ export function LandingView({
   const showFormCard = !isReturningUser || returningFormOpen;
   const currentAvatarLabel = AVATARS.find((a) => a.id === avatar);
 
+  const handlePreviewFireworks = () => {
+    audioEngine.unlock();
+    audioEngine.playGentleChime('jingle');
+    audioEngine.playGentleChime('reveal');
+    setHeroFireworks((c) => (c ?? 0) + 1);
+    window.setTimeout(() => setHeroFireworks(null), 3800);
+  };
+
   return (
     <div className="min-h-screen flex flex-col">
+      {heroFireworks !== null && (
+        <Suspense fallback={null}>
+          <SyncBurstOverlay
+            lang={lang}
+            burstCount={heroFireworks}
+            effect="fireworks"
+            preview
+            isDark={isDark}
+          />
+        </Suspense>
+      )}
       {/* Compact Header */}
       <header className="w-full max-w-5xl mx-auto px-4 pt-3.5 pb-1 flex items-center justify-between">
         <div className="flex items-center gap-2.5">
@@ -427,7 +453,12 @@ export function LandingView({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-8 items-start">
           {/* Left Stage: Living Windowsill Hero + Calm Editorial Copy */}
           <section className="lg:col-span-7 space-y-3 sm:space-y-4">
-            <LandingWindowsillHero lang={lang} isDark={isDark} compact />
+            <LandingWindowsillHero
+              lang={lang}
+              isDark={isDark}
+              compact
+              onPreviewFireworks={handlePreviewFireworks}
+            />
 
             <div className="space-y-1.5 px-0.5">
               <h1 className="font-serif-editorial text-2xl sm:text-4xl font-semibold leading-[1.16]">
@@ -439,8 +470,8 @@ export function LandingView({
               >
                 {t(
                   lang,
-                  '免下载发链接 3 秒同屏。同听一场雨、玩几道默契翻牌、一起涂鸦，养一扇永不枯萎的治愈窗台。',
-                  'Share a link and step inside in 3 seconds. Listen to rain, flip blind prompts, sketch together, and grow a windowsill that never wilts.'
+                  '免下载发链接 3 秒同屏。同听一场雨、玩几道默契翻牌、写慢递书信，养一扇永不枯萎的治愈窗台。',
+                  'Share a link and step inside in 3 seconds. Listen to rain, flip blind prompts, exchange slow letters, and grow a windowsill that never wilts.'
                 )}
               </p>
             </div>
@@ -452,13 +483,13 @@ export function LandingView({
             >
               <div>
                 <dt className="font-serif-editorial text-sm font-semibold">
-                  {t(lang, '同听声音与轻碰', 'Ambience & soft ripples')}
+                  {t(lang, '同听细雨与轻碰', 'Ambience & soft ripples')}
                 </dt>
                 <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
                   {t(
                     lang,
-                    '10 条立体声白噪音与运动节拍（雨声/海浪/颂钵/圣诞八音盒/慢跑韵律），支持手机锁屏播放。',
-                    '10 stereo soundscapes & workout beats (rain, ocean, singing bowl, jog rhythm) with lock-screen play.'
+                    '8 条立体声治愈白噪音（细雨/海浪/暖炉/颂钵/山泉），支持手机锁屏播放与安静专注。',
+                    '8 stereo cozy soundscapes (rain, ocean, hearth, singing bowl) with lock-screen play & quiet focus.'
                   )}
                 </dd>
               </div>
@@ -476,13 +507,13 @@ export function LandingView({
               </div>
               <div>
                 <dt className="font-serif-editorial text-sm font-semibold">
-                  {t(lang, '零焦虑自律与记忆', 'Calm routine & keepsakes')}
+                  {t(lang, '慢递书信与窗台记忆', 'Slow letters & keepsakes')}
                 </dt>
                 <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
                   {t(
                     lang,
-                    '一起运动、晒健康餐、写慢递信，没有断签惩罚，相处久了窗台自然长出风景。',
-                    'Move together, share meals & seal slow letters — zero streak guilt, keepsakes only grow.'
+                    '即刻寄达或约定拆封的来回书信、拍立得画墙，没有断签惩罚，相处久了窗台自然长出风景。',
+                    'Instant or future-dated letters and a Polaroid memory wall — zero streak guilt, keepsakes only grow.'
                   )}
                 </dd>
               </div>
@@ -851,7 +882,7 @@ export function LandingView({
                   aria-label={t(lang, '选择相处氛围', 'Choose relationship vibe')}
                   className="flex flex-wrap items-center gap-1.5"
                 >
-                  {VIBES.map((v) => {
+                  {HOME_VIBES.map((v) => {
                     const selected = vibe === v.id;
                     const isIcebreaker = v.id === 'icebreaker';
                     return (
@@ -980,9 +1011,6 @@ export function LandingView({
           </section>
         </div>
 
-        {/* Lit Windows Hallway (Async Stranger Serendipity — zero cold-start waiting!) */}
-        <HallwaySection lang={lang} onEnterRoom={onEnterRoom} />
-
         {/* Mobile Editorial Summary Lines (Clean Typography, Zero Boxed SaaS Cards) */}
         <dl
           className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 lg:hidden"
@@ -990,13 +1018,13 @@ export function LandingView({
         >
           <div>
             <dt className="font-serif-editorial text-sm font-semibold">
-              {t(lang, '同听声音与轻碰', 'Ambience & soft ripples')}
+              {t(lang, '同听细雨与轻碰', 'Ambience & soft ripples')}
             </dt>
             <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
               {t(
                 lang,
-                '10 条立体声白噪音与运动节拍（雨声/海浪/颂钵/圣诞八音盒/慢跑韵律），支持手机锁屏播放。',
-                '10 stereo soundscapes & workout beats (rain, ocean, singing bowl, jog rhythm) with lock-screen play.'
+                '8 条立体声治愈白噪音（细雨/海浪/暖炉/颂钵/山泉），支持手机锁屏播放与安静专注。',
+                '8 stereo cozy soundscapes (rain, ocean, hearth, singing bowl) with lock-screen play & quiet focus.'
               )}
             </dd>
           </div>
@@ -1014,13 +1042,13 @@ export function LandingView({
           </div>
           <div>
             <dt className="font-serif-editorial text-sm font-semibold">
-              {t(lang, '零焦虑自律与记忆', 'Calm routine & keepsakes')}
+              {t(lang, '慢递书信与窗台记忆', 'Slow letters & keepsakes')}
             </dt>
             <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
               {t(
                 lang,
-                '一起运动、晒健康餐、写慢递信，没有断签惩罚，相处久了窗台自然长出风景。',
-                'Move together, share meals & seal slow letters — zero streak guilt, keepsakes only grow.'
+                '即刻寄达或约定拆封的来回书信、拍立得画墙，没有断签惩罚，相处久了窗台自然长出风景。',
+                'Instant or future-dated letters and a Polaroid memory wall — zero streak guilt, keepsakes only grow.'
               )}
             </dd>
           </div>

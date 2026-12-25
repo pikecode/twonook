@@ -4,6 +4,16 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.24] - 2026-12-25（已上线）
+
+- **黄金 3-Tab 精品化大减法（零迁移、老数据 100% 保留）**（`RoomView.tsx`、`NextActionBanner.tsx`、`QuietPresencePanel.tsx`、`WindowsillStage.tsx`、`DailyFortuneCard.tsx`）：
+  - 移除独立「自律」主 Tab（隐藏 `WellnessCompanionCard` 运动饮食入口），将 `FocusTimerCard` 作为轻巧折叠条归位至窗台「同听窗外声音」卡片内（专注进行中自动展开），底部导航收口为更舒展的 `窗台 / 一起玩 / 记忆` 3-Tab；
+  - 窗台隐藏未对齐视觉风格的 `CareCorner`、环境音收敛回 8 条纯治愈白噪音（隐去 2 条运动节拍）、心情收敛为 5 项轻情绪（兼容老房已有状态）、`DailyFortuneCard` 默认收为单行轻条（收到邀请或点击挂签自动展开）；
+  - 「一起玩」默认呈现 5 项通用精品玩法（`36 问` 仅对 `couple` 或已有数据房间显形）；「记忆」重排为画册顺序（`窗台书信 → 拍立得纪念墙 → 我们的时光 → 小事清单`），`GiftWishlistCard` 仅对已有数据或相伴满 7 天情侣自然浮现。
+- **首页纯净收口 × 单人零门槛初体验**（`LandingView.tsx`、`LandingWindowsillHero.tsx`）：
+  - 首页隐藏公开亮灯走廊（`HallwaySection`），氛围胶囊精简为 4 种核心（`自由角落 / 情侣日常 / 闺蜜死党 / 初见破冰`，`study`/`family` 仍保留在房内设置切换），并重写 3 列文案去除运动/自律字眼；
+  - 首屏活窗台新增「点击打盹小猫（呼噜声 + 暖心气泡）」与右上角「✨ 放烟花」全屏试玩预览，让单人访客无需填表建房即可在 5 秒内感受到产品灵魂。
+
 ## [v2.23.1] - 2026-12-24（已上线）
 
 - **圣诞限定「送个苹果 × 两人一起分吃平安果」**（`src/shared/protocol.ts`、`src/shared/i18n.ts`、`src/worker/NookRoom.ts`、`NudgeAnimations.tsx`、`QuietPresencePanel.tsx`、`WindowsillStage.tsx`、`RoomView.tsx`）：
