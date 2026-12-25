@@ -11,6 +11,8 @@ interface FocusTimerCardProps {
   onStartFocus: (durationSec: number, label: string) => void;
   onStopFocus: () => void;
   onCompleteFocus: () => void;
+  /** Omit outer card border & duplicate toggle header when nested inside the Soundscape card */
+  embedded?: boolean;
 }
 
 function formatSeconds(sec: number): string {
@@ -28,6 +30,7 @@ export function FocusTimerCard({
   onStartFocus,
   onStopFocus,
   onCompleteFocus,
+  embedded = false,
 }: FocusTimerCardProps) {
   const [selectedMins, setSelectedMins] = useState(25);
   const [focusLabel, setFocusLabel] = useState('');
@@ -63,7 +66,7 @@ export function FocusTimerCard({
   const focusStarter = members.find((m) => m.id === focus.startedBy);
 
   return (
-    <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3">
+    <section className={embedded ? 'space-y-2.5 pt-0.5' : 'nook-card rounded-[20px] p-4 sm:p-5 space-y-3'}>
       {focus.active ? (
         <div className="text-center space-y-3 py-1">
           <div className="text-xs font-medium" style={{ color: 'var(--sage)' }}>
@@ -121,32 +124,34 @@ export function FocusTimerCard({
         </div>
       ) : (
         <>
-          <button
-            type="button"
-            onClick={() => setFocusExpanded((v) => !v)}
-            aria-expanded={focusExpanded}
-            className="w-full flex items-center justify-between gap-2 text-left min-h-[36px] cursor-pointer"
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <Timer className="w-4 h-4 shrink-0" style={{ color: 'var(--amber)' }} />
-              <div className="min-w-0">
-                <div className="font-serif-editorial text-base font-semibold">
-                  {t(lang, '同屏静心专注钟', 'Quiet Co-Focus Timer')}
-                </div>
-                <p className="text-xs truncate" style={{ color: 'var(--ink-soft)' }}>
-                  {t(lang, '各自学习或工作，一起安静走完 15 / 25 / 45 分钟', 'Work or study side by side for 15 / 25 / 45 min')}
-                </p>
-              </div>
-            </div>
-            <span
-              className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
-              style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
+          {!embedded && (
+            <button
+              type="button"
+              onClick={() => setFocusExpanded((v) => !v)}
+              aria-expanded={focusExpanded}
+              className="w-full flex items-center justify-between gap-2 text-left min-h-[36px] cursor-pointer"
             >
-              {focusExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            </span>
-          </button>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Timer className="w-4 h-4 shrink-0" style={{ color: 'var(--amber)' }} />
+                <div className="min-w-0">
+                  <div className="font-serif-editorial text-base font-semibold">
+                    {t(lang, '同屏静心专注钟', 'Quiet Co-Focus Timer')}
+                  </div>
+                  <p className="text-xs truncate" style={{ color: 'var(--ink-soft)' }}>
+                    {t(lang, '各自学习或工作，一起安静走完 15 / 25 / 45 分钟', 'Work or study side by side for 15 / 25 / 45 min')}
+                  </p>
+                </div>
+              </div>
+              <span
+                className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+                style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
+              >
+                {focusExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </span>
+            </button>
+          )}
 
-          {focusExpanded && (
+          {(embedded || focusExpanded) && (
             <div className="space-y-3 pt-1">
               <div className="flex items-center gap-2">
                 {[15, 25, 45].map((mins) => {

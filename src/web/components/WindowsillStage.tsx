@@ -2179,9 +2179,16 @@ export function WindowsillStage({
           <div
             role="group"
             aria-label={t(lang, '此刻状态', 'Current mood')}
-            className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-0.5"
+            className="flex flex-wrap items-center gap-1.5 pt-0.5"
           >
-            {MOODS.map((m) => {
+            {MOODS.filter((m) =>
+              m.id === 'rain' ||
+              m.id === 'slacking' ||
+              m.id === 'busy' ||
+              m.id === 'sleepy' ||
+              m.id === 'resting' ||
+              selfMember?.mood === m.id
+            ).map((m) => {
               const active = selfMember?.mood === m.id;
               return (
                 <button
@@ -2192,7 +2199,7 @@ export function WindowsillStage({
                     onSelectMood(active ? 'none' : m.id);
                     setMoodOpen(false);
                   }}
-                  className="min-h-[38px] px-1.5 sm:px-2.5 rounded-full text-xs flex items-center justify-center gap-1 transition-all cursor-pointer active:scale-95 truncate"
+                  className="min-h-[38px] px-3 rounded-full text-xs flex items-center justify-center gap-1 transition-all cursor-pointer active:scale-95 whitespace-nowrap"
                   style={{
                     backgroundColor: active ? 'var(--sage-soft)' : 'var(--bg-muted)',
                     color: active ? 'var(--sage)' : 'var(--ink-soft)',
@@ -2201,7 +2208,7 @@ export function WindowsillStage({
                   }}
                 >
                   <span aria-hidden="true">{m.emoji}</span>
-                  <span className="truncate">{t(lang, m.zh, m.en)}</span>
+                  <span>{t(lang, m.zh, m.en)}</span>
                 </button>
               );
             })}

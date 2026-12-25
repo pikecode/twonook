@@ -11,10 +11,10 @@ import type {
   WorkoutSessionState,
 } from '@shared/protocol';
 import { triggerHaptic } from '@web/lib/storage';
-import { ArrowRight, Brush, Footprints, Grid3x3, MailOpen, Sparkles, Zap } from 'lucide-react';
+import { ArrowRight, Brush, Grid3x3, MailOpen, Sparkles, Zap } from 'lucide-react';
 
 export interface NextActionTarget {
-  tab: 'play' | 'wellness' | 'memories';
+  tab: 'play' | 'memories';
   playMode?: 'quiz' | 'single' | 'pictionary' | 'gomoku' | 'free';
   scrollToId?: string;
 }
@@ -40,7 +40,6 @@ export function NextActionBanner({
   promptRound,
   pictionary,
   gomoku,
-  workoutSession,
   timeCapsules,
   onNavigate,
 }: NextActionBannerProps) {
@@ -152,21 +151,6 @@ export function NextActionBanner({
         ),
         cta: t(lang, '去封信', 'Seal'),
         target: { tab: 'memories' as const, scrollToId: 'nook-capsule-section' },
-      };
-    }
-
-    // 6. Partner started a live workout
-    if (workoutSession?.active && workoutSession.startedBy !== selfId) {
-      return {
-        icon: Footprints,
-        tone: 'sage' as const,
-        text: t(
-          lang,
-          `${partnerName} 正在开练运动，点此一起加入伴奏`,
-          `${partnerName} started a workout — join in together`
-        ),
-        cta: t(lang, '去看看', 'Join'),
-        target: { tab: 'wellness' as const },
       };
     }
 

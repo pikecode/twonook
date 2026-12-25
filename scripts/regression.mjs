@@ -1514,24 +1514,21 @@ async function sharedRituals() {
   await p.goto(root);
   await p.evaluate(({host})=>localStorage.setItem('twonook:room-profile:v1:'+host.roomId,JSON.stringify({...host,nickname:'云朵',avatar:'cloud'})),{host});
   await p.goto(root+'/r/'+host.roomId);
-  await p.getByText('今天的陪伴与和好角落',{exact:true}).waitFor();
+  // v2.24 streamlined 3-Tab architecture: CareCorner & Routine tab retired from UI, Focus Timer tucked inside Home soundscape card
+  assert.equal(await p.getByText('今天的陪伴与和好角落',{exact:true}).count(),0);
+  assert.equal(await p.getByText('自律',{exact:true}).count(),0);
+  await p.getByText(/同屏专注钟/).first().click();
+  await p.getByRole('button',{name:'25 分钟',exact:true}).waitFor();
   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-  await tap(p,'自律');
-  await tap(p,'一起运动 · 饮食');
-  await p.getByRole('button',{name:'60分',exact:true}).waitFor();
-  await p.getByRole('spinbutton',{name:'运动分钟数'}).fill('75');
-  assert.equal(await p.getByRole('spinbutton',{name:'运动分钟数'}).inputValue(),'75');
-  assert.equal(await p.getByRole('spinbutton',{name:'运动分钟数'}).evaluate(e=>getComputedStyle(e).fontSize),'16px');
   await p.evaluate(()=>localStorage.setItem('twonook:lang:v1','en'));
   await p.setViewportSize({width:360,height:740});
   await p.reload();
-  await p.getByText('Today together & a gentle reset',{exact:true}).waitFor();
-  await p.getByText('Routine',{exact:true}).filter({visible:true}).first().click();
-  await p.getByText('Move & Meals',{exact:true}).click();
-  await p.getByRole('spinbutton',{name:'Workout minutes'}).waitFor();
+  assert.equal(await p.getByText('Routine',{exact:true}).count(),0);
+  await p.getByText(/Quiet focus timer/).first().click();
+  await p.getByRole('button',{name:'25 min',exact:true}).waitFor();
   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await p.context().close();
-  console.log('✓ fortune invite, answer reveal, correct archive, shared care consent and workout durations');
+  console.log('✓ fortune invite, answer reveal, correct archive, shared care consent, workout API & 3-Tab home focus verified');
 }
 
 async function verifyHardeningAndPwa() {
@@ -1724,11 +1721,14 @@ async function verifyHonestPresenceAndFamily() {
   assert.equal(sIdle.members.find((m) => m.id === guest.memberId).presence, 'idle');
   assert.notEqual(sIdle.rev, sActive.rev);
 
-  // Verify honest idle label, starlight companions, and 6-vibe homepage fit cleanly on 390x844
+  // Verify streamlined 4-vibe homepage (hallway hidden, solo cat/fireworks preview present), honest idle label & starlight companions on 390x844
   const p = await page();
   await p.setViewportSize({ width: 390, height: 844 });
   await p.goto(root);
-  await p.getByText('亲子角落').first().waitFor();
+  await p.getByRole('button', { name: /放烟花/ }).first().waitFor();
+  await p.getByRole('button', { name: /摸摸窗台小猫/ }).click();
+  await p.getByText(/🐾/).waitFor();
+  assert.equal(await p.getByText('亮灯窗台走廊').count(), 0);
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 
   await p.evaluate(({ host }) => {
