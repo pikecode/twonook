@@ -132,7 +132,7 @@
 
 ## 3. 当前状态与下一步计划
 
-**v2.26.2 热修中（2026-12-26，零 `wrangler.jsonc` 迁移改动）**：紧急修复 iOS 主屏 PWA 退出重进卡在「正在点亮」：`sw.js` 升至 v5 移除 `navigate` 拦截（保留 Web Push）、`_headers` 对 HTML 强制 `no-store`、`index.html` 内置 6.5s 启动自救看门狗。
+**v2.26.2 已上线**（2026-12-26 09:44 北京时间，业务提交 `f7e5b4f`，Cloudflare 版本 `cf136d08-8b06-470b-a6f5-ca14b37704cf`，承接 100% 流量，详见[生产发布记录](04-deployment-and-ops.md#v2262-生产发布记录)，零 `wrangler.jsonc` 迁移改动）：紧急修复 iOS 主屏独立 PWA 退出重进卡在「正在点亮」：1）`public/sw.js` 升至 `twonook-static-v5` 彻底取消 HTML 导航请求拦截（完整保留离屏 Web Push）；2）`public/_headers` 与 `src/worker/index.ts` 对 `/`、`/index.html`、`/r/*` 与 `/sw.js` 双重强制 `Cache-Control: no-cache, no-store, must-revalidate`；3）`index.html` 与 `src/web/main.tsx` 内置 6.5s 启动自救看门狗（安全清 SW 静态缓存并带 `?_r=` 刷新、绝不碰 `localStorage`）与手动「重新点亮窗台」兜底按钮。已通过构建、19/19 单测及双域名响应头与资源逐字节核验。
 
 **v2.26.1 已上线**（2026-12-26 09:34 北京时间，业务提交 `495c8a1`，Cloudflare 版本 `79713a05-8e18-4817-acba-30a9679f58d8`，承接 100% 流量，详见[生产发布记录](04-deployment-and-ops.md#v2261-生产发布记录)，零 `wrangler.jsonc` 迁移改动）：`/api/health` 返回 `version: APP_VERSION`；新增 `src/web/lib/appUpdate.ts` 在前台恢复时节流检测新版并展示顶部非打断式「立即更新」提示条；在设置页与更新日志弹窗内置「检查更新 / 刷新页面」按钮，解决 iPhone 主屏 PWA 无地址栏无法刷新问题。已通过构建、19/19 单测及双域名线上核验。
 
