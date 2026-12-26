@@ -2,8 +2,15 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { t } from '@shared/i18n';
 import type { Lang, RoomSnapshot, SillVoiceMeta } from '@shared/protocol';
 import { audioEngine } from '@web/lib/audioEngine';
+import {
+  classifyMicError,
+  detectClientEnv,
+  getMicPermissionGuide,
+  queryMicPermissionState,
+  type MicErrorReason,
+} from '@web/lib/mediaPermissions';
 import { triggerHaptic } from '@web/lib/storage';
-import { Check, Disc3, Mic, Pause, Play, Square, Trash2, Volume2 } from 'lucide-react';
+import { Check, Copy, Disc3, HelpCircle, Mic, Pause, Play, RefreshCw, Square, Trash2, Upload, Volume2 } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
 import { ModalDialog } from './ModalDialog';
 
@@ -76,7 +83,14 @@ export function SillVoiceModal({
   const [uploading, setUploading] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [micPermState, setMicPermState] = useState<'granted' | 'denied' | 'prompt' | 'unknown'>('unknown');
+  const [micErrorReason, setMicErrorReason] = useState<MicErrorReason | null>(null);
+  const [showPermGuide, setShowPermGuide] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
 
+  const clientEnv = detectClientEnv();
+  const micGuide = getMicPermissionGuide(clientEnv, lang);
+  const audioFileInputRef = useRef<HTMLInputElement | null>(null);
   const captionId = useId();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const blobUrlCacheRef = useRef<Map<string, string>>(new Map());
@@ -92,6 +106,18 @@ export function SillVoiceModal({
   useEffect(() => {
     if (!selectedId && voices[0]) setSelectedId(voices[0].id);
   }, [selectedId, voices]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void queryMicPermissionState().then((st) => {
+      if (cancelled) return;
+      setMicPermState(st);
+      if (st === 'denied') setShowPermGuide(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const restoreBackgroundAudio = () => {
     if (restoredBgMuteRef.current !== null) {
@@ -200,19 +226,24 @@ export function SillVoiceModal({
 
   const startRecording = async () => {
     setError(null);
+    setMicErrorReason(null);
     stopPlayback();
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setMicErrorReason('unsupported');
+      setShowPermGuide(true);
       setError(
         t(
           lang,
-          '当前浏览器暂不支持录音，建议使用 Safari 或 Chrome 打开',
-          'Voice recording is not supported in this browser — try Safari or Chrome'
+          '当前浏览器暂不支持直接录音，可按下方提示切到系统浏览器打开，或直接选一段手机语音文件',
+          'Direct recording is unavailable in this browser — open in Safari/Chrome or pick an audio clip below'
         )
       );
       return;
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      setMicPermState('granted');
+      setShowPermGuide(false);
       streamRef.current = stream;
       const mimeType = pickRecorderMimeType();
       const recorder = mimeType
@@ -258,15 +289,78 @@ export function SillVoiceModal({
           stopRecording();
         }
       }, 250);
-    } catch {
+    } catch (err) {
       restoreBackgroundAudio();
+      const reason = classifyMicError(err);
+      setMicErrorReason(reason);
+      if (reason === 'denied') {
+        setMicPermState('denied');
+        setShowPermGuide(true);
+        setError(
+          t(
+            lang,
+            '浏览器已拦截麦克风（系统不会再次弹窗），请按下方 2 步开启后再点「重新检测」',
+            'Microphone is currently blocked — follow the 2 steps below to allow it, then tap Retry'
+          )
+        );
+      } else if (reason === 'not_found') {
+        setError(t(lang, '未检测到可用麦克风，请检查耳机或系统声音输入设备', 'No microphone detected — check your headset or audio input'));
+      } else if (reason === 'busy') {
+        setError(t(lang, '麦克风正被其他通话或应用占用，稍后再试一次吧', 'Microphone is busy in another app — close it and try again'));
+      } else {
+        setShowPermGuide(true);
+        setError(
+          t(
+            lang,
+            '暂时无法启动录音，请按下方指引检查麦克风权限，或直接导入一段语音文件',
+            'Could not start recording — check microphone permissions below or upload an audio clip'
+          )
+        );
+      }
+    }
+  };
+
+  const handleAudioFilePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError(null);
+    if (file.size > 185_000) {
       setError(
         t(
           lang,
-          '未能获取麦克风权限，请在浏览器设置里允许麦克风后再录一段轻声留声',
-          'Microphone permission was denied — allow mic access to record a quiet voice vinyl'
+          '所选语音文件超过 180 KB，请选一段 15 秒以内的短语音（如 m4a / mp3 / webm）',
+          'Audio file is over 180 KB — please pick a short clip under 15 seconds'
         )
       );
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    let durationSec = 8;
+    try {
+      durationSec = await new Promise<number>((resolve) => {
+        const probe = new Audio(url);
+        probe.onloadedmetadata = () => {
+          const d = Number.isFinite(probe.duration) ? Math.round(probe.duration) : 8;
+          resolve(Math.max(1, Math.min(18, d)));
+        };
+        probe.onerror = () => resolve(8);
+        window.setTimeout(() => resolve(8), 1500);
+      });
+    } catch {
+      durationSec = 8;
+    }
+    const mime = (file.type || 'audio/mp4').split(';')[0];
+    setDraftBlob({ blob: file, url, mime, durationSec });
+  };
+
+  const handleCopyRoomUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href.split('#')[0]);
+      setCopiedUrl(true);
+      window.setTimeout(() => setCopiedUrl(false), 2200);
+    } catch {
+      // ignore
     }
   };
 
@@ -533,28 +627,67 @@ export function SillVoiceModal({
             )}
           </div>
 
+          <input
+            ref={audioFileInputRef}
+            type="file"
+            accept="audio/*"
+            onChange={(e) => void handleAudioFilePick(e)}
+            className="hidden"
+          />
+
           {!draftBlob ? (
-            <button
-              type="button"
-              onClick={() => (recording ? stopRecording() : void startRecording())}
-              className="w-full min-h-[46px] rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-[0.99]"
-              style={{
-                backgroundColor: recording ? 'var(--terracotta-fill)' : 'var(--sage-soft)',
-                color: recording ? 'var(--on-terracotta)' : 'var(--sage)',
-              }}
-            >
-              {recording ? (
-                <>
-                  <Square className="w-4 h-4" />
-                  <span>{t(lang, '录好了，停止录音', 'Stop recording')}</span>
-                </>
-              ) : (
-                <>
-                  <Mic className="w-4 h-4" />
-                  <span>{t(lang, '点击开始轻声录音', 'Tap to start recording')}</span>
-                </>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => (recording ? stopRecording() : void startRecording())}
+                className="w-full min-h-[46px] rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-[0.99]"
+                style={{
+                  backgroundColor: recording ? 'var(--terracotta-fill)' : 'var(--sage-soft)',
+                  color: recording ? 'var(--on-terracotta)' : 'var(--sage)',
+                }}
+              >
+                {recording ? (
+                  <>
+                    <Square className="w-4 h-4" />
+                    <span>{t(lang, '录好了，停止录音', 'Stop recording')}</span>
+                  </>
+                ) : micPermState === 'denied' || micErrorReason === 'denied' ? (
+                  <>
+                    <RefreshCw className="w-4 h-4" />
+                    <span>{t(lang, '已开权限？点此重新检测并录音', 'Allowed it? Retry recording')}</span>
+                  </>
+                ) : (
+                  <>
+                    <Mic className="w-4 h-4" />
+                    <span>{t(lang, '点击开始轻声录音', 'Tap to start recording')}</span>
+                  </>
+                )}
+              </button>
+
+              {!recording && (
+                <div className="flex items-center justify-between gap-2 text-xs px-0.5">
+                  <button
+                    type="button"
+                    onClick={() => audioFileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1 min-h-[34px] font-medium cursor-pointer"
+                    style={{ color: 'var(--ink-soft)' }}
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{t(lang, '或导入手机短语音', 'Or upload a short clip')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowPermGuide((v) => !v)}
+                    aria-expanded={showPermGuide}
+                    className="inline-flex items-center gap-1 min-h-[34px] font-medium cursor-pointer"
+                    style={{ color: micPermState === 'denied' ? 'var(--terracotta)' : 'var(--ink-faint)' }}
+                  >
+                    <HelpCircle className="w-3.5 h-3.5" />
+                    <span>{t(lang, '开不了麦克风？', 'Mic help?')}</span>
+                  </button>
+                </div>
               )}
-            </button>
+            </div>
           ) : (
             <div className="space-y-2.5">
               <audio controls src={draftBlob.url} className="w-full h-10" />
@@ -608,11 +741,54 @@ export function SillVoiceModal({
           {error && (
             <p
               role="alert"
-              className="text-xs px-3 py-2 rounded-xl"
+              className="text-xs px-3 py-2 rounded-xl leading-relaxed"
               style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}
             >
               {error}
             </p>
+          )}
+
+          {showPermGuide && (
+            <div
+              data-testid="mic-permission-guide"
+              className="rounded-xl p-3 space-y-2 text-xs leading-relaxed"
+              style={{ backgroundColor: 'var(--bg-muted)', border: '1px solid var(--border-warm)' }}
+            >
+              <p className="font-semibold" style={{ color: 'var(--ink)' }}>
+                {micGuide.title}
+              </p>
+              <ol className="space-y-1 list-decimal pl-4" style={{ color: 'var(--ink-soft)' }}>
+                {micGuide.steps.map((step, idx) => (
+                  <li key={idx}>{step}</li>
+                ))}
+              </ol>
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => void startRecording()}
+                  className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-lg font-semibold cursor-pointer"
+                  style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>{t(lang, '重新检测并录音', 'Retry recording')}</span>
+                </button>
+                {micGuide.canSuggestExternalBrowser && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyRoomUrl()}
+                    className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-lg font-medium cursor-pointer"
+                    style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-soft)', border: '1px solid var(--border-warm)' }}
+                  >
+                    {copiedUrl ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    <span>
+                      {copiedUrl
+                        ? t(lang, '已复制链接，去浏览器粘贴即可 ✓', 'Link copied ✓')
+                        : t(lang, '复制链接去浏览器打开', 'Copy link for browser')}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
           )}
         </div>
       </div>

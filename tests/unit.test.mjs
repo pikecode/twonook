@@ -19,6 +19,12 @@ import {
 } from '../src/shared/returnWindow.ts';
 import { buildAnniversaryIcsContent, buildCapsuleIcsContent } from '../src/web/lib/calendarExport.ts';
 import {
+  classifyMicError,
+  detectClientEnv,
+  getCameraPermissionGuide,
+  getMicPermissionGuide,
+} from '../src/web/lib/mediaPermissions.ts';
+import {
   DAILY_EXCHANGE_PROMPTS,
   getDailyExchangePrompt,
   maskDailyExchangesForViewer,
@@ -480,4 +486,33 @@ test('dailyExchange: 14 bilingual prompts and strict server-side masking before 
   const revealedDay = { ...sealedDay, revealed: true, revealedAt: 2000 };
   const forBAfter = maskDailyExchangesForViewer([revealedDay], 'b');
   assert.equal(forBAfter[0].entries.a.text, '今晚看到很美的粉紫晚霞');
+});
+
+test('mediaPermissions: detects client env, classifies mic errors, and returns tailored guides', () => {
+  assert.equal(
+    detectClientEnv('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 MicroMessenger/8.0.50'),
+    'wechat_ios'
+  );
+  assert.equal(
+    detectClientEnv('Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 MicroMessenger/8.0.50'),
+    'wechat_android'
+  );
+  assert.equal(
+    detectClientEnv('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1'),
+    'ios_safari'
+  );
+  assert.equal(
+    detectClientEnv('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'),
+    'desktop_chromium'
+  );
+
+  assert.equal(classifyMicError({ name: 'NotAllowedError' }), 'denied');
+  assert.equal(classifyMicError({ name: 'NotFoundError' }), 'not_found');
+  assert.equal(classifyMicError({ name: 'NotReadableError' }), 'busy');
+
+  const wxGuide = getMicPermissionGuide('wechat_ios', 'zh');
+  assert.equal(wxGuide.canSuggestExternalBrowser, true);
+  assert.ok(wxGuide.steps.length >= 2);
+  const camGuide = getCameraPermissionGuide('ios_safari', 'en');
+  assert.ok(camGuide.steps.some((s) => s.includes('Choose from Album')));
 });
