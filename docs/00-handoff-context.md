@@ -132,6 +132,8 @@
 
 ## 3. 当前状态与下一步计划
 
+**v2.26.5 已上线**（2026-12-26 10:08 北京时间，业务提交 `7665294`，Cloudflare 版本 `8129587d-c95f-46c8-8730-2e0de82badc5`，承接 100% 流量，详见[生产发布记录](04-deployment-and-ops.md#v2265-生产发布记录)，零 `wrangler.jsonc` 迁移改动）：黑胶留声机录音交互升级：`SillVoiceModal` 新增 16 柱 Web Audio 实时声波跳动、红点脉冲、15 秒线性进度条、顶部黑胶旋转刻录态与手工定制试听进度条；上传成功后自动平滑滚回顶部唱盘、展示「已放到窗台留声机」确认卡与「刚录好」标签；`WindowsillStage` 快捷条同步高亮显示「N 段 · 去听」。已通过构建、19/19 单测及双域名逐字节核验。
+
 **v2.26.4 已上线**（2026-12-26 10:01 北京时间，业务提交 `c59a4b7`，Cloudflare 版本 `eec32c82-c9e1-49eb-b938-0c14b50e45f4`，承接 100% 流量，详见[生产发布记录](04-deployment-and-ops.md#v2264-生产发布记录)，零 `wrangler.jsonc` 迁移改动）：修复 iPhone 浏览器允许麦克风后黑胶留声机仍无法录音问题：`audioEngine` 新增 `setRecordingMode(active)` 在录音时将 iOS `navigator.audioSession.type` 由 `playback` 临时切换为 `play-and-record` 并暂停背景音轨；`SillVoiceModal` 拆分 `getUserMedia` 与 `MediaRecorder` 3 级兼容回退并展示系统错误码 + 一键「刷新当前页使权限生效」；`mediaPermissions.ts` 新增 `ios_other_browser` 专属指引，`NookRoom.ts` 兼容 `audio/m4a` 与 `audio/wav`。已通过构建、19/19 单测及双域名逐字节核验。
 
 **v2.26.3 已上线**（2026-12-26 09:50 北京时间，业务提交 `59b2d45`，Cloudflare 版本 `be5e4db6-b7a6-4051-817c-1be43a692655`，承接 100% 流量，详见[生产发布记录](04-deployment-and-ops.md#v2263-生产发布记录)，零 `wrangler.jsonc` 迁移改动）：修复跨版切换瞬间 `vite:preloadError` 节流期误调 `preventDefault()` 导致懒加载返回 `undefined`（`TypeError: undefined is not an object (evaluating 'e.LandingView')`）的隐患，并将 `reloadFreshPage`、`reloadToLatestVersion` 与错误边界按钮统一升级为「清静态缓存 + 更新 SW + 带 `?_r=` 穿透缓存重载」（绝不碰 `localStorage`）。已通过构建、19/19 单测及双域名逐字节核验。
