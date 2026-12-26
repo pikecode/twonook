@@ -1,8 +1,8 @@
-// TwoNook lightweight static-asset Service Worker (v4)
+// TwoNook lightweight static-asset + Web Push Service Worker (v5)
 // - Cache-First with bounded pruning for hashed /assets/* (refusing SPA HTML fallbacks).
 // - Stale-While-Revalidate for unhashed icons & manifest so PWA metadata stays fresh.
-// - Never caches HTML navigations, /api/*, or /ws/*; serves a gentle offline page ONLY when network navigation fails.
-const CACHE_NAME = 'twonook-static-v4';
+// - NEVER intercepts HTML navigations (avoids iOS Safari standalone PWA cached-HTML boot deadlocks), /api/*, or /ws/*.
+const CACHE_NAME = 'twonook-static-v5';
 const MAX_ASSET_ENTRIES = 72;
 const STATIC_META_PATHS = new Set([
   '/icon.svg',
@@ -11,30 +11,6 @@ const STATIC_META_PATHS = new Set([
   '/apple-touch-icon.png',
   '/manifest.webmanifest',
 ]);
-
-const OFFLINE_FALLBACK_HTML = `<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-<title>TwoNook · 暂时离线</title>
-<style>
-  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:#F6F1E8;color:#222422;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
-  @media (prefers-color-scheme:dark){body{background:#1C1F1D;color:#F3EEE5}.card{background:#252926;border-color:#343A36}.btn{background:#5C826F;color:#FCF9F4}}
-  .card{max-width:340px;width:100%;background:#FCF9F4;border:1px solid #E5DDD0;border-radius:24px;padding:28px 22px;text-align:center}
-  h1{margin:0 0 8px;font-size:19px;font-weight:600}
-  p{margin:0 0 20px;font-size:13px;line-height:1.65;opacity:.75}
-  .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 22px;border-radius:14px;border:0;background:#4D6D5E;color:#FCF9F4;font-size:14px;font-weight:600;cursor:pointer}
-</style>
-</head>
-<body>
-  <div class="card">
-    <h1>网络暂时断开了</h1>
-    <p>窗台和回忆都安安静静留在这里。连上网络后点下方按钮，就能立刻推门回去。</p>
-    <button class="btn" onclick="location.reload()">重新推门进入</button>
-  </div>
-</body>
-</html>`;
 
 async function pruneAssetCache(cache) {
   try {
@@ -76,25 +52,8 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (req.mode === 'navigate') return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws/')) return;
-
-  // Navigation requests: always go straight to network (never cache stale SPA HTML),
-  // but return a warm offline card if the device is completely offline.
-  if (req.mode === 'navigate') {
-    event.respondWith(
-      fetch(req).catch(
-        () =>
-          new Response(OFFLINE_FALLBACK_HTML, {
-            status: 200,
-            headers: {
-              'Content-Type': 'text/html; charset=utf-8',
-              'Cache-Control': 'no-store',
-            },
-          })
-      )
-    );
-    return;
-  }
 
   // Unhashed icons & manifest: Stale-While-Revalidate so icon/metadata updates propagate cleanly
   if (STATIC_META_PATHS.has(url.pathname)) {

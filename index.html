@@ -42,6 +42,9 @@
       .tn-boot-badge{width:48px;height:48px;border-radius:16px;background:#E6EEE9;display:flex;align-items:center;justify-content:center;animation:tn-pulse 1.5s ease-in-out infinite}
       html[data-theme="dark"] .tn-boot-badge{background:#28312B}
       .tn-boot-txt{font-size:13px;opacity:.65;letter-spacing:.02em}
+      .tn-boot-rescue{display:none;flex-direction:column;align-items:center;gap:10px;margin-top:8px;padding:0 24px;text-align:center}
+      .tn-boot-rescue p{margin:0;font-size:12px;opacity:.7;line-height:1.5}
+      .tn-boot-btn{min-height:42px;padding:0 20px;border-radius:999px;border:0;background:#4D6D5E;color:#FCF9F4;font-size:13px;font-weight:600;cursor:pointer}
       @keyframes tn-pulse{0%,100%{transform:scale(1);opacity:.92}50%{transform:scale(1.05);opacity:.72}}
     </style>
     <script>
@@ -123,8 +126,72 @@
           </svg>
         </div>
         <div class="tn-boot-txt">TwoNook · 正在点亮窗台…</div>
+        <div id="tn-boot-rescue" class="tn-boot-rescue">
+          <p>页面加载比平时慢了点，可能是旧版本缓存未刷新（刷新不会丢失你的角落记录）。</p>
+          <button type="button" class="tn-boot-btn" onclick="window.__twonookRescueReload && window.__twonookRescueReload()">重新点亮窗台</button>
+        </div>
       </div>
     </div>
+    <script>
+      (function () {
+        function rescueReload() {
+          var go = function () {
+            var u = new URL(location.href);
+            u.searchParams.set('_r', String(Date.now()));
+            location.replace(u.toString());
+          };
+          var tasks = [];
+          try {
+            if ('caches' in window) {
+              tasks.push(
+                caches
+                  .keys()
+                  .then(function (ks) {
+                    return Promise.all(ks.map(function (k) { return caches.delete(k); }));
+                  })
+                  .catch(function () {})
+              );
+            }
+            if ('serviceWorker' in navigator) {
+              tasks.push(
+                navigator.serviceWorker
+                  .getRegistrations()
+                  .then(function (rs) {
+                    return Promise.all(rs.map(function (r) { return r.update().catch(function () {}); }));
+                  })
+                  .catch(function () {})
+              );
+            }
+          } catch (e) {}
+          if (tasks.length === 0) {
+            go();
+            return;
+          }
+          var done = false;
+          var finish = function () {
+            if (done) return;
+            done = true;
+            go();
+          };
+          Promise.all(tasks).finally(finish);
+          window.setTimeout(finish, 1200);
+        }
+        window.__twonookRescueReload = rescueReload;
+        window.setTimeout(function () {
+          if (window.__TWONOOK_MOUNTED__) return;
+          var guardKey = 'twonook:boot-rescue-at';
+          var last = 0;
+          try { last = Number(sessionStorage.getItem(guardKey) || '0'); } catch (e) {}
+          if (Date.now() - last > 30000) {
+            try { sessionStorage.setItem(guardKey, String(Date.now())); } catch (e) {}
+            rescueReload();
+            return;
+          }
+          var el = document.getElementById('tn-boot-rescue');
+          if (el) el.style.display = 'flex';
+        }, 6500);
+      })();
+    </script>
     <script type="module" src="/src/web/main.tsx"></script>
   </body>
 </html>

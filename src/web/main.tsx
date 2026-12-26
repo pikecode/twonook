@@ -174,6 +174,18 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, BoundaryState>
   }
 }
 
+(window as Window & { __TWONOOK_MOUNTED__?: boolean }).__TWONOOK_MOUNTED__ = true;
+// Clean up temporary cache-busting ?_r= param if boot rescue reloaded the page
+try {
+  const curUrl = new URL(window.location.href);
+  if (curUrl.searchParams.has('_r')) {
+    curUrl.searchParams.delete('_r');
+    window.history.replaceState({}, '', curUrl.pathname + curUrl.search + curUrl.hash);
+  }
+} catch {
+  // ignore
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AppErrorBoundary>

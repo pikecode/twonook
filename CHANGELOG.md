@@ -4,6 +4,13 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.26.2] - 2026-12-26（已上线）
+
+- **紧急修复 iOS 主屏 PWA 退出重进卡在「正在点亮」**（`public/sw.js`、`public/_headers`、`index.html`、`src/web/main.tsx`）：
+  - `sw.js` 升至 `twonook-static-v5`，移除 `req.mode === 'navigate'` 拦截（彻底消除 iOS Safari Standalone PWA 拦截导航导致的旧 HTML 缓存死锁，同时完整保留 `push` / `notificationclick` 离屏推送）；
+  - `public/_headers` 为 `/`、`/index.html`、`/r/*` 与 `/sw.js` 设置 `Cache-Control: no-cache, no-store, must-revalidate`；
+  - `index.html` 内置 6.5 秒启动看门狗与自救重载按钮（检测到入口脚本未挂载时自动清 SW 缓存并带 `?_r=` 刷新，绝不清空 `localStorage`）。
+
 ## [v2.26.1] - 2026-12-26（已上线）
 
 - **主屏 PWA 自动检测新版与手动刷新入口**（`src/worker/index.ts`、`src/web/lib/appUpdate.ts`、`src/web/App.tsx`、`RoomModals.tsx`、`ChangelogModal.tsx`）：
