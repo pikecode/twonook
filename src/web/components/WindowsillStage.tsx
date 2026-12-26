@@ -2513,8 +2513,19 @@ export function WindowsillStage({
                 }}
                 className="min-h-[40px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left cursor-pointer transition-transform active:scale-[0.98]"
                 style={{
-                  backgroundColor: unreadVoiceCount > 0 ? 'var(--terracotta-soft)' : 'var(--bg-muted)',
-                  border: `1px solid ${unreadVoiceCount > 0 ? 'var(--terracotta)' : 'transparent'}`,
+                  backgroundColor:
+                    unreadVoiceCount > 0
+                      ? 'var(--terracotta-soft)'
+                      : latestVoice
+                      ? 'var(--sage-soft)'
+                      : 'var(--bg-muted)',
+                  border: `1px solid ${
+                    unreadVoiceCount > 0
+                      ? 'var(--terracotta)'
+                      : latestVoice
+                      ? 'var(--sage)'
+                      : 'transparent'
+                  }`,
                 }}
               >
                 <span className="inline-flex items-center gap-1.5 min-w-0">
@@ -2527,13 +2538,20 @@ export function WindowsillStage({
                   </span>
                 </span>
                 <span
-                  className="text-[11px] font-medium shrink-0"
-                  style={{ color: unreadVoiceCount > 0 ? 'var(--terracotta)' : 'var(--ink-faint)' }}
+                  className="text-[11px] font-semibold shrink-0"
+                  style={{
+                    color:
+                      unreadVoiceCount > 0
+                        ? 'var(--terracotta)'
+                        : latestVoice
+                        ? 'var(--sage)'
+                        : 'var(--ink-faint)',
+                  }}
                 >
                   {unreadVoiceCount > 0
                     ? t(lang, '有新留声', 'New')
                     : latestVoice
-                    ? `${latestVoice.durationSec}s`
+                    ? t(lang, `${sillVoices.length} 段 · 去听`, `${sillVoices.length} · Play`)
                     : t(lang, '录 15s', '15s')}
                 </span>
               </button>

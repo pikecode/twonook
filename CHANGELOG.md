@@ -4,6 +4,12 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.26.5] - 2026-12-26（已上线）
+
+- **黑胶留声机录音交互与归属反馈精修**（`src/web/components/SillVoiceModal.tsx`、`src/web/components/WindowsillStage.tsx`）：
+  - 录音中新增 Web Audio `AnalyserNode` 驱动的 16 柱实时声波跳动、脉冲红点、15 秒线性进度条及顶部黑胶旋转刻录反馈，彻底消除「不确定有没有在录」的迷茫；
+  - 录完后替换生硬原生 `<audio controls>` 为手工定制「试听这段录音」进度条；上传成功后自动平滑滚回顶部唱盘、展示「已放到窗台留声机」确认卡并高亮「刚录好」标签；窗台底部快捷入口同步高亮显示「N 段 · 去听」，关掉弹窗也能一眼找到。
+
 ## [v2.26.4] - 2026-12-26（已上线）
 
 - **修复 iPhone 浏览器已允许麦克风仍无法录音**（`src/web/lib/audioEngine.ts`、`src/web/components/SillVoiceModal.tsx`、`src/web/lib/mediaPermissions.ts`、`src/worker/NookRoom.ts`）：

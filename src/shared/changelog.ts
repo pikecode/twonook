@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.26.4';
+export const APP_VERSION = 'v2.26.5';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,20 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.26.5',
+    date: '2026-12-26',
+    titleZh: '黑胶留声机录音交互升级：实时声波跳动 × 存完直达回听',
+    titleEn: 'Voice Vinyl UX Polish: Live Waveform & Clear Saved Playback',
+    itemsZh: [
+      '录音时新增 16 柱实时音量声波跳动、红点脉冲、15 秒线性进度条与顶部黑胶旋转刻录态，一眼确认正在清晰收音。',
+      '录完后升级手工定制试听进度条；点击「放到窗台留声机」后自动滚回顶部唱盘并高亮「已放到窗台留声机」提示与「刚录好」标签，窗台快捷入口同步展示「N 段 · 去听」不再找不到去处。',
+    ],
+    itemsEn: [
+      'Adds a live 16-bar mic waveform meter, pulsing indicator, 15s progress bar, and spinning recording vinyl so you always know it is actively recording.',
+      'Replaces the raw draft player with a custom preview bar, auto-scrolls back to the turntable with a clear saved banner + “Just saved” highlight, and updates the sill quick bar to show “N · Play”.',
+    ],
+  },
   {
     version: 'v2.26.4',
     date: '2026-12-26',
