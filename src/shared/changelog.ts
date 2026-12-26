@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.25';
+export const APP_VERSION = 'v2.25.1';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,20 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.25.1',
+    date: '2026-12-26',
+    titleZh: '录音与拍照权限智能引导 × 零死胡同兜底',
+    titleEn: 'Smart Mic & Camera Permission Guides + Fallback Uploads',
+    itemsZh: [
+      '窗台黑胶留声机新增自动预检麦克风权限状态：若浏览器已拦截麦克风，自动按当前环境（微信 iPhone/安卓、iOS Safari、手机/桌面浏览器）展示精准 2 步开启路径、一键「重新检测并录音」与复制链接去浏览器打开；同时新增「导入手机短语音」兜底，不卡死在麦克风权限。',
+      '「此刻的窗外」实景拍立得拆分为「直接拍一张（后置相机）」与「从相册选一张（无需相机权限）」双按钮，并附带分设备相机/相册权限开启指引。',
+    ],
+    itemsEn: [
+      'Voice Vinyl now checks microphone permission status and shows device-specific 2-step guides (WeChat iOS/Android, iOS Safari, mobile/desktop browsers) with instant retry plus a short-audio file upload fallback.',
+      'Outside-My-Window Polaroids now split “Take Photo” and permission-free “From Album” buttons, paired with tailored camera permission tips.',
+    ],
+  },
   {
     version: 'v2.25',
     date: '2026-12-26',

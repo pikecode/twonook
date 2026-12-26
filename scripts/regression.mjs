@@ -2395,14 +2395,20 @@ async function verifyV225DeepPresence() {
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await p.getByRole('button', { name: '完成', exact: true }).click();
 
-  // Open Voice Vinyl modal and see uploaded voice note
+  // Open Voice Vinyl modal and see uploaded voice note + tailored mic permission guide
   await p.getByRole('button', { name: /窗台留声机/ }).first().click();
   await p.getByText('晚安，刚下完雨').first().waitFor();
+  await p.getByRole('button', { name: /开不了麦克风/ }).click();
+  await p.getByTestId('mic-permission-guide').waitFor();
   await p.keyboard.press('Escape');
 
-  // Open Outside-My-Window Polaroid modal and see uploaded photo caption
+  // Open Outside-My-Window Polaroid modal and see uploaded photo caption + camera/album split & help
   await p.getByRole('button', { name: /此刻的窗外/ }).first().click();
   await p.getByText('今晚七点的粉紫晚霞').first().waitFor();
+  await p.getByRole('button', { name: /直接拍一张/ }).waitFor();
+  await p.getByRole('button', { name: /从相册选一张/ }).waitFor();
+  await p.getByRole('button', { name: /打不开相机或没权限/ }).click();
+  await p.getByTestId('camera-permission-guide').waitFor();
   await p.keyboard.press('Escape');
 
   // Guest submits today's Daily Exchange -> reveals both entries immediately!

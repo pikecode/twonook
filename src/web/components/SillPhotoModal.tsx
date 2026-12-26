@@ -2,8 +2,9 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { t } from '@shared/i18n';
 import type { Lang, RoomSnapshot, SillPhotoMeta } from '@shared/protocol';
 import { audioEngine } from '@web/lib/audioEngine';
+import { detectClientEnv, getCameraPermissionGuide } from '@web/lib/mediaPermissions';
 import { triggerHaptic } from '@web/lib/storage';
-import { Camera, Heart, ImagePlus, Trash2 } from 'lucide-react';
+import { Camera, Heart, HelpCircle, ImagePlus, Trash2 } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
 import { ModalDialog } from './ModalDialog';
 
@@ -102,10 +103,13 @@ export function SillPhotoModal({
   const [uploading, setUploading] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [showCameraGuide, setShowCameraGuide] = useState(false);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const albumInputRef = useRef<HTMLInputElement | null>(null);
   const fetchedIdsRef = useRef<Set<string>>(new Set());
   const createdUrlsRef = useRef<string[]>([]);
   const captionId = useId();
+  const cameraGuide = getCameraPermissionGuide(detectClientEnv(), lang);
 
   const activePhoto = photos.find((p) => p.id === selectedId) ?? photos[0] ?? null;
 
@@ -248,7 +252,15 @@ export function SillPhotoModal({
     >
       <div className="space-y-4">
         <input
-          ref={fileInputRef}
+          ref={cameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          onChange={(e) => void handleFileChange(e)}
+          className="hidden"
+        />
+        <input
+          ref={albumInputRef}
           type="file"
           accept="image/*"
           onChange={(e) => void handleFileChange(e)}
@@ -452,15 +464,60 @@ export function SillPhotoModal({
         )}
 
         {!draft && (
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="w-full min-h-[46px] rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-[0.99]"
-            style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
-          >
-            <ImagePlus className="w-4 h-4" />
-            <span>{t(lang, '贴一张此刻的窗外', 'Pin a photo of right now')}</span>
-          </button>
+          <div className="space-y-2">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => cameraInputRef.current?.click()}
+                className="min-h-[46px] px-3 rounded-2xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-transform active:scale-[0.99]"
+                style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+              >
+                <Camera className="w-4 h-4 shrink-0" />
+                <span>{t(lang, '直接拍一张', 'Take Photo')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => albumInputRef.current?.click()}
+                className="min-h-[46px] px-3 rounded-2xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-transform active:scale-[0.99]"
+                style={{
+                  backgroundColor: 'var(--bg-muted)',
+                  color: 'var(--ink)',
+                  border: '1px solid var(--border-warm)',
+                }}
+              >
+                <ImagePlus className="w-4 h-4 shrink-0" style={{ color: 'var(--sage)' }} />
+                <span>{t(lang, '从相册选一张', 'From Album')}</span>
+              </button>
+            </div>
+            <div className="flex justify-end px-0.5">
+              <button
+                type="button"
+                onClick={() => setShowCameraGuide((v) => !v)}
+                aria-expanded={showCameraGuide}
+                className="inline-flex items-center gap-1 min-h-[32px] text-xs font-medium cursor-pointer"
+                style={{ color: 'var(--ink-faint)' }}
+              >
+                <HelpCircle className="w-3.5 h-3.5" />
+                <span>{t(lang, '打不开相机或没权限？', 'Camera permission help?')}</span>
+              </button>
+            </div>
+            {showCameraGuide && (
+              <div
+                data-testid="camera-permission-guide"
+                className="rounded-xl p-3 space-y-1.5 text-xs leading-relaxed"
+                style={{ backgroundColor: 'var(--bg-muted)', border: '1px solid var(--border-warm)' }}
+              >
+                <p className="font-semibold" style={{ color: 'var(--ink)' }}>
+                  {cameraGuide.title}
+                </p>
+                <ol className="space-y-1 list-decimal pl-4" style={{ color: 'var(--ink-soft)' }}>
+                  {cameraGuide.steps.map((step, idx) => (
+                    <li key={idx}>{step}</li>
+                  ))}
+                </ol>
+              </div>
+            )}
+          </div>
         )}
 
         {error && (

@@ -4,6 +4,12 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.25.1] - 2026-12-26（已上线）
+
+- **录音与拍照权限分设备精准引导 & 零死胡同兜底**（`src/web/lib/mediaPermissions.ts`、`SillVoiceModal.tsx`、`SillPhotoModal.tsx`）：
+  - 黑胶留声机打开时静默探测 `navigator.permissions` 麦克风状态，并在 `NotAllowedError` / `NotFoundError` / `NotReadableError` / 不支持录音时自动区分原因，按微信（iPhone/安卓）、iOS Safari、安卓浏览器、Mac Safari 与桌面浏览器呈现专属 2 步设置路径、一键「重新检测并录音」、微信一键复制链接去浏览器打开，以及「导入手机短语音（≤180KB）」兜底入口；
+  - 「此刻的窗外」实景拍立得拆分为「直接拍一张（`capture="environment"`）」与「从相册选一张（系统沙箱零相机权限）」双入口，并附分设备相机/相册权限求助指引。
+
 ## [v2.25] - 2026-12-26（已上线）
 
 - **窗台真实温度：15 秒黑胶留声机 × 此刻窗外实景拍立得（零迁移、严格成员鉴权）**（`NookRoom.ts`、`worker/index.ts`、`SillVoiceModal.tsx`、`SillPhotoModal.tsx`、`WindowsillStage.tsx`）：
