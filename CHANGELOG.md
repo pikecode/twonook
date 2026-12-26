@@ -4,6 +4,12 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.26.1] - 2026-12-26（已上线）
+
+- **主屏 PWA 自动检测新版与手动刷新入口**（`src/worker/index.ts`、`src/web/lib/appUpdate.ts`、`src/web/App.tsx`、`RoomModals.tsx`、`ChangelogModal.tsx`）：
+  - `/api/health` 附带 `version: APP_VERSION`（`Cache-Control: no-store`），前端切回前台时节流（10 分钟）静默比对版本并触发 SW 更新，有新版时顶部温柔展示「立即更新 / 稍后」提示条；
+  - 房间设置页与「最近更新」弹窗均内置「检查更新」与一键「刷新页面」按钮，彻底解决 iPhone 主屏独立 PWA 无地址栏无法刷新的痛点。
+
 ## [v2.26] - 2026-12-26（已上线）
 
 - **零成本标准 Web Push 离屏温柔提醒（RFC 8291 `aes128gcm` + RFC 8292 VAPID，零迁移）**（`src/worker/webPush.ts`、`src/worker/index.ts`、`src/worker/NookRoom.ts`、`public/sw.js`、`src/web/lib/webPushClient.ts`、`RoomModals.tsx`）：

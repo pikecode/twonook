@@ -8,6 +8,7 @@ import type {
   RoomMetaResponse,
   SoundTrackId,
 } from '../shared/protocol';
+import { APP_VERSION } from '../shared/changelog';
 import { checkHallwayTextSafety } from '../shared/safety';
 import { handleKeyRequest } from './personalKey';
 import { NookRoom } from './NookRoom';
@@ -159,7 +160,10 @@ export default {
         env.RESEND_API_KEY?.trim() || (isLocal && env.EMAIL_OTP_TEST_MODE === '1')
       );
       const webPush = Boolean(env.VAPID_PUBLIC_KEY?.trim() && env.VAPID_PRIVATE_KEY?.trim());
-      return Response.json({ ok: true, service: 'twonook', emailOtp, webPush });
+      return Response.json(
+        { ok: true, service: 'twonook', version: APP_VERSION, emailOtp, webPush },
+        { headers: { 'Cache-Control': 'no-store' } }
+      );
     }
 
     // Public Web Push VAPID configuration (public key only — safe to expose)

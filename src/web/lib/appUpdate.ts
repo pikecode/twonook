@@ -1,0 +1,87 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { APP_VERSION } from '@shared/changelog';
+
+const CHECK_THROTTLE_MS = 10 * 60 * 1000;
+
+export interface AppUpdateCheckResult {
+  hasUpdate: boolean;
+  latestVersion: string | null;
+}
+
+export async function checkForAppUpdate(): Promise<AppUpdateCheckResult> {
+  try {
+    if ('serviceWorker' in navigator) {
+      void navigator.serviceWorker
+        .getRegistration('/sw.js')
+        .then((reg) => reg?.update())
+        .catch(() => {});
+    }
+    const res = await fetch('/api/health', { cache: 'no-store' });
+    if (!res.ok) return { hasUpdate: false, latestVersion: null };
+    const data = (await res.json()) as { version?: string };
+    const latest = typeof data.version === 'string' && data.version.trim() ? data.version.trim() : null;
+    if (latest && latest !== APP_VERSION) {
+      return { hasUpdate: true, latestVersion: latest };
+    }
+    return { hasUpdate: false, latestVersion: latest ?? APP_VERSION };
+  } catch {
+    return { hasUpdate: false, latestVersion: null };
+  }
+}
+
+export async function reloadToLatestVersion(): Promise<void> {
+  try {
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration('/sw.js');
+      if (reg) await reg.update().catch(() => {});
+    }
+  } catch {
+    // ignore
+  }
+  window.location.reload();
+}
+
+/**
+ * Quietly checks `/api/health` when the user returns to an installed PWA / backgrounded tab
+ * (throttled to at most once every 10 minutes) and surfaces a non-intrusive reload bar
+ * whenever a newer release is live — never forcibly reloads mid-typing.
+ */
+export function useAppUpdateCheck() {
+  const [availableVersion, setAvailableVersion] = useState<string | null>(null);
+  const [dismissedVersion, setDismissedVersion] = useState<string | null>(null);
+  const lastCheckAtRef = useRef<number>(0);
+
+  const runCheck = useCallback(async (force = false) => {
+    const now = Date.now();
+    if (!force && now - lastCheckAtRef.current < CHECK_THROTTLE_MS) return;
+    lastCheckAtRef.current = now;
+    const res = await checkForAppUpdate();
+    if (res.hasUpdate && res.latestVersion) {
+      setAvailableVersion(res.latestVersion);
+    }
+  }, []);
+
+  useEffect(() => {
+    const bootTimer = window.setTimeout(() => {
+      void runCheck(true);
+    }, 4500);
+
+    const onVisible = () => {
+      if (!document.hidden) {
+        void runCheck(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearTimeout(bootTimer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [runCheck]);
+
+  return {
+    availableVersion:
+      availableVersion && availableVersion !== dismissedVersion ? availableVersion : null,
+    dismiss: () => setDismissedVersion(availableVersion),
+    reloadNow: () => void reloadToLatestVersion(),
+  };
+}
