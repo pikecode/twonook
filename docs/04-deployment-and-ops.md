@@ -85,6 +85,14 @@ npm run build && npx wrangler deploy
 
 ## 3. 日常迭代发布标准流水线（Checklist）
 
+### v2.26 生产发布记录
+
+2026-12-26 09:29（北京时间），Worker `twonook` 由 v2.25.1 的 `c6144668-2f56-4b5c-9cc5-244c022beac0` 切换至 `fe651a70-e199-463b-8302-c9ef05b59efc`（业务提交 `c2c34d2`），承接 100% 流量。已通过 `wrangler secret put` 安全写入 `VAPID_PUBLIC_KEY` 与 `VAPID_PRIVATE_KEY`（未入库），`wrangler.jsonc` 中 `NookRoom` 迁移未改动。
+
+- 发布前通过 `npm test`（Vite 构建 + 双端 TypeScript 检查 + 19/19 零依赖单测含 RFC 8291 `aes128gcm` 真实加密解密往返与 RFC 8292 VAPID ES256 验签 + 全量 38 项浏览器端到端回归含 Web Push 订阅/退订鉴权与 403 防护）。
+- 发布后核验 `https://twonook.com` 与 `https://www.twonook.com`：`/api/health` 均返回 `200 {"ok":true,"service":"twonook","emailOtp":true,"webPush":true}`，`/api/push/config` 返回 `enabled: true`（87 字符 P-256 公钥），首页 HTML、入口脚本 `/assets/index-JXKl2uN6.js`、样式 `/assets/index-WxwtKAMn.css`、`/manifest.webmanifest`、`/sw.js`（v4）、`/apple-touch-icon.png`、`/icon-192.png` 共 7 项资源均与本地 `dist/client/` 逐字节 SHA-256 一致。
+- 生产环境未对真实房间或用户凭据执行写入、关房或改密操作。
+
 ### v2.25.1 生产发布记录
 
 2026-12-26 09:06（北京时间），Worker `twonook` 由 v2.25 的 `913e251f-752d-4a4f-9c18-cc3a3315d3b4` 切换至 `c6144668-2f56-4b5c-9cc5-244c022beac0`（业务提交 `13ecfd2`），承接 100% 流量。`wrangler.jsonc` 中 `NookRoom` 迁移未改动，纯前端体验增强。
