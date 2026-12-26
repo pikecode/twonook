@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { t } from '@shared/i18n';
 import type { Lang, RoomSnapshot, SillVoiceMeta } from '@shared/protocol';
 import { audioEngine } from '@web/lib/audioEngine';
+import { reloadToLatestVersion } from '@web/lib/appUpdate';
 import {
   classifyMicError,
   detectClientEnv,
@@ -145,6 +146,7 @@ export function SillVoiceModal({
         URL.revokeObjectURL(u);
       }
       blobUrlCacheRef.current.clear();
+      audioEngine.setRecordingMode(false);
       restoreBackgroundAudio();
     };
   }, []);
@@ -240,15 +242,65 @@ export function SillVoiceModal({
       );
       return;
     }
+
+    // Switch iOS Safari AudioSession from output-only 'playback' to 'play-and-record'
+    // before invoking getUserMedia, otherwise iOS 17+ can reject or mute mic capture.
+    audioEngine.setRecordingMode(true);
+
+    let stream: MediaStream;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (err) {
+      audioEngine.setRecordingMode(false);
+      restoreBackgroundAudio();
+      const reason = classifyMicError(err);
+      const errName = err && typeof err === 'object' && 'name' in err ? String(err.name) : '';
+      const diagTag = errName ? ` (${errName})` : '';
+      setMicErrorReason(reason);
+      if (reason === 'denied') {
+        setMicPermState('denied');
+        setShowPermGuide(true);
+        setError(
+          t(
+            lang,
+            `网页仍未拿到麦克风权限${diagTag}。若你刚在系统/浏览器里改为允许，请先点下方「刷新当前页」使其生效，或按下方 2 步核对。`,
+            `Microphone access is still blocked${diagTag}. If you just allowed it in Settings, tap "Refresh page" below so the browser reloads the permission.`
+          )
+        );
+      } else if (reason === 'not_found') {
+        setError(t(lang, `未检测到可用麦克风${diagTag}，请检查耳机或系统声音输入设备`, `No microphone detected${diagTag} — check your headset or audio input`));
+      } else if (reason === 'busy') {
+        setError(t(lang, `麦克风正被其他通话或应用占用${diagTag}，稍后再试一次吧`, `Microphone is busy in another app${diagTag} — close it and try again`));
+      } else {
+        setShowPermGuide(true);
+        setError(
+          t(
+            lang,
+            `暂时无法访问麦克风${diagTag}，请按下方指引核对或直接导入一段语音文件`,
+            `Could not access microphone${diagTag} — check permissions below or upload an audio clip`
+          )
+        );
+      }
+      return;
+    }
+
+    try {
       setMicPermState('granted');
       setShowPermGuide(false);
       streamRef.current = stream;
       const mimeType = pickRecorderMimeType();
-      const recorder = mimeType
-        ? new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 32_000 })
-        : new MediaRecorder(stream);
+      let recorder: MediaRecorder;
+      try {
+        recorder = mimeType
+          ? new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 32_000 })
+          : new MediaRecorder(stream);
+      } catch {
+        try {
+          recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+        } catch {
+          recorder = new MediaRecorder(stream);
+        }
+      }
       recorderRef.current = recorder;
       chunksRef.current = [];
       recordStartRef.current = Date.now();
@@ -261,11 +313,13 @@ export function SillVoiceModal({
       recorder.onstop = () => {
         stream.getTracks().forEach((tr) => tr.stop());
         streamRef.current = null;
+        audioEngine.setRecordingMode(false);
         const durationSec = Math.max(
           1,
           Math.min(MAX_RECORD_SEC, Math.round((Date.now() - recordStartRef.current) / 1000))
         );
-        const actualMime = (recorder.mimeType || mimeType || 'audio/webm').split(';')[0];
+        const fallbackMime = clientEnv === 'ios_safari' || clientEnv === 'ios_other_browser' ? 'audio/mp4' : 'audio/webm';
+        const actualMime = (recorder.mimeType || mimeType || fallbackMime).split(';')[0];
         const blob = new Blob(chunksRef.current, { type: actualMime });
         if (blob.size < 200) {
           setError(t(lang, '录音时间太短啦，多说两秒吧', 'Recording was too short — try speaking for a couple seconds'));
@@ -290,33 +344,20 @@ export function SillVoiceModal({
         }
       }, 250);
     } catch (err) {
+      stream.getTracks().forEach((tr) => tr.stop());
+      streamRef.current = null;
+      audioEngine.setRecordingMode(false);
       restoreBackgroundAudio();
-      const reason = classifyMicError(err);
-      setMicErrorReason(reason);
-      if (reason === 'denied') {
-        setMicPermState('denied');
-        setShowPermGuide(true);
-        setError(
-          t(
-            lang,
-            '浏览器已拦截麦克风（系统不会再次弹窗），请按下方 2 步开启后再点「重新检测」',
-            'Microphone is currently blocked — follow the 2 steps below to allow it, then tap Retry'
-          )
-        );
-      } else if (reason === 'not_found') {
-        setError(t(lang, '未检测到可用麦克风，请检查耳机或系统声音输入设备', 'No microphone detected — check your headset or audio input'));
-      } else if (reason === 'busy') {
-        setError(t(lang, '麦克风正被其他通话或应用占用，稍后再试一次吧', 'Microphone is busy in another app — close it and try again'));
-      } else {
-        setShowPermGuide(true);
-        setError(
-          t(
-            lang,
-            '暂时无法启动录音，请按下方指引检查麦克风权限，或直接导入一段语音文件',
-            'Could not start recording — check microphone permissions below or upload an audio clip'
-          )
-        );
-      }
+      const errName = err && typeof err === 'object' && 'name' in err ? String(err.name) : '';
+      const diagTag = errName ? ` (${errName})` : '';
+      setShowPermGuide(true);
+      setError(
+        t(
+          lang,
+          `麦克风已允许，但当前浏览器录音组件启动失败${diagTag}，可点「刷新当前页」重试或直接导入手机短语音`,
+          `Microphone was allowed, but the browser recorder failed to start${diagTag} — try refreshing or uploading a short clip`
+        )
+      );
     }
   };
 
@@ -771,6 +812,15 @@ export function SillVoiceModal({
                 >
                   <RefreshCw className="w-3 h-3" />
                   <span>{t(lang, '重新检测并录音', 'Retry recording')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void reloadToLatestVersion()}
+                  className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-lg font-medium cursor-pointer"
+                  style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink)', border: '1px solid var(--border-warm)' }}
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>{t(lang, '刷新当前页使权限生效', 'Refresh page')}</span>
                 </button>
                 {micGuide.canSuggestExternalBrowser && (
                   <button

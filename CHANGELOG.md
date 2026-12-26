@@ -4,6 +4,12 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.26.4] - 2026-12-26（已上线）
+
+- **修复 iPhone 浏览器已允许麦克风仍无法录音**（`src/web/lib/audioEngine.ts`、`src/web/components/SillVoiceModal.tsx`、`src/web/lib/mediaPermissions.ts`、`src/worker/NookRoom.ts`）：
+  - `audioEngine` 新增 `setRecordingMode(active)`：录音时将 iOS `navigator.audioSession.type` 从输出专用 `playback` 临时切换为 `play-and-record` 并暂停背景 `<audio>`，录完自动恢复，彻底消除 iOS 17+ 听过白噪音/微碰音效后无法调起麦克风的问题；
+  - `SillVoiceModal` 将 `getUserMedia` 与 `MediaRecorder` 初始化拆分捕获，对 `MediaRecorder` 增加 3 级兼容回退（兼容 iOS `audio/mp4`），报错附带精确系统错误码并在引导卡提供「刷新当前页使权限生效」按钮；`mediaPermissions.ts` 新增 `ios_other_browser`（iPhone Chrome/Edge/夸克等）专属指引，`NookRoom.ts` 补充兼容 `audio/m4a` 与 `audio/wav`。
+
 ## [v2.26.3] - 2026-12-26（已上线）
 
 - **修复跨版切换瞬间懒加载 `e.LandingView` 报错并升级全站强刷穿透缓存**（`src/web/main.tsx`、`src/web/lib/appUpdate.ts`）：
