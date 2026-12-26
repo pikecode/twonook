@@ -85,6 +85,13 @@ npm run build && npx wrangler deploy
 
 ## 3. 日常迭代发布标准流水线（Checklist）
 
+### v2.26.5 生产发布记录
+
+2026-12-26 10:08（北京时间），Worker `twonook` 由 v2.26.4 的 `eec32c82-c9e1-49eb-b938-0c14b50e45f4` 切换至 `8129587d-c95f-46c8-8730-2e0de82badc5`（业务提交 `7665294`），承接 100% 流量。`wrangler.jsonc` 迁移未改动。
+
+- 黑胶留声机新增 16 柱实时声波跳动、15s 线性进度条、黑胶旋转刻录态与手工定制试听进度条；保存后自动滚回顶部唱盘并高亮「已放到窗台留声机」提示与「刚录好」标签；窗台快捷栏升级显示「N 段 · 去听」。
+- 发布前通过 `npm run build && npm run test:unit`（19/19 单测通过）；发布后核验 `https://twonook.com` 与 `https://www.twonook.com` `/api/health` 返回 `version: "v2.26.5"`，首页 HTML、入口脚本 `/assets/index-COHS8CNt.js`、`/assets/SillVoiceModal-ByqXqxIr.js`、`/assets/RoomView-CC4xcpS3.js` 与样式均与本地构建逐字节 SHA-256 一致。
+
 ### v2.26.4 生产发布记录
 
 2026-12-26 10:01（北京时间），Worker `twonook` 由 v2.26.3 的 `be5e4db6-b7a6-4051-817c-1be43a692655` 切换至 `eec32c82-c9e1-49eb-b938-0c14b50e45f4`（业务提交 `c59a4b7`），承接 100% 流量。`wrangler.jsonc` 迁移未改动。
