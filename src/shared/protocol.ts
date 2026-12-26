@@ -717,6 +717,8 @@ export interface RoomSnapshot {
   sillPhotos?: SillPhotoMeta[];
   /** Daily low-pressure honest check-in exchanges (masked server-side before both submit) */
   dailyExchanges?: DailyExchangeDay[];
+  /** Whether the current viewer has at least one active Web Push subscription for this nook */
+  pushSubscribed?: boolean;
 }
 
 export interface CreateRoomRequest {

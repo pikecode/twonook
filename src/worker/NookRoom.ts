@@ -19,6 +19,12 @@ import { VALID_AVATARS, clampText } from './fields';
 import { hasSeatCredential, reconcileVault, type VaultRecord } from './vault';
 import { nameRequest, challengeRequest, personalAlarm, personalRequest } from './personalKey';
 import { emailOtpRequest } from './emailOtp';
+import {
+  isValidPushSubscription,
+  sendWebPush,
+  type StoredPushSubscription,
+  type VapidConfig,
+} from './webPush';
 import { validToken } from './seat';
 import { GOMOKU_PRIZES, GOMOKU_SIZE, clampWallNoteStrokes, detectGomokuWin } from './roomGames';
 import { handleHallwayOrFeedbackRequest, type FunnelField } from './hallwayFeedback';
@@ -257,12 +263,20 @@ async function hashPasscode(code: string): Promise<string> {
     .join('');
 }
 
-export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespace<NookRoom> }> {
+interface NookRoomEnv {
+  NOOK_ROOMS?: DurableObjectNamespace<NookRoom>;
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
+}
+
+export class NookRoom extends DurableObject<NookRoomEnv> {
   private sql: SqlStorage;
   private activeStrokes = new Map<string, { board: DoodleBoardId; stroke: DoodleStroke }>();
   private syncHolders = new Map<string, number>();
   private httpHeartbeats = new Map<string, number>();
   private memberPresence = new Map<string, ExplicitPresence>();
+  private lastPushByKey = new Map<string, number>();
   private stateSeq = 0;
 
   // Allocate a fresh monotonically ordered epoch once per wake, without a write per stroke.
@@ -296,7 +310,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     }
   }
 
-  constructor(ctx: DurableObjectState, env: { NOOK_ROOMS?: DurableObjectNamespace<NookRoom> }) {
+  constructor(ctx: DurableObjectState, env: NookRoomEnv) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
 
@@ -1195,7 +1209,78 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       sillVoices: this.getSillVoices(),
       sillPhotos: this.getSillPhotos(),
       dailyExchanges: maskDailyExchangesForViewer(this.getDailyExchanges(), viewerId),
+      pushSubscribed: (this.getPushSubscriptions()[viewerId]?.length ?? 0) > 0,
     };
+  }
+
+  private getPushSubscriptions(): Record<string, StoredPushSubscription[]> {
+    const raw = this.getKV<Record<string, StoredPushSubscription[]>>('push_subs');
+    return raw && typeof raw === 'object' ? raw : {};
+  }
+
+  private getVapidConfig(): VapidConfig | null {
+    const publicKey = this.env.VAPID_PUBLIC_KEY?.trim() || '';
+    const privateKey = this.env.VAPID_PRIVATE_KEY?.trim() || '';
+    if (!publicKey || !privateKey) return null;
+    return {
+      publicKey,
+      privateKey,
+      subject: this.env.VAPID_SUBJECT?.trim() || 'mailto:hello@twonook.com',
+    };
+  }
+
+  /**
+   * Sends a gentle, zero-KPI, privacy-masked Web Push notification ONLY to partners
+   * who have explicitly opted in AND are currently offline or idle (never disturbs active viewers).
+   */
+  private notifyPartnerPush(
+    meta: RoomMetaStored,
+    senderId: string,
+    title: string,
+    body: string,
+    tag: string
+  ): void {
+    const vapid = this.getVapidConfig();
+    if (!vapid || meta.closed) return;
+    const members = this.getMembers();
+    const partners = members.filter((m) => m.id !== senderId);
+    if (partners.length === 0) return;
+
+    const allSubs = this.getPushSubscriptions();
+    const now = Date.now();
+    const targets: { memberId: string; sub: StoredPushSubscription }[] = [];
+
+    for (const partner of partners) {
+      // Never disturb a partner actively looking at the windowsill right now
+      if (partner.online && partner.presence === 'active') continue;
+      const memberSubs = allSubs[partner.id] ?? [];
+      if (memberSubs.length === 0) continue;
+      const throttleKey = `${partner.id}:${tag}`;
+      if (now - (this.lastPushByKey.get(throttleKey) ?? 0) < 25_000) continue;
+      this.lastPushByKey.set(throttleKey, now);
+      for (const sub of memberSubs) {
+        targets.push({ memberId: partner.id, sub });
+      }
+    }
+    if (targets.length === 0) return;
+
+    const url = `/r/${meta.roomId}`;
+    this.ctx.waitUntil(
+      Promise.all(
+        targets.map(async ({ memberId, sub }) => {
+          const res = await sendWebPush(sub, { title, body, url, tag, badge: 1 }, vapid);
+          if (res.gone) {
+            const latest = this.getPushSubscriptions();
+            const remaining = (latest[memberId] ?? []).filter((s) => s.endpoint !== sub.endpoint);
+            if (remaining.length === 0) delete latest[memberId];
+            else latest[memberId] = remaining;
+            this.setKV('push_subs', latest);
+          }
+        })
+      ).catch(() => {
+        // Ignore transient push gateway failures
+      })
+    );
   }
 
   private getSillVoices(): SillVoiceMeta[] {
@@ -2129,6 +2214,65 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       });
     }
 
+    // Authenticated Web Push subscribe / unsubscribe per member seat
+    if (
+      (url.pathname === '/internal/push/subscribe' || url.pathname === '/internal/push/unsubscribe') &&
+      request.method === 'POST'
+    ) {
+      const meta = this.getMeta();
+      if (!meta || meta.closed) {
+        return Response.json({ ok: false, code: 'ROOM_NOT_FOUND', message: 'Room not found' }, { status: 404 });
+      }
+      let body: { memberId?: string; subscription?: unknown; endpoint?: string; deviceHint?: string };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Invalid JSON' }, { status: 400 });
+      }
+      const memberId = clampText(body.memberId, 48);
+      if (
+        !memberId ||
+        !this.verifies(memberId, request.headers.get('X-Seat-Token')) ||
+        !this.getMembers().some((m) => m.id === memberId)
+      ) {
+        return Response.json({ ok: false, code: 'SEAT_REQUIRED', message: 'Not a member' }, { status: 403 });
+      }
+      const subs = this.getPushSubscriptions();
+      const existing = subs[memberId] ?? [];
+
+      if (url.pathname === '/internal/push/subscribe') {
+        if (!isValidPushSubscription(body.subscription)) {
+          return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Invalid push subscription' }, { status: 400 });
+        }
+        const entry: StoredPushSubscription = {
+          id: crypto.randomUUID().slice(0, 10),
+          endpoint: body.subscription.endpoint,
+          keys: {
+            p256dh: body.subscription.keys.p256dh,
+            auth: body.subscription.keys.auth,
+          },
+          createdAt: Date.now(),
+          deviceHint: clampText(body.deviceHint, 48) || undefined,
+        };
+        subs[memberId] = [entry, ...existing.filter((s) => s.endpoint !== entry.endpoint)].slice(0, 3);
+      } else {
+        const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
+        const remaining = endpoint ? existing.filter((s) => s.endpoint !== endpoint) : [];
+        if (remaining.length === 0) delete subs[memberId];
+        else subs[memberId] = remaining;
+      }
+
+      this.setKV('push_subs', subs);
+      this.stateSeq++;
+      const snapshot = this.buildSnapshotFor(memberId);
+      return Response.json({
+        ok: true,
+        subscribed: (subs[memberId]?.length ?? 0) > 0,
+        snapshot,
+        selfId: memberId,
+      });
+    }
+
     // Authenticated Sill Media: upload voice vinyl / live Polaroid photo
     if (
       (url.pathname === '/internal/media/voice' || url.pathname === '/internal/media/photo') &&
@@ -2228,6 +2372,15 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       this.addWarmth(WARMTH_REWARDS.note);
       void this.touchActivityAndScheduleCleanup();
       this.broadcastSnapshots();
+      this.notifyPartnerPush(
+        meta,
+        member.id,
+        'TwoNook · 窗台新留痕',
+        isVoice
+          ? `${member.nickname} 在窗台留了一段 ${durationSec} 秒黑胶留声`
+          : `${member.nickname} 在窗台贴了一张「此刻的窗外」实景拍立得`,
+        isVoice ? 'sill_voice' : 'sill_photo'
+      );
       const snapshot = this.buildSnapshotFor(member.id);
       return Response.json({ ok: true, id, snapshot, selfId: member.id });
     }
@@ -2628,6 +2781,13 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           this.broadcastSnapshots();
         }
         this.broadcastToAll({ type: 'nudge', event, warmthPoints });
+        this.notifyPartnerPush(
+          meta,
+          sender.id,
+          'TwoNook · 指尖轻碰',
+          `${sender.nickname} 在窗台轻轻碰了碰你`,
+          'nudge'
+        );
         break;
       }
 
@@ -2878,6 +3038,18 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
 
         this.setKV('prompt_round', round);
         this.broadcastSnapshots();
+        const promptSender = this.getMembers().find((m) => m.id === memberId);
+        if (promptSender) {
+          this.notifyPartnerPush(
+            meta,
+            memberId,
+            'TwoNook · 盲盒翻牌',
+            round.revealed
+              ? `${promptSender.nickname} 也写好了，两人的盲盒答案已同时揭晓`
+              : `${promptSender.nickname} 锁好了一道盲盒题答案，等你推门翻牌`,
+            'prompt'
+          );
+        }
         break;
       }
 
@@ -3140,6 +3312,13 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           this.addWarmth(WARMTH_REWARDS.nudge);
         }
         this.broadcastSnapshots();
+        this.notifyPartnerPush(
+          meta,
+          sender.id,
+          'TwoNook · 窗台小纸船',
+          `${sender.nickname} 给窗台留了一张新纸条`,
+          'whisper'
+        );
         break;
       }
 
@@ -3233,6 +3412,18 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         );
         this.addWarmth(WARMTH_REWARDS.note);
         this.broadcastSnapshots();
+        const capSender = members.find((m) => m.id === memberId);
+        if (capSender) {
+          this.notifyPartnerPush(
+            meta,
+            memberId,
+            'TwoNook · 窗台书信',
+            isImmediate
+              ? `${capSender.nickname} 给你寄来一封新书信，点开即可拆阅`
+              : `${capSender.nickname} 封好了一封窗台慢递信，等你也塞一封进去`,
+            'capsule'
+          );
+        }
         break;
       }
 
@@ -3327,6 +3518,15 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           );
           this.addWarmth(WARMTH_REWARDS.note);
           this.broadcastSnapshots();
+          if (sender && isImmediate) {
+            this.notifyPartnerPush(
+              meta,
+              memberId,
+              'TwoNook · 收到回信',
+              `${sender.nickname} 给你回了一封窗台书信`,
+              'capsule'
+            );
+          }
         } catch {
           // ignore corrupted row
         }
@@ -3526,6 +3726,18 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         }
         this.setKV('quiz_round', quiz);
         this.broadcastSnapshots();
+        const quizSender = members.find((m) => m.id === memberId);
+        if (quizSender) {
+          this.notifyPartnerPush(
+            meta,
+            memberId,
+            'TwoNook · 默契 5 连测',
+            quiz.revealed
+              ? `${quizSender.nickname} 也答完 5 题啦，快来看合拍战报`
+              : `${quizSender.nickname} 刚答完 30 秒默契 5 连测，等你揭晓分数`,
+            'quiz'
+          );
+        }
         break;
       }
 
@@ -4441,6 +4653,15 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         }
         this.setKV('daily_exchanges', merged);
         this.broadcastSnapshots();
+        this.notifyPartnerPush(
+          meta,
+          memberId,
+          'TwoNook · 今晚的小事',
+          justRevealed
+            ? `${author.nickname} 也写好啦，今天交换的两件小事已同时拆封`
+            : `${author.nickname} 封好了今晚的一件小事，写下你的就能一起拆开`,
+          'daily_exchange'
+        );
         break;
       }
 

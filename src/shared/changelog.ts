@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.25.1';
+export const APP_VERSION = 'v2.26';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,22 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.26',
+    date: '2026-12-26',
+    titleZh: 'PWA 完整体验 × 零成本离屏温柔提醒（Web Push）',
+    titleEn: 'Complete PWA Polish & Opt-in Off-Screen Gentle Alerts (Web Push)',
+    itemsZh: [
+      '新增默认关闭、完全自愿的「离屏温柔提醒（Web Push）」：基于纯标准 Web Crypto（RFC 8291/8292）零外部依赖实现，支持 iPhone 主屏 PWA（苹果 APNs）、Mac/Windows 与安卓浏览器；只在对方离线或暂离且产生真实动态（留纸条、录留声、贴窗外照、寄书信、今晚小事、等你揭晓）时发脱敏轻提醒，绝不发系统催打卡，点击通知直达对应角落。',
+      '启动首帧全局捕获 `beforeinstallprompt`，房间设置页新增「放到手机桌面」与「离屏温柔提醒」常驻入口，并针对微信 iOS/安卓、iOS Safari 与桌面浏览器提供专属 2 步引导。',
+      'Service Worker 升级至 v4（支持离屏推送、点击直达、桌面角标同步及彻底断网温柔提示页，仍绝不缓存旧版 HTML）并规范 `manifest.webmanifest` 图标声明。',
+    ],
+    itemsEn: [
+      'Opt-in off-screen Web Push alerts (off by default, zero third-party SDKs): notifies you gently on iOS Home Screen PWA, desktop, or Android only when your +1 leaves a note, voice vinyl, live sill photo, letter, or exchange—never streak nags.',
+      'Captures `beforeinstallprompt` immediately on boot, adds permanent Home Screen & Alert controls in Room Settings, and tailors steps for WeChat WebViews, Safari, and Chrome.',
+      'Upgrades Service Worker to v4 with push/click handlers, badge sync, and a warm offline fallback page without ever caching stale SPA HTML.',
+    ],
+  },
   {
     version: 'v2.25.1',
     date: '2026-12-26',

@@ -39,7 +39,7 @@ import {
   updateRecentRoomLabel,
 } from '@web/lib/storage';
 import { useNookSocket } from '@web/lib/useNookSocket';
-import { updateAppBadge, usePwaInstallGuide } from '@web/lib/pwaInstall';
+import { getPwaInstallSteps, updateAppBadge, usePwaInstallGuide } from '@web/lib/pwaInstall';
 import {
   BookHeart,
   Brush,
@@ -2886,22 +2886,14 @@ export function RoomView({
                     </div>
                   </div>
                   {showPwaSteps && (
-                    <div
-                      className="rounded-xl px-3 py-2 text-xs leading-relaxed"
+                    <ol
+                      className="rounded-xl px-3.5 py-2.5 text-xs leading-relaxed space-y-1 list-decimal pl-6"
                       style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
                     >
-                      {pwaInstall.isIos
-                        ? t(
-                            lang,
-                            'Safari 操作：点屏幕底部（或右上角）的「分享 ↑」图标 → 往下滑选择「添加到主屏幕」即可。',
-                            'On iPhone/iPad Safari: tap the Share button ↑ → scroll down and choose “Add to Home Screen”.'
-                          )
-                        : t(
-                            lang,
-                            '浏览器菜单里点击「添加到主屏幕 / 安装应用」，即可在桌面生成独立角落图标。',
-                            'Open your browser menu and tap “Install app” or “Add to Home Screen” to create a shortcut icon.'
-                          )}
-                    </div>
+                      {getPwaInstallSteps(lang).steps.map((step, idx) => (
+                        <li key={idx}>{step}</li>
+                      ))}
+                    </ol>
                   )}
                 </div>
               )}
@@ -3071,6 +3063,7 @@ export function RoomView({
               setShowSettings(false);
               setShowVaultModal(true);
             }}
+            onSnapshotUpdated={(nextSnap, viewerId) => applyExternalSnapshot(nextSnap, viewerId)}
             onClose={() => {
               setShowSettings(false);
               setShowInviteFallback(false);

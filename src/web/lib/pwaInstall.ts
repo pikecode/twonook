@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { Lang } from '@shared/protocol';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -7,18 +8,135 @@ interface BeforeInstallPromptEvent extends Event {
 
 const DISMISS_KEY = 'twonook:pwa_install_dismissed';
 
+// Global singleton so `beforeinstallprompt` fired on the Landing Page is NEVER missed before entering RoomView
+let capturedPrompt: BeforeInstallPromptEvent | null = null;
+let capturedInstalled = false;
+let captureInitialized = false;
+const listeners = new Set<() => void>();
+
+function notifyListeners() {
+  for (const fn of listeners) fn();
+}
+
+export function initPwaInstallCapture(): void {
+  if (captureInitialized || typeof window === 'undefined') return;
+  captureInitialized = true;
+  window.addEventListener('beforeinstallprompt', (e: Event) => {
+    e.preventDefault();
+    capturedPrompt = e as BeforeInstallPromptEvent;
+    notifyListeners();
+  });
+  window.addEventListener('appinstalled', () => {
+    capturedPrompt = null;
+    capturedInstalled = true;
+    notifyListeners();
+  });
+}
+
 export function isStandaloneMode(): boolean {
   if (typeof window === 'undefined') return false;
   const nav = window.navigator as Navigator & { standalone?: boolean };
   return (
+    capturedInstalled ||
     Boolean(nav.standalone) ||
     window.matchMedia?.('(display-mode: standalone)').matches === true
   );
 }
 
-export function isIosBrowser(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  return /iphone|ipad|ipod/i.test(navigator.userAgent);
+export function isIosBrowser(uaInput?: string): boolean {
+  const ua = uaInput ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '');
+  return /iphone|ipad|ipod/i.test(ua);
+}
+
+export function isWechatBrowser(uaInput?: string): boolean {
+  const ua = uaInput ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '');
+  return /micromessenger/i.test(ua);
+}
+
+export function getPwaInstallSteps(lang: Lang, uaInput?: string): {
+  isWechat: boolean;
+  isIos: boolean;
+  steps: string[];
+} {
+  const wechat = isWechatBrowser(uaInput);
+  const ios = isIosBrowser(uaInput);
+  if (lang === 'en') {
+    if (wechat && ios) {
+      return {
+        isWechat: true,
+        isIos: true,
+        steps: [
+          'Tap “···” at the top right of WeChat → choose “Open in Default Browser (Safari)”.',
+          'In Safari, tap the Share button ↑ → scroll down and choose “Add to Home Screen”.',
+        ],
+      };
+    }
+    if (wechat) {
+      return {
+        isWechat: true,
+        isIos: false,
+        steps: [
+          'Tap “···” at the top right of WeChat → choose “Open in Browser”.',
+          'In your browser menu, tap “Install app” or “Add to Home Screen”.',
+        ],
+      };
+    }
+    if (ios) {
+      return {
+        isWechat: false,
+        isIos: true,
+        steps: [
+          'Tap the Share button ↑ in Safari (bottom or top right).',
+          'Scroll down and tap “Add to Home Screen” to pin TwoNook like an app.',
+        ],
+      };
+    }
+    return {
+      isWechat: false,
+      isIos: false,
+      steps: [
+        'Open your browser menu (⋮ or address bar install icon) and tap “Install app” or “Add to Home Screen”.',
+      ],
+    };
+  }
+
+  if (wechat && ios) {
+    return {
+      isWechat: true,
+      isIos: true,
+      steps: [
+        '微信内无法直接加桌面：先点右上角「···」→ 选择「在默认浏览器打开（Safari）」。',
+        '进入 Safari 后，点底部「分享 ↑」图标 → 往下滑选择「添加到主屏幕」即可像 App 一样秒开。',
+      ],
+    };
+  }
+  if (wechat) {
+    return {
+      isWechat: true,
+      isIos: false,
+      steps: [
+        '微信内无法直接加桌面：先点右上角「···」→ 选择「在浏览器打开」。',
+        '进入浏览器后，点菜单里的「添加到主屏幕 / 安装应用」即可生成桌面图标。',
+      ],
+    };
+  }
+  if (ios) {
+    return {
+      isWechat: false,
+      isIos: true,
+      steps: [
+        '在 Safari 点击屏幕底部（或右上角）的「分享 ↑」图标。',
+        '往下滑选择「添加到主屏幕」，即可在桌面生成独立角落图标。',
+      ],
+    };
+  }
+  return {
+    isWechat: false,
+    isIos: false,
+    steps: [
+      '点击浏览器地址栏安装图标或菜单里的「添加到主屏幕 / 安装应用」，即可像 App 一样一键直达。',
+    ],
+  };
 }
 
 /**
@@ -43,8 +161,7 @@ export function updateAppBadge(count: number): void {
 }
 
 export function usePwaInstallGuide() {
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [standalone, setStandalone] = useState<boolean>(() => isStandaloneMode());
+  const [, setTick] = useState(0);
   const [dismissed, setDismissed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     try {
@@ -55,20 +172,11 @@ export function usePwaInstallGuide() {
   });
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const onBeforeInstall = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
-    };
-    const onInstalled = () => {
-      setStandalone(true);
-      setDeferredPrompt(null);
-    };
-    window.addEventListener('beforeinstallprompt', onBeforeInstall);
-    window.addEventListener('appinstalled', onInstalled);
+    initPwaInstallCapture();
+    const bump = () => setTick((t) => t + 1);
+    listeners.add(bump);
     return () => {
-      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
-      window.removeEventListener('appinstalled', onInstalled);
+      listeners.delete(bump);
     };
   }, []);
 
@@ -82,14 +190,16 @@ export function usePwaInstallGuide() {
   };
 
   const triggerNativeInstall = async (): Promise<'accepted' | 'dismissed' | 'unavailable'> => {
-    if (!deferredPrompt) return 'unavailable';
+    if (!capturedPrompt) return 'unavailable';
+    const promptEv = capturedPrompt;
     try {
-      await deferredPrompt.prompt();
-      const choice = await deferredPrompt.userChoice;
-      setDeferredPrompt(null);
+      await promptEv.prompt();
+      const choice = await promptEv.userChoice;
+      capturedPrompt = null;
       if (choice.outcome === 'accepted') {
-        setStandalone(true);
+        capturedInstalled = true;
       }
+      notifyListeners();
       return choice.outcome;
     } catch {
       return 'unavailable';
@@ -97,10 +207,11 @@ export function usePwaInstallGuide() {
   };
 
   return {
-    standalone,
+    standalone: isStandaloneMode(),
     dismissed,
-    canNativeInstall: Boolean(deferredPrompt),
+    canNativeInstall: Boolean(capturedPrompt),
     isIos: isIosBrowser(),
+    isWechat: isWechatBrowser(),
     dismiss,
     triggerNativeInstall,
   };
