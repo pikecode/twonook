@@ -85,6 +85,14 @@ npm run build && npx wrangler deploy
 
 ## 3. 日常迭代发布标准流水线（Checklist）
 
+### v2.25.1 生产发布记录
+
+2026-12-26 09:06（北京时间），Worker `twonook` 由 v2.25 的 `913e251f-752d-4a4f-9c18-cc3a3315d3b4` 切换至 `c6144668-2f56-4b5c-9cc5-244c022beac0`（业务提交 `13ecfd2`），承接 100% 流量。`wrangler.jsonc` 中 `NookRoom` 迁移未改动，纯前端体验增强。
+
+- 发布前通过 `npm test`（Vite 构建 + 双端 TypeScript 检查 + 17/17 零依赖单测含 `mediaPermissions` + 全量 38 项浏览器端到端回归）。
+- 发布后核验 `https://twonook.com` 与 `https://www.twonook.com`：`/api/health` 均返回 `200 {"ok":true,"service":"twonook","emailOtp":true}`，首页 HTML、入口脚本 `/assets/index-CxRfUqDr.js`、样式 `/assets/index-DVa8kbMb.css`、`/manifest.webmanifest`、`/sw.js`、`/apple-touch-icon.png`、`/icon-192.png` 共 7 项资源均与本地 `dist/client/` 逐字节 SHA-256 一致。
+- 生产环境未对真实房间或用户凭据执行写入、关房或改密操作。
+
 ### v2.25 生产发布记录
 
 2026-12-26 08:53（北京时间），Worker `twonook` 由 v2.24 的 `92dfd8f6-7d8a-4d22-a64e-dfffe2b5c59c` 切换至 `913e251f-752d-4a4f-9c18-cc3a3315d3b4`（业务提交 `66939c2`），承接 100% 流量。`wrangler.jsonc` 中 `NookRoom` 迁移未改动，构造函数零停机热迁移新增 `sill_media` 表，保留全部既有房间与历史数据。

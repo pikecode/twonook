@@ -132,7 +132,7 @@
 
 ## 3. 当前状态与下一步计划
 
-**v2.25.1 本地完成（2026-12-26，零 `wrangler.jsonc` 迁移改动）**：新增 `src/web/lib/mediaPermissions.ts` 并升级 `SillVoiceModal.tsx` 与 `SillPhotoModal.tsx`，在 Web 沙箱无法直接跳转系统设置的前提下，落地麦克风权限预检 + 失败原因精确归类 + 按设备（微信 iOS/Android、iOS Safari、Android/桌面浏览器）定制 2 步开启路径 + 一键重新检测 + 微信外开复制 + 导入短语音兜底，并将实景拍立得拆分为「直接拍一张」与零相机权限「从相册选一张」双按钮。
+**v2.25.1 已上线**（2026-12-26 09:06 北京时间，业务提交 `13ecfd2`，Cloudflare 版本 `c6144668-2f56-4b5c-9cc5-244c022beac0`，承接 100% 流量，详见[生产发布记录](04-deployment-and-ops.md#v2251-生产发布记录)，零 `wrangler.jsonc` 迁移改动）：新增 `src/web/lib/mediaPermissions.ts` 并升级 `SillVoiceModal.tsx` 与 `SillPhotoModal.tsx`，在 Web 沙箱无法直接跳转系统设置的前提下，落地麦克风权限预检 + 失败原因精确归类 + 按设备（微信 iOS/Android、iOS Safari、Android/桌面浏览器）定制 2 步开启路径 + 一键重新检测 + 微信外开复制 + 导入短语音兜底，并将实景拍立得拆分为「直接拍一张」与零相机权限「从相册选一张」双按钮。已通过 `npm test`（17/17 单测 + 全量 38 项浏览器回归）及双域名 7 项资源逐字节核验。
 
 **v2.25 已上线**（2026-12-26 08:53 北京时间，业务提交 `66939c2`，Cloudflare 版本 `913e251f-752d-4a4f-9c18-cc3a3315d3b4`，承接 100% 流量，详见[生产发布记录](04-deployment-and-ops.md#v225-生产发布记录)，零 `wrangler.jsonc` 迁移改动）：落地「深度陪伴三部曲」（零新增主 Tab、全部长在既有窗台上）：1）**窗台真实温度（第 1 天即活）**：热迁移 `sill_media` 表 + 严格 `X-Seat-Token` 鉴权媒体流，点击窗台黑胶唱机可录 ≤15 秒真实留声（保留最新 3 张，播时自动压低背景音），点击拍立得相框可贴此刻窗外实景照（前端 Canvas 压 4:3，保留最新 4 张），快照零膨胀；2）**雨夜雾窗物理同屏触感**：纯内存瞬态 `fog_touch`/`fog_stroke` 同步，玻璃 SVG `<mask>` 水雾哈气划字（22 秒渐隐起雾）+ 双人指尖光点贴合暖光共鸣；3）**今晚交换一件小事**：`dailyExchange.ts` + `DailyExchangeCard.tsx` 反 KPI 每日真实情绪交付（14 道双语引子、服务端双锁脱敏、暖心回应与往期夜晚回看）。已通过 `npm test`（16/16 单测 + 全量 38 项浏览器回归）及双域名 7 项资源逐字节核验。
 
