@@ -24,6 +24,15 @@ import {
   getCameraPermissionGuide,
   getMicPermissionGuide,
 } from '../src/web/lib/mediaPermissions.ts';
+import { getPwaInstallSteps } from '../src/web/lib/pwaInstall.ts';
+import {
+  base64UrlDecode,
+  base64UrlEncode,
+  buildVapidAuthHeader,
+  encryptWebPushPayload,
+  generateVapidKeyPair,
+  isValidPushSubscription,
+} from '../src/worker/webPush.ts';
 import {
   DAILY_EXCHANGE_PROMPTS,
   getDailyExchangePrompt,
@@ -515,4 +524,116 @@ test('mediaPermissions: detects client env, classifies mic errors, and returns t
   assert.ok(wxGuide.steps.length >= 2);
   const camGuide = getCameraPermissionGuide('ios_safari', 'en');
   assert.ok(camGuide.steps.some((s) => s.includes('Choose from Album')));
+});
+
+test('pwaInstall: tailors Home Screen steps for WeChat iOS/Android vs Safari vs Chrome', () => {
+  const wxIos = getPwaInstallSteps(
+    'zh',
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) MicroMessenger/8.0.50'
+  );
+  assert.equal(wxIos.isWechat, true);
+  assert.equal(wxIos.isIos, true);
+  assert.ok(wxIos.steps[0].includes('默认浏览器'));
+
+  const wxAndroid = getPwaInstallSteps('zh', 'Mozilla/5.0 (Linux; Android 14) MicroMessenger/8.0.50');
+  assert.equal(wxAndroid.isWechat, true);
+  assert.equal(wxAndroid.isIos, false);
+  assert.ok(wxAndroid.steps[0].includes('在浏览器打开'));
+
+  const safari = getPwaInstallSteps('en', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1');
+  assert.equal(safari.isWechat, false);
+  assert.equal(safari.isIos, true);
+  assert.ok(safari.steps.some((s) => s.includes('Add to Home Screen')));
+});
+
+test('webPush: RFC 8291 aes128gcm encrypt/decrypt roundtrip, RFC 8292 VAPID ES256 verify & subscription check', async () => {
+  const vapid = await generateVapidKeyPair();
+  const uaPair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const uaPubRaw = new Uint8Array(await crypto.subtle.exportKey('raw', uaPair.publicKey));
+  const authSecret = crypto.getRandomValues(new Uint8Array(16));
+
+  const sub = {
+    endpoint: 'https://web.push.apple.com/Q_fake_endpoint_token_123456',
+    keys: {
+      p256dh: base64UrlEncode(uaPubRaw),
+      auth: base64UrlEncode(authSecret),
+    },
+  };
+  assert.equal(isValidPushSubscription(sub), true);
+  assert.equal(isValidPushSubscription({ endpoint: 'http://insecure.example/x', keys: sub.keys }), false);
+
+  // 1. Verify VAPID ES256 JWT signature with VAPID public key
+  const authHeader = await buildVapidAuthHeader(sub.endpoint, {
+    ...vapid,
+    subject: 'mailto:hello@twonook.com',
+  });
+  const m = authHeader.match(/^vapid t=([^,]+), k=(.+)$/);
+  assert.ok(m);
+  assert.equal(m[2], vapid.publicKey);
+  const [hB64, pB64, sB64] = m[1].split('.');
+  const jwtPayload = JSON.parse(new TextDecoder().decode(base64UrlDecode(pB64)));
+  assert.equal(jwtPayload.aud, 'https://web.push.apple.com');
+  assert.equal(jwtPayload.sub, 'mailto:hello@twonook.com');
+  const vapidPubKey = await crypto.subtle.importKey(
+    'raw',
+    base64UrlDecode(vapid.publicKey),
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    false,
+    ['verify']
+  );
+  const sigValid = await crypto.subtle.verify(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    vapidPubKey,
+    base64UrlDecode(sB64),
+    new TextEncoder().encode(`${hB64}.${pB64}`)
+  );
+  assert.equal(sigValid, true);
+
+  // 2. Full RFC 8291 / RFC 8188 decryption roundtrip using receiver's private key
+  const original = JSON.stringify({
+    title: 'TwoNook · 窗台小纸船',
+    body: '阿柚留了一张新纸条',
+    url: '/r/demo1234',
+  });
+  const encoded = await encryptWebPushPayload(sub, original);
+  const salt = encoded.slice(0, 16);
+  const rs = new DataView(encoded.buffer, encoded.byteOffset, encoded.byteLength).getUint32(16, false);
+  assert.equal(rs, 4096);
+  const idlen = encoded[20];
+  assert.equal(idlen, 65);
+  const asPubRaw = encoded.slice(21, 21 + idlen);
+  const ciphertext = encoded.slice(21 + idlen);
+
+  const asPubKey = await crypto.subtle.importKey(
+    'raw',
+    asPubRaw,
+    { name: 'ECDH', namedCurve: 'P-256' },
+    false,
+    []
+  );
+  const shared = new Uint8Array(
+    await crypto.subtle.deriveBits({ name: 'ECDH', public: asPubKey }, uaPair.privateKey, 256)
+  );
+  const hmac = async (k, d) => {
+    const key = await crypto.subtle.importKey('raw', k, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    return new Uint8Array(await crypto.subtle.sign('HMAC', key, d));
+  };
+  const prkKey = await hmac(authSecret, shared);
+  const keyInfo = new Uint8Array([
+    ...new TextEncoder().encode('WebPush: info\0'),
+    ...uaPubRaw,
+    ...asPubRaw,
+    0x01,
+  ]);
+  const ikm = await hmac(prkKey, keyInfo);
+  const prk = await hmac(salt, ikm);
+  const cek = (await hmac(prk, new Uint8Array([...new TextEncoder().encode('Content-Encoding: aes128gcm\0'), 0x01]))).slice(0, 16);
+  const nonce = (await hmac(prk, new Uint8Array([...new TextEncoder().encode('Content-Encoding: nonce\0'), 0x01]))).slice(0, 12);
+  const aesKey = await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['decrypt']);
+  const decryptedPadded = new Uint8Array(
+    await crypto.subtle.decrypt({ name: 'AES-GCM', iv: nonce }, aesKey, ciphertext)
+  );
+  assert.equal(decryptedPadded[decryptedPadded.length - 1], 0x02);
+  const recovered = new TextDecoder().decode(decryptedPadded.slice(0, -1));
+  assert.equal(recovered, original);
 });

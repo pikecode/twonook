@@ -4,6 +4,15 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.26] - 2026-12-26（已上线）
+
+- **零成本标准 Web Push 离屏温柔提醒（RFC 8291 `aes128gcm` + RFC 8292 VAPID，零迁移）**（`src/worker/webPush.ts`、`src/worker/index.ts`、`src/worker/NookRoom.ts`、`public/sw.js`、`src/web/lib/webPushClient.ts`、`RoomModals.tsx`）：
+  - 纯 Web Crypto API 实现标准 `aes128gcm` 负载加密与 VAPID ES256 签发（通过真实接收方 P-256 密钥加解密往返单测与 JWT 验签），无需任何第三方收费推送 SDK；配置 `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` secret 后自动激活，未配置时前端平滑隐藏；
+  - 新增 `GET /api/push/config` 与严格 `X-Seat-Token` 鉴权的 `POST /api/rooms/:id/push/{subscribe,unsubscribe}`（每人最多 3 台设备，404/410 失效订阅自动清理）；仅向当前离线或 `idle` 的对方发送脱敏温柔提醒（留言纸条、微碰、黑胶留声、窗外实景照、书信、今晚小事、默契揭晓，25 秒防抖、绝不泄露私密正文、绝不发打卡催促）；
+  - `sw.js`（v4）新增 `push` 与 `notificationclick` 处理（弹窗通知、更新桌面角标、点击聚焦或直达对应 `/r/:roomId`）及彻底断网时的暖米白离线提示页。
+- **PWA 体验全面收口**（`public/manifest.webmanifest`、`src/web/lib/pwaInstall.ts`、`src/web/main.tsx`、`RoomView.tsx`、`RoomModals.tsx`）：
+  - 启动首帧全局捕获 `beforeinstallprompt`，在房间设置页提供「放到手机桌面」与「离屏温柔提醒」常驻入口，按微信 iOS/安卓、iOS Safari 与桌面浏览器给出专属指引，并规范 `manifest.webmanifest` `id`/`scope` 与拆分 `any`/`maskable` 图标声明。
+
 ## [v2.25.1] - 2026-12-26（已上线）
 
 - **录音与拍照权限分设备精准引导 & 零死胡同兜底**（`src/web/lib/mediaPermissions.ts`、`SillVoiceModal.tsx`、`SillPhotoModal.tsx`）：

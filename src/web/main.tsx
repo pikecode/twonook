@@ -1,7 +1,11 @@
 import { Component, StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { initPwaInstallCapture } from './lib/pwaInstall';
 import './index.css';
+
+// Capture `beforeinstallprompt` immediately on boot so entering a room later never misses it.
+initPwaInstallCapture();
 
 const RELOAD_GUARD_KEY = 'twonook:chunk-reload-at';
 

@@ -1,13 +1,22 @@
 import { reportRoom } from '@web/lib/report';
-import { lazy, Suspense, useId, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useState } from 'react';
 import { APP_VERSION } from '@shared/changelog';
 import { AVATARS, buildInviteMessage, t, VIBES } from '@shared/i18n';
 import type { AvatarId, Lang, RelationshipVibe, RoomSnapshot } from '@shared/protocol';
 import { WINDOWSILL_MILESTONES } from '@shared/windowsill';
 import { isSession } from '@shared/personalKey';
-import { hasUnreadChangelog, loadVaultAlias, loadVaultCode } from '@web/lib/storage';
+import { getPwaInstallSteps, usePwaInstallGuide } from '@web/lib/pwaInstall';
+import {
+  disableRoomWebPush,
+  enableRoomWebPush,
+  fetchPushConfig,
+  getPushSupportState,
+} from '@web/lib/webPushClient';
+import { hasUnreadChangelog, loadRoomProfile, loadVaultAlias, loadVaultCode } from '@web/lib/storage';
 import {
   ArrowLeftRight,
+  Bell,
+  BellOff,
   Check,
   Cloud,
   Copy,
@@ -122,6 +131,7 @@ interface SettingsModalProps {
   onForgetRoom: () => void;
   onOpenInviteModal?: () => void;
   onOpenVaultModal?: () => void;
+  onSnapshotUpdated?: (snapshot: RoomSnapshot, viewerId: string) => void;
   onClose: () => void;
 }
 
@@ -144,6 +154,7 @@ export function SettingsModal({
   onForgetRoom,
   onOpenInviteModal,
   onOpenVaultModal,
+  onSnapshotUpdated,
   onClose,
 }: SettingsModalProps) {
   const vaultCode = loadVaultCode();
@@ -179,7 +190,83 @@ export function SettingsModal({
   const [confirmReport, setConfirmReport] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
   const [showChangelog, setShowChangelog] = useState(false);
+  const [showPwaGuide, setShowPwaGuide] = useState(false);
   const [unreadChangelog, setUnreadChangelog] = useState<boolean>(() => hasUnreadChangelog());
+  const pwaInstall = usePwaInstallGuide();
+  const [pushConfig, setPushConfig] = useState<{ enabled: boolean; publicKey: string | null }>({
+    enabled: false,
+    publicKey: null,
+  });
+  const [pushSubscribed, setPushSubscribed] = useState<boolean>(Boolean(snapshot.pushSubscribed));
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushFeedback, setPushFeedback] = useState<string | null>(null);
+  const pushSupport = getPushSupportState();
+
+  useEffect(() => {
+    setPushSubscribed(Boolean(snapshot.pushSubscribed));
+  }, [snapshot.pushSubscribed]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchPushConfig().then((cfg) => {
+      if (!cancelled) setPushConfig(cfg);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleTogglePush = async () => {
+    if (pushBusy) return;
+    const prof = loadRoomProfile(snapshot.roomId);
+    const seatToken = prof?.seatToken;
+    setPushBusy(true);
+    setPushFeedback(null);
+    try {
+      if (pushSubscribed) {
+        const res = await disableRoomWebPush({
+          roomId: snapshot.roomId,
+          memberId: selfId,
+          seatToken,
+        });
+        if (res.ok) {
+          setPushSubscribed(false);
+          if (res.snapshot) onSnapshotUpdated?.(res.snapshot, selfId);
+          setPushFeedback(t(lang, '已关闭本角落的离屏提醒', 'Off-screen alerts paused for this nook'));
+        } else {
+          setPushFeedback(t(lang, '关闭失败，请稍后再试', 'Could not pause right now, please retry'));
+        }
+      } else if (pushConfig.publicKey) {
+        const res = await enableRoomWebPush({
+          roomId: snapshot.roomId,
+          memberId: selfId,
+          seatToken,
+          vapidPublicKey: pushConfig.publicKey,
+        });
+        if (res.ok) {
+          setPushSubscribed(true);
+          if (res.snapshot) onSnapshotUpdated?.(res.snapshot, selfId);
+          setPushFeedback(
+            t(lang, '已开启 ✓ 对方留纸条、录留声或寄信时会轻轻提醒你', 'Enabled ✓ You will get a gentle alert when your +1 leaves something')
+          );
+        } else if (res.reason === 'denied') {
+          setPushFeedback(
+            t(
+              lang,
+              '通知权限已被系统关闭，请到手机设置或浏览器地址栏权限里允许通知后再试',
+              'Notification permission is blocked — enable it in browser or device settings, then retry'
+            )
+          );
+        } else {
+          setPushFeedback(
+            t(lang, '当前浏览器环境暂不支持开启推送，建议在桌面 PWA 或 Chrome/Safari 中开启', 'Push notifications are unavailable in this browser')
+          );
+        }
+      }
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   const labelId = useId();
   const nickId = useId();
@@ -621,6 +708,137 @@ export function SettingsModal({
                   `Sign out this seat & re-verify (now: ${self?.nickname ?? ''})`
                 )}
               </button>
+            )}
+
+            {!pwaInstall.standalone && (
+              <div
+                className="rounded-2xl p-3 space-y-2"
+                style={{ backgroundColor: 'var(--bg-muted)', border: '1px solid var(--border-warm)' }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Smartphone className="w-4 h-4 shrink-0" style={{ color: 'var(--sage)' }} />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold truncate">
+                        {t(lang, '放到手机桌面 · 像 App 一样秒开', 'Pin to Home Screen')}
+                      </p>
+                      <p className="text-[11px] truncate" style={{ color: 'var(--ink-soft)' }}>
+                        {t(lang, '不用每次翻聊天记录找链接', 'Open straight into your nook in one tap')}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (pwaInstall.canNativeInstall) {
+                        const res = await pwaInstall.triggerNativeInstall();
+                        if (res === 'unavailable') setShowPwaGuide((v) => !v);
+                      } else {
+                        setShowPwaGuide((v) => !v);
+                      }
+                    }}
+                    className="min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 cursor-pointer"
+                    style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                  >
+                    {t(lang, '放到桌面', 'Install')}
+                  </button>
+                </div>
+                {showPwaGuide && (
+                  <ol
+                    className="rounded-xl px-3 py-2 text-xs leading-relaxed space-y-1 list-decimal pl-6"
+                    style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-soft)' }}
+                  >
+                    {getPwaInstallSteps(lang).steps.map((step, idx) => (
+                      <li key={idx}>{step}</li>
+                    ))}
+                  </ol>
+                )}
+              </div>
+            )}
+
+            {pushConfig.enabled && (
+              <div
+                data-testid="web-push-settings-card"
+                className="rounded-2xl p-3 space-y-2"
+                style={{
+                  backgroundColor: pushSubscribed ? 'var(--sage-soft)' : 'var(--bg-muted)',
+                  border: `1px solid ${pushSubscribed ? 'var(--sage)' : 'var(--border-warm)'}`,
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {pushSubscribed ? (
+                      <Bell className="w-4 h-4 shrink-0" style={{ color: 'var(--sage)' }} />
+                    ) : (
+                      <BellOff className="w-4 h-4 shrink-0" style={{ color: 'var(--ink-soft)' }} />
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold truncate">
+                        {t(lang, '离屏温柔提醒（默认关闭）', 'Gentle Off-Screen Alerts')}
+                      </p>
+                      <p className="text-[11px] truncate" style={{ color: 'var(--ink-soft)' }}>
+                        {t(
+                          lang,
+                          '只在对方留纸条、录留声或寄信时轻提醒，绝不催打卡',
+                          'Only for partner notes, voice vinyls & letters — zero streak nags'
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                  {pushSupport === 'supported' && (
+                    <button
+                      type="button"
+                      disabled={pushBusy}
+                      onClick={() => void handleTogglePush()}
+                      className="min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-55"
+                      style={{
+                        backgroundColor: pushSubscribed ? 'var(--bg-card)' : 'var(--sage-fill)',
+                        color: pushSubscribed ? 'var(--ink-soft)' : 'var(--on-sage)',
+                        border: pushSubscribed ? '1px solid var(--border-warm)' : 'none',
+                      }}
+                    >
+                      {pushBusy
+                        ? t(lang, '处理中…', 'Saving...')
+                        : pushSubscribed
+                        ? t(lang, '已开启 · 关闭', 'On · Pause')
+                        : t(lang, '开启提醒', 'Turn On')}
+                    </button>
+                  )}
+                </div>
+
+                {pushSupport === 'wechat_unsupported' && (
+                  <p className="text-[11px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                    {t(
+                      lang,
+                      '微信内不支持网页系统通知：请点右上角「···」用默认浏览器打开，放到手机桌面后即可开启。',
+                      'WeChat WebView does not support system alerts. Open in Safari/Chrome and pin to Home Screen to enable.'
+                    )}
+                  </p>
+                )}
+                {pushSupport === 'needs_ios_homescreen' && (
+                  <p className="text-[11px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                    {t(
+                      lang,
+                      'iPhone 需先点上方「放到桌面」，再从主屏幕图标推门进来即可一键开启锁屏通知。',
+                      'On iPhone, tap “Install” above to add to Home Screen first, then open from the icon to turn on alerts.'
+                    )}
+                  </p>
+                )}
+                {pushSupport === 'unsupported' && (
+                  <p className="text-[11px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                    {t(
+                      lang,
+                      '当前浏览器暂不支持网页推送，建议使用 iOS 主屏 PWA、Chrome、Edge 或 Safari 打开。',
+                      'Web Push is not supported in this browser — try iOS Home Screen PWA, Chrome, Edge, or Safari.'
+                    )}
+                  </p>
+                )}
+                {pushFeedback && (
+                  <p role="status" className="text-[11px] leading-relaxed font-medium" style={{ color: 'var(--sage)' }}>
+                    {pushFeedback}
+                  </p>
+                )}
+              </div>
             )}
 
             {!confirmForget ? (

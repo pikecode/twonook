@@ -2421,8 +2421,50 @@ async function verifyV225DeepPresence() {
   await dxCard.getByText('刚加完班喝到一杯热茶，终于缓过来啦').waitFor();
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 
+  // 5. Web Push config & authenticated subscribe / unsubscribe lifecycle
+  const pushCfgRes = await fetch(`${root}/api/push/config`);
+  assert.equal(pushCfgRes.status, 200);
+  const pushCfg = await pushCfgRes.json();
+  assert.equal(typeof pushCfg.enabled, 'boolean');
+
+  const fakeP256dh = Buffer.concat([
+    Buffer.from([0x04]),
+    Buffer.from(crypto.getRandomValues(new Uint8Array(64))),
+  ]).toString('base64url');
+  const fakeAuth = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url');
+  const fakeSub = {
+    endpoint: 'https://web.push.apple.com/Q_test_regression_sub_001',
+    keys: { p256dh: fakeP256dh, auth: fakeAuth },
+  };
+  const unauthPush = await fetch(`${root}/api/rooms/${host.roomId}/push/subscribe`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Seat-Token': '00000000-0000-0000-0000-000000000000' },
+    body: JSON.stringify({ memberId: guest.memberId, subscription: fakeSub }),
+  });
+  assert.equal(unauthPush.status, 403);
+
+  const subRes = await fetch(`${root}/api/rooms/${host.roomId}/push/subscribe`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Seat-Token': guest.seatToken },
+    body: JSON.stringify({ memberId: guest.memberId, subscription: fakeSub }),
+  });
+  assert.equal(subRes.status, 200);
+  const subData = await subRes.json();
+  assert.equal(subData.subscribed, true);
+  assert.equal(subData.snapshot.pushSubscribed, true);
+
+  const unsubRes = await fetch(`${root}/api/rooms/${host.roomId}/push/unsubscribe`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Seat-Token': guest.seatToken },
+    body: JSON.stringify({ memberId: guest.memberId, endpoint: fakeSub.endpoint }),
+  });
+  assert.equal(unsubRes.status, 200);
+  const unsubData = await unsubRes.json();
+  assert.equal(unsubData.subscribed, false);
+  assert.equal(unsubData.snapshot.pushSubscribed, false);
+
   await p.context().close();
-  console.log('✓ v2.25 voice vinyl auth, live sill photo, fogged window & daily exchange masking/reveal verified');
+  console.log('✓ v2.25/v2.26 voice vinyl auth, live sill photo, fogged window, daily exchange & web push verified');
 }
 
 try {

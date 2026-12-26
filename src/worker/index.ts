@@ -21,6 +21,9 @@ export interface Env {
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
   EMAIL_OTP_TEST_MODE?: string;
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
 }
 
 const FEEDBACK_DO_NAME = '__feedback_inbox__';
@@ -155,7 +158,19 @@ export default {
       const emailOtp = Boolean(
         env.RESEND_API_KEY?.trim() || (isLocal && env.EMAIL_OTP_TEST_MODE === '1')
       );
-      return Response.json({ ok: true, service: 'twonook', emailOtp });
+      const webPush = Boolean(env.VAPID_PUBLIC_KEY?.trim() && env.VAPID_PRIVATE_KEY?.trim());
+      return Response.json({ ok: true, service: 'twonook', emailOtp, webPush });
+    }
+
+    // Public Web Push VAPID configuration (public key only — safe to expose)
+    if (url.pathname === '/api/push/config' && request.method === 'GET') {
+      const pub = env.VAPID_PUBLIC_KEY?.trim() || '';
+      const priv = env.VAPID_PRIVATE_KEY?.trim() || '';
+      const enabled = Boolean(pub && priv);
+      return Response.json(
+        { enabled, publicKey: enabled ? pub : null },
+        { headers: { 'Cache-Control': 'no-store' } }
+      );
     }
 
     // Cloud Nook Book: create a new zero-signup personal backup vault (returns 8-char recovery code)
@@ -696,6 +711,27 @@ export default {
         `https://nook.internal/internal/snapshot?memberId=${encodeURIComponent(memberId)}&since=${encodeURIComponent(since)}`,
         { headers: { 'X-Seat-Token': request.headers.get('X-Seat-Token') ?? '' } }
       );
+      return new Response(res.body, {
+        status: res.status,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      });
+    }
+
+    // Authenticated Web Push subscription management for a specific nook
+    const pushMatch = url.pathname.match(/^\/api\/rooms\/([a-z0-9]{6,12})\/push\/(subscribe|unsubscribe)$/i);
+    if (pushMatch && request.method === 'POST') {
+      const roomId = pushMatch[1].toLowerCase();
+      const op = pushMatch[2].toLowerCase();
+      const id = env.NOOK_ROOMS.idFromName(roomId);
+      const stub = env.NOOK_ROOMS.get(id);
+      const res = await stub.fetch(`https://nook.internal/internal/push/${op}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Seat-Token': request.headers.get('X-Seat-Token') ?? '',
+        },
+        body: await request.text(),
+      });
       return new Response(res.body, {
         status: res.status,
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
