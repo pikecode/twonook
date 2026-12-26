@@ -118,7 +118,10 @@ export type FeatureMetricKey =
   | 'sill_echo'
   | 'chime'
   | 'gifts'
-  | 'love36';
+  | 'love36'
+  | 'sill_voice'
+  | 'sill_photo'
+  | 'daily_exchange';
 
 export interface DailyFunnelRow {
   day: string;
@@ -588,6 +591,69 @@ export interface MealLogItem {
   createdAt: number;
 }
 
+export interface SillVoiceMeta {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar: AvatarId;
+  mimeType: string;
+  durationSec: number;
+  caption: string;
+  createdAt: number;
+  listenedBy: string[];
+}
+
+export interface SillPhotoMeta {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar: AvatarId;
+  mimeType: string;
+  caption: string;
+  createdAt: number;
+  likedBy: string[];
+}
+
+export type DailyExchangeMoodId = 'warm' | 'tired' | 'grateful' | 'miss' | 'proud';
+
+export interface DailyExchangeEntry {
+  authorId: string;
+  authorName: string;
+  authorAvatar: AvatarId;
+  text: string;
+  moodTag?: DailyExchangeMoodId;
+  submittedAt: number;
+  /** True when hidden by server until both partners submit for the day */
+  masked?: boolean;
+}
+
+export interface DailyExchangeDay {
+  dateKey: string;
+  promptId: string;
+  revealed: boolean;
+  revealedAt: number | null;
+  entries: Record<string, DailyExchangeEntry>;
+  /** Keyed by targetAuthorId -> { [reactorId]: ReactionId } */
+  reactions?: Record<string, Record<string, ReactionId>>;
+}
+
+export interface FogTouchEvent {
+  byId: string;
+  byName: string;
+  active: boolean;
+  x: number;
+  y: number;
+  at: number;
+}
+
+export interface FogStrokeEvent {
+  strokeId: string;
+  byId: string;
+  byName: string;
+  points: DoodlePoint[];
+  at: number;
+}
+
 export interface RoomSnapshot {
   roomId: string;
   vibe: RelationshipVibe;
@@ -645,6 +711,12 @@ export interface RoomSnapshot {
   anniversaries?: AnniversaryItem[];
   giftExchange?: GiftExchangeState;
   love36?: Love36State;
+  /** Lightweight metadata for recent vinyl voice keepsakes (binary fetched on demand) */
+  sillVoices?: SillVoiceMeta[];
+  /** Lightweight metadata for recent real-world windowsill Polaroid photos (binary fetched on demand) */
+  sillPhotos?: SillPhotoMeta[];
+  /** Daily low-pressure honest check-in exchanges (masked server-side before both submit) */
+  dailyExchanges?: DailyExchangeDay[];
 }
 
 export interface CreateRoomRequest {
@@ -1053,6 +1125,40 @@ export type ClientMessage =
       answer: string;
     }
   | {
+      type: 'sill_voice_listened';
+      voiceId: string;
+    }
+  | {
+      type: 'sill_photo_like';
+      photoId: string;
+      active?: boolean;
+    }
+  | {
+      type: 'daily_exchange_submit';
+      dateKey?: string;
+      promptId?: string;
+      text: string;
+      moodTag?: DailyExchangeMoodId;
+      requestId?: string;
+    }
+  | {
+      type: 'daily_exchange_react';
+      dateKey: string;
+      targetMemberId: string;
+      reaction: ReactionId;
+    }
+  | {
+      type: 'fog_touch';
+      active: boolean;
+      x: number;
+      y: number;
+    }
+  | {
+      type: 'fog_stroke';
+      strokeId: string;
+      points: DoodlePoint[];
+    }
+  | {
       type: 'ping';
     };
 
@@ -1116,6 +1222,14 @@ export type ServerMessage =
   | {
       type: 'sync_hold';
       state: SyncHoldState;
+    }
+  | {
+      type: 'fog_touch';
+      event: FogTouchEvent;
+    }
+  | {
+      type: 'fog_stroke';
+      event: FogStrokeEvent;
     }
   | {
       type: 'pong';

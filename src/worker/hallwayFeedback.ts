@@ -57,6 +57,9 @@ const VALID_FEATURES = new Set<FeatureMetricKey>([
   'chime',
   'gifts',
   'love36',
+  'sill_voice',
+  'sill_photo',
+  'daily_exchange',
 ]);
 const VALID_INTENTS = new Set<HallwayIntent>(['prompt', 'rain', 'doodle', 'quiet']);
 const VALID_TRACKS = new Set<SoundTrackId>([

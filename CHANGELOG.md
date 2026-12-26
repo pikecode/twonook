@@ -4,6 +4,16 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.25] - 2026-12-26（已上线）
+
+- **窗台真实温度：15 秒黑胶留声机 × 此刻窗外实景拍立得（零迁移、严格成员鉴权）**（`NookRoom.ts`、`worker/index.ts`、`SillVoiceModal.tsx`、`SillPhotoModal.tsx`、`WindowsillStage.tsx`）：
+  - `NookRoom.ts` 零停机热迁移新增 `sill_media` 表，新增鉴权接口 `POST /api/rooms/:id/media/{voice,photo}` 与 `GET/DELETE /api/rooms/:id/media/:mediaId`（严格校验本房 `X-Seat-Token`，快照仅传轻量元数据零膨胀，前端 `fetch` 带头转 `ObjectURL` 绝不在 URL 泄露令牌）；
+  - 窗台左侧「迷你黑胶唱机」与右侧「拍立得相框」取消后期解锁门槛第 1 天即活，并配 1 行极轻快捷入口：支持录制 ≤15 秒真实语音（保留最新 3 张、播放自动压低背景音并回显「TA 已听过」）与客户端 Canvas 压缩 4:3 实景拍立得（保留最新 4 张、支持点赞与本人两步撤下）。
+- **雨夜雾窗物理同屏触感**（`WindowsillStage.tsx`、`RoomView.tsx`、`useNookSocket.ts`、`NookRoom.ts`）：
+  - 新增纯内存瞬态广播协议 `fog_touch` / `fog_stroke`（零 SQLite 写放大）；窗台顶部新增「雾窗」开关，玻璃浮起 SVG `<mask>` 水雾层，支持指尖实时哈气划字（22 秒自然重新起雾）与双人指尖光点贴合时的暖光共鸣、微震与五声轻铃。
+- **「今晚交换一件小事」每日真实情绪交付**（`src/shared/dailyExchange.ts`、`DailyExchangeCard.tsx`、`NookRoom.ts`、`RoomView.tsx`）：
+  - 内置 14 道全关系友好的双语日常温柔引子与 5 枚心情标签（零打卡、零连续天数压力），服务端在双锁前严格脱敏对方正文，双方提交后同步温柔拆封并支持暖心回应与往期夜晚回看。
+
 ## [v2.24] - 2026-12-25（已上线）
 
 - **黄金 3-Tab 精品化大减法（零迁移、老数据 100% 保留）**（`RoomView.tsx`、`NextActionBanner.tsx`、`QuietPresencePanel.tsx`、`WindowsillStage.tsx`、`DailyFortuneCard.tsx`）：

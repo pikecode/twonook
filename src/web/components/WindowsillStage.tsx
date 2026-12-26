@@ -1,22 +1,30 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { MOODS, t } from '@shared/i18n';
 import type {
   CatCompanionState,
   ChristmasAppleState,
+  DoodlePoint,
   FestiveThemeId,
+  FogStrokeEvent,
+  FogTouchEvent,
   Lang,
   MoodId,
   PresenceState,
   RoomMember,
+  SillPhotoMeta,
   SillPokeTarget,
+  SillVoiceMeta,
   SoundscapeState,
   WindowSceneId,
 } from '@shared/protocol';
 import { getUnlockedStageIndex, WINDOWSILL_MILESTONES } from '@shared/windowsill';
-import { triggerHaptic } from '@web/lib/storage';
+import { createPrivateId, triggerHaptic } from '@web/lib/storage';
 import {
+  Camera,
   Check,
   ChevronDown,
+  Disc3,
+  Droplets,
   Mountain,
   Music,
   Share2,
@@ -79,11 +87,20 @@ interface WindowsillStageProps {
   hasFortuneInvite?: boolean;
   echoRipples?: SillEchoRipple[];
   chimePulse?: ChimePulseState | null;
+  sillVoices?: SillVoiceMeta[];
+  sillPhotos?: SillPhotoMeta[];
+  fogStrokes?: FogStrokeEvent[];
+  remoteFogTouch?: FogTouchEvent | null;
   onPetCat: () => void;
   onOpenCatModal?: () => void;
   onPokeSill: (target: SillPokeTarget) => void;
   onSkyEcho?: (x: number, y: number, note: number) => void;
   onPlayChimeNote?: (note: number) => void;
+  onOpenVoiceModal?: () => void;
+  onOpenPhotoModal?: () => void;
+  onFogTouch?: (active: boolean, x: number, y: number) => void;
+  onFogStroke?: (strokeId: string, points: DoodlePoint[]) => void;
+  onFogFingersMeet?: () => void;
   onOpenPaperBoat?: () => void;
   onOpenGlowingEnvelope?: () => void;
   onOpenFortuneBeacon?: () => void;
@@ -195,11 +212,20 @@ export function WindowsillStage({
   hasFortuneInvite = false,
   echoRipples = [],
   chimePulse = null,
+  sillVoices = [],
+  sillPhotos = [],
+  fogStrokes = [],
+  remoteFogTouch = null,
   onPetCat,
   onOpenCatModal,
   onPokeSill,
   onSkyEcho,
   onPlayChimeNote,
+  onOpenVoiceModal,
+  onOpenPhotoModal,
+  onFogTouch,
+  onFogStroke,
+  onFogFingersMeet,
   onOpenPaperBoat,
   onOpenGlowingEnvelope,
   onOpenFortuneBeacon,
@@ -217,6 +243,13 @@ export function WindowsillStage({
   const [companionNote, setCompanionNote] = useState<string | null>(null);
   const [decorOpen, setDecorOpen] = useState(false);
   const [chimeOpen, setChimeOpen] = useState(false);
+  const [fogOpen, setFogOpen] = useState(false);
+  const [localFogTouch, setLocalFogTouch] = useState<{ x: number; y: number } | null>(null);
+  const [fogMeetAt, setFogMeetAt] = useState<number>(0);
+  const [fogTick, setFogTick] = useState<number>(() => Date.now());
+  const fogDrawingRef = useRef<{ strokeId: string; points: DoodlePoint[]; lastEmitAt: number } | null>(null);
+  const lastTouchEmitRef = useRef<number>(0);
+  const lastMeetEmitRef = useRef<number>(0);
   const [moodOpen, setMoodOpen] = useState(false);
   const [hasPokedSill, setHasPokedSill] = useState<boolean>(() => {
     try {
@@ -242,6 +275,104 @@ export function WindowsillStage({
     const timer = window.setInterval(() => setNowTick(Date.now()), 20_000);
     return () => window.clearInterval(timer);
   }, []);
+
+  const hasLiveFogActivity =
+    fogOpen ||
+    Boolean(remoteFogTouch?.active && Date.now() - remoteFogTouch.at < 8_000) ||
+    fogStrokes.length > 0;
+
+  useEffect(() => {
+    if (!hasLiveFogActivity) return;
+    const id = window.setInterval(() => setFogTick(Date.now()), 900);
+    return () => window.clearInterval(id);
+  }, [hasLiveFogActivity]);
+
+  const partnerFogActive = Boolean(
+    remoteFogTouch?.active && fogTick - remoteFogTouch.at < 7_000
+  );
+  const showFogLayer = fogOpen || partnerFogActive || fogStrokes.length > 0;
+
+  // Detect fingertip meeting across the fogged glass!
+  useEffect(() => {
+    if (!localFogTouch || !partnerFogActive || !remoteFogTouch) return;
+    const dx = localFogTouch.x - remoteFogTouch.x;
+    const dy = localFogTouch.y - remoteFogTouch.y;
+    if (Math.hypot(dx, dy) < 0.13) {
+      const now = Date.now();
+      if (now - lastMeetEmitRef.current > 2400) {
+        lastMeetEmitRef.current = now;
+        setFogMeetAt(now);
+        triggerHaptic([16, 30, 20]);
+        onFogFingersMeet?.();
+      }
+    }
+  }, [localFogTouch, partnerFogActive, remoteFogTouch, onFogFingersMeet]);
+
+  const unreadVoiceCount = sillVoices.filter(
+    (v) => v.authorId !== selfId && !v.listenedBy.includes(selfId)
+  ).length;
+  const latestVoice = sillVoices[0] ?? null;
+  const latestPhoto = sillPhotos[0] ?? null;
+  const hasPartnerPhoto = Boolean(latestPhoto && latestPhoto.authorId !== selfId);
+
+  const normalizeSvgPoint = (e: React.PointerEvent<SVGRectElement>): { x: number; y: number } | null => {
+    const svg = e.currentTarget.ownerSVGElement;
+    if (!svg) return null;
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    return {
+      x: Math.min(0.81, Math.max(0.19, (e.clientX - rect.left) / rect.width)),
+      y: Math.min(0.79, Math.max(0.07, (e.clientY - rect.top) / rect.height)),
+    };
+  };
+
+  const handleFogPointerDown = (e: React.PointerEvent<SVGRectElement>) => {
+    if (!fogOpen) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const pt = normalizeSvgPoint(e);
+    if (!pt) return;
+    markSillTipSeen();
+    setLocalFogTouch(pt);
+    onFogTouch?.(true, pt.x, pt.y);
+    lastTouchEmitRef.current = Date.now();
+    const strokeId = createPrivateId();
+    fogDrawingRef.current = { strokeId, points: [pt], lastEmitAt: Date.now() };
+    onFogStroke?.(strokeId, [pt]);
+  };
+
+  const handleFogPointerMove = (e: React.PointerEvent<SVGRectElement>) => {
+    if (!fogOpen || !fogDrawingRef.current) return;
+    const pt = normalizeSvgPoint(e);
+    if (!pt) return;
+    setLocalFogTouch(pt);
+    const now = Date.now();
+    if (now - lastTouchEmitRef.current >= 65) {
+      lastTouchEmitRef.current = now;
+      onFogTouch?.(true, pt.x, pt.y);
+    }
+    const cur = fogDrawingRef.current;
+    const prev = cur.points[cur.points.length - 1];
+    if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 0.008) {
+      cur.points.push(pt);
+      if (cur.points.length >= 6 || now - cur.lastEmitAt >= 90) {
+        onFogStroke?.(cur.strokeId, [...cur.points]);
+        cur.points = [pt];
+        cur.lastEmitAt = now;
+      }
+    }
+  };
+
+  const handleFogPointerUp = (e: React.PointerEvent<SVGRectElement>) => {
+    if (!fogDrawingRef.current) return;
+    const cur = fogDrawingRef.current;
+    fogDrawingRef.current = null;
+    if (cur.points.length > 0) {
+      onFogStroke?.(cur.strokeId, [...cur.points]);
+    }
+    const pt = normalizeSvgPoint(e) ?? localFogTouch ?? { x: 0.5, y: 0.4 };
+    setLocalFogTouch(null);
+    onFogTouch?.(false, pt.x, pt.y);
+  };
 
   const handleTapAroma = () => {
     markSillTipSeen();
@@ -480,6 +611,38 @@ export function WindowsillStage({
             <clipPath id="windowGlassClip">
               <path d="M120 218 V110 C120 44 210 16 320 16 C430 16 520 44 520 110 V218 Z" />
             </clipPath>
+
+            {showFogLayer && (
+              <mask id="fogGlassMask">
+                <rect x="115" y="10" width="410" height="215" fill="white" />
+                {fogStrokes.map((st) => {
+                  const age = Math.max(0, fogTick - st.at);
+                  const life = Math.max(0, 1 - age / 22_000);
+                  if (life <= 0.02 || st.points.length === 0) return null;
+                  const d =
+                    st.points.length === 1
+                      ? `M ${(st.points[0].x * 640).toFixed(1)} ${(st.points[0].y * 272).toFixed(1)} l 0.1 0.1`
+                      : st.points
+                          .map(
+                            (p, idx) =>
+                              `${idx === 0 ? 'M' : 'L'} ${(p.x * 640).toFixed(1)} ${(p.y * 272).toFixed(1)}`
+                          )
+                          .join(' ');
+                  return (
+                    <path
+                      key={st.strokeId}
+                      d={d}
+                      fill="none"
+                      stroke="black"
+                      strokeWidth="15"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      opacity={Math.min(0.96, life * 1.15)}
+                    />
+                  );
+                })}
+              </mask>
+            )}
           </defs>
 
           <rect width="640" height="272" fill="url(#nookWallGrad)" />
@@ -860,35 +1023,111 @@ export function WindowsillStage({
               </g>
             )}
 
-            {/* Tap open window sky to send a soft starlight echo ripple synced to both windows */}
-            {onSkyEcho && (
+            {/* Fogged Glass Layer: soft condensation that clears under fingertips and fades back after 22s */}
+            {showFogLayer && (
+              <g pointerEvents="none">
+                <rect
+                  x="115"
+                  y="10"
+                  width="410"
+                  height="215"
+                  fill={isDark ? '#DCE6EB' : '#F8F4EC'}
+                  opacity={fogOpen ? (isDark ? 0.34 : 0.44) : isDark ? 0.22 : 0.28}
+                  mask="url(#fogGlassMask)"
+                />
+                {localFogTouch && (
+                  <g>
+                    <circle
+                      cx={localFogTouch.x * 640}
+                      cy={localFogTouch.y * 272}
+                      r="16"
+                      fill="#F6D07A"
+                      opacity="0.28"
+                    />
+                    <circle
+                      cx={localFogTouch.x * 640}
+                      cy={localFogTouch.y * 272}
+                      r="6"
+                      fill="#F6D07A"
+                      opacity="0.82"
+                    />
+                  </g>
+                )}
+                {partnerFogActive && remoteFogTouch && (
+                  <g>
+                    <circle
+                      cx={remoteFogTouch.x * 640}
+                      cy={remoteFogTouch.y * 272}
+                      r="18"
+                      fill="#9CE0C2"
+                      opacity="0.32"
+                    />
+                    <circle
+                      cx={remoteFogTouch.x * 640}
+                      cy={remoteFogTouch.y * 272}
+                      r="6.5"
+                      fill="#9CE0C2"
+                      opacity="0.9"
+                    />
+                  </g>
+                )}
+                {localFogTouch && partnerFogActive && remoteFogTouch && fogTick - fogMeetAt < 2600 && (
+                  <circle
+                    cx={((localFogTouch.x + remoteFogTouch.x) / 2) * 640}
+                    cy={((localFogTouch.y + remoteFogTouch.y) / 2) * 272}
+                    r="28"
+                    fill="none"
+                    stroke="#F8D88A"
+                    strokeWidth="2.5"
+                    className="animate-sill-echo"
+                  />
+                )}
+              </g>
+            )}
+
+            {/* Tap open window sky (or draw on fogged glass when fogOpen is toggled on) */}
+            {(onSkyEcho || onFogStroke) && (
               <rect
                 x="118"
                 y="16"
                 width="404"
                 height="198"
                 fill="transparent"
-                className="cursor-pointer"
+                style={{ touchAction: fogOpen ? 'none' : 'pan-y' }}
+                className={fogOpen ? 'cursor-crosshair' : 'cursor-pointer'}
                 role="button"
                 tabIndex={0}
-                aria-label={t(lang, '轻点窗外天空发出柔光回响', 'Tap the sky to send a soft starlight echo')}
-                onClick={(e) => {
-                  const svg = e.currentTarget.ownerSVGElement;
-                  if (!svg) return;
-                  const rect = svg.getBoundingClientRect();
-                  if (!rect.width || !rect.height) return;
-                  const nx = Math.min(0.86, Math.max(0.18, (e.clientX - rect.left) / rect.width));
-                  const ny = Math.min(0.74, Math.max(0.1, (e.clientY - rect.top) / rect.height));
-                  const noteIdx = Math.min(4, Math.max(0, Math.floor(((nx - 0.18) / 0.68) * 5)));
-                  markSillTipSeen();
-                  triggerHaptic(8);
-                  onSkyEcho(nx, ny, noteIdx);
-                }}
+                aria-label={
+                  fogOpen
+                    ? t(lang, '在起雾的窗玻璃上用指尖哈气写字', 'Trace on the fogged window glass together')
+                    : t(lang, '轻点窗外天空发出柔光回响', 'Tap the sky to send a soft starlight echo')
+                }
+                onPointerDown={fogOpen ? handleFogPointerDown : undefined}
+                onPointerMove={fogOpen ? handleFogPointerMove : undefined}
+                onPointerUp={fogOpen ? handleFogPointerUp : undefined}
+                onPointerCancel={fogOpen ? handleFogPointerUp : undefined}
+                onClick={
+                  fogOpen
+                    ? undefined
+                    : (e) => {
+                        if (!onSkyEcho) return;
+                        const svg = e.currentTarget.ownerSVGElement;
+                        if (!svg) return;
+                        const rect = svg.getBoundingClientRect();
+                        if (!rect.width || !rect.height) return;
+                        const nx = Math.min(0.86, Math.max(0.18, (e.clientX - rect.left) / rect.width));
+                        const ny = Math.min(0.74, Math.max(0.1, (e.clientY - rect.top) / rect.height));
+                        const noteIdx = Math.min(4, Math.max(0, Math.floor(((nx - 0.18) / 0.68) * 5)));
+                        markSillTipSeen();
+                        triggerHaptic(8);
+                        onSkyEcho(nx, ny, noteIdx);
+                      }
+                }
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     markSillTipSeen();
-                    onSkyEcho(0.5, 0.36, 2);
+                    onSkyEcho?.(0.5, 0.36, 2);
                   }
                 }}
               />
@@ -1206,57 +1445,66 @@ export function WindowsillStage({
             </g>
           )}
 
-          {/* Stage 8: Vintage Mini Vinyl Player (Clickable — plays warm jazz chord!) */}
-          {unlockedStage >= 7 && (
-            <g
-              onClick={() => {
-                triggerHaptic(10);
-                onPokeSill('vinyl');
-              }}
-              role="button"
-              tabIndex={0}
-              aria-label={t(lang, '轻点迷你黑胶唱机', 'Spin the mini vinyl player')}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onPokeSill('vinyl');
-                }
-              }}
-              className="cursor-pointer focus:outline-none"
-            >
-              {/* Warm wooden plinth */}
-              <rect x="64" y="199" width="52" height="19" rx="4" fill="#9E6E4E" stroke="#5E402B" strokeWidth="1.5" />
-              <rect x="68" y="203" width="44" height="5" rx="2" fill="#B98763" opacity="0.65" />
-              {/* Flat vinyl disc in perspective (subtle rotating shine dot when playing) */}
-              <ellipse cx="87" cy="196" rx="18" ry="6.5" fill="#2E3230" stroke="#1C1E1D" strokeWidth="1.2" />
-              <ellipse cx="87" cy="196" rx="12" ry="4" fill="none" stroke="#4D5450" strokeWidth="0.9" />
-              <ellipse cx="87" cy="196" rx="5.5" ry="2.2" fill="#C07A58" />
-              <circle cx="87" cy="196" r="1.1" fill="#FCF9F4" />
-              {soundscape.active && (
-                <ellipse
-                  cx="87"
-                  cy="196"
-                  rx="14"
-                  ry="4.5"
-                  fill="none"
-                  stroke="#E5B57D"
-                  strokeWidth="1"
-                  strokeDasharray="6 24"
-                  opacity="0.7"
-                  className="animate-pulse"
-                />
-              )}
-              {/* Delicate tonearm */}
-              <line x1="108" y1="192" x2="97" y2="197" stroke="#E8DEC8" strokeWidth="1.6" strokeLinecap="round" />
-              <circle cx="109" cy="192" r="2.2" fill="#D5C4A9" />
-              {/* Subtle floating music note when soundscape plays */}
-              {soundscape.active && (
-                <text x="98" y="182" fontSize="11" fill={isDark ? '#E5B57D' : '#6A8678'} className="animate-steam">
-                  ♪
-                </text>
-              )}
-            </g>
-          )}
+          {/* Day-1 Alive: Vintage Mini Vinyl Player (Opens 15s Voice Vinyl Modal!) */}
+          <g
+            onClick={() => {
+              triggerHaptic(10);
+              markSillTipSeen();
+              if (onOpenVoiceModal) onOpenVoiceModal();
+              else onPokeSill('vinyl');
+            }}
+            role="button"
+            tabIndex={0}
+            aria-label={t(lang, '打开窗台黑胶留声机', 'Open windowsill voice vinyl player')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                if (onOpenVoiceModal) onOpenVoiceModal();
+                else onPokeSill('vinyl');
+              }
+            }}
+            className="cursor-pointer focus:outline-none"
+          >
+            {/* Warm wooden plinth */}
+            <rect x="64" y="199" width="52" height="19" rx="4" fill="#9E6E4E" stroke="#5E402B" strokeWidth="1.5" />
+            <rect x="68" y="203" width="44" height="5" rx="2" fill="#B98763" opacity="0.65" />
+            {/* Flat vinyl disc in perspective (glows gently when voice vinyl or soundscape is present) */}
+            <ellipse cx="87" cy="196" rx="18" ry="6.5" fill="#2E3230" stroke="#1C1E1D" strokeWidth="1.2" />
+            <ellipse cx="87" cy="196" rx="12" ry="4" fill="none" stroke="#4D5450" strokeWidth="0.9" />
+            <ellipse cx="87" cy="196" rx="5.5" ry="2.2" fill="#C07A58" />
+            <circle cx="87" cy="196" r="1.1" fill="#FCF9F4" />
+            {(soundscape.active || unreadVoiceCount > 0) && (
+              <ellipse
+                cx="87"
+                cy="196"
+                rx="14"
+                ry="4.5"
+                fill="none"
+                stroke="#E5B57D"
+                strokeWidth="1"
+                strokeDasharray="6 24"
+                opacity="0.82"
+                className="animate-pulse"
+              />
+            )}
+            {/* Delicate tonearm */}
+            <line x1="108" y1="192" x2="97" y2="197" stroke="#E8DEC8" strokeWidth="1.6" strokeLinecap="round" />
+            <circle cx="109" cy="192" r="2.2" fill="#D5C4A9" />
+            {(soundscape.active || unreadVoiceCount > 0) && (
+              <text
+                x="98"
+                y="182"
+                fontSize="12"
+                fill={unreadVoiceCount > 0 ? '#E5A26B' : isDark ? '#E5B57D' : '#6A8678'}
+                className="animate-steam"
+              >
+                ♪
+              </text>
+            )}
+            {unreadVoiceCount > 0 && (
+              <circle cx="112" cy="197" r="4" fill="#C96D5B" stroke="#FCF9F4" strokeWidth="1.2" />
+            )}
+          </g>
 
           {/* Stage 1 & 2: Terracotta Pot & Tender Green Sprout */}
           <g>
@@ -1541,17 +1789,44 @@ export function WindowsillStage({
             </g>
           )}
 
-          {/* Stage 10: Tiny Wooden Twin Polaroid Frame (right edge of sill) */}
-          {unlockedStage >= 9 && (
-            <g transform="rotate(4 552 204)">
-              <rect x="536" y="182" width="32" height="36" rx="3.5" fill="#FCF9F4" stroke="#8C6E54" strokeWidth="2.2" />
-              <rect x="541" y="187" width="22" height="20" rx="1.5" fill="#DCE7E1" />
-              {/* Tiny twin hearts / silhouettes inside the photo */}
-              <circle cx="548" cy="196" r="3.4" fill="#D59A73" />
-              <circle cx="556" cy="197" r="3.2" fill="#FAF6EF" stroke="#7A6554" strokeWidth="0.9" />
-              <path d="M551 190.5 L552 192 L553 190.5" fill="none" stroke="#C07A58" strokeWidth="1.2" strokeLinecap="round" />
-            </g>
-          )}
+          {/* Day-1 Alive: Wooden Polaroid Frame (Opens "Outside My Window" real photo modal!) */}
+          <g
+            transform="rotate(4 552 204)"
+            onClick={() => {
+              triggerHaptic(10);
+              markSillTipSeen();
+              onOpenPhotoModal?.();
+            }}
+            role="button"
+            tabIndex={0}
+            aria-label={t(lang, '打开此刻窗外实景拍立得', 'Open Outside My Window Polaroid photo')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onOpenPhotoModal?.();
+              }
+            }}
+            className="cursor-pointer focus:outline-none"
+          >
+            <rect
+              x="536"
+              y="182"
+              width="32"
+              height="36"
+              rx="3.5"
+              fill="#FCF9F4"
+              stroke={latestPhoto ? '#C07A58' : '#8C6E54'}
+              strokeWidth="2.2"
+            />
+            <rect x="541" y="187" width="22" height="20" rx="1.5" fill={latestPhoto ? '#E9D6C3' : '#DCE7E1'} />
+            {/* Tiny twin silhouettes or warm sunset scene inside the frame */}
+            <circle cx="548" cy="196" r="3.4" fill="#D59A73" />
+            <circle cx="556" cy="197" r="3.2" fill="#FAF6EF" stroke="#7A6554" strokeWidth="0.9" />
+            <path d="M551 190.5 L552 192 L553 190.5" fill="none" stroke="#C07A58" strokeWidth="1.2" strokeLinecap="round" />
+            {hasPartnerPhoto && (
+              <circle cx="566" cy="184" r="3.8" fill="#C96D5B" stroke="#FCF9F4" strokeWidth="1.2" />
+            )}
+          </g>
           {/* Christmas Special: Clickable Shared Peace Apple on the Wooden Sill */}
           {isChristmas && christmasApple?.active && (
             <g
@@ -1847,6 +2122,37 @@ export function WindowsillStage({
                 {soundscape.track === 'jog_beat' && t(lang, '轻跑', 'Jog')}
                 {soundscape.track === 'cardio_rhythm' && t(lang, '跳操', 'Cardio')}
               </span>
+            </button>
+          )}
+
+          {onFogStroke && (
+            <button
+              type="button"
+              onClick={() => {
+                markSillTipSeen();
+                setFogOpen((v) => !v);
+              }}
+              aria-pressed={fogOpen}
+              aria-label={t(lang, '开启或关闭雾窗哈气画字', 'Toggle fogged window fingertip drawing')}
+              className="inline-flex items-center gap-1 min-h-[36px] px-2.5 rounded-full text-xs font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95"
+              style={{
+                backgroundColor: fogOpen
+                  ? 'var(--terracotta-fill)'
+                  : partnerFogActive
+                  ? 'var(--sage-fill)'
+                  : isDark
+                  ? 'rgba(25,28,26,0.72)'
+                  : 'rgba(253,251,247,0.82)',
+                color: fogOpen
+                  ? 'var(--on-terracotta)'
+                  : partnerFogActive
+                  ? 'var(--on-sage)'
+                  : 'var(--ink-soft)',
+                border: `1px solid ${fogOpen ? 'var(--terracotta-fill)' : 'var(--border-warm)'}`,
+              }}
+            >
+              <Droplets className="w-3.5 h-3.5 shrink-0" />
+              <span>{fogOpen ? t(lang, '雾窗中', 'Fogged') : t(lang, '雾窗', 'Fog')}</span>
             </button>
           )}
 
@@ -2173,6 +2479,94 @@ export function WindowsillStage({
             </button>
           )}
         </div>
+
+        {/* Live Fogged-Window Active Hint Strip */}
+        {fogOpen && (
+          <div
+            className="rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs"
+            style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}
+          >
+            <span className="font-medium">
+              {partnerFogActive
+                ? t(lang, '✨ TA 的指尖也在玻璃上，试着把两个光点轻轻贴在一起', '✨ Their fingertip is on the glass too—bring your two glows together')
+                : t(lang, '🌫️ 直接在上方雾窗玻璃上划字或按住，22 秒后会慢慢重新起雾', '🌫️ Trace on the fogged glass above—your strokes gently fade back after 22s')}
+            </span>
+            <button
+              type="button"
+              onClick={() => setFogOpen(false)}
+              className="shrink-0 font-semibold underline cursor-pointer"
+            >
+              {t(lang, '完成', 'Done')}
+            </button>
+          </div>
+        )}
+
+        {/* Quiet Living-Sill Quick Bar: Voice Vinyl & Outside-My-Window Polaroid */}
+        {(onOpenVoiceModal || onOpenPhotoModal) && (
+          <div className="grid grid-cols-2 gap-2">
+            {onOpenVoiceModal && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic(8);
+                  onOpenVoiceModal();
+                }}
+                className="min-h-[40px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left cursor-pointer transition-transform active:scale-[0.98]"
+                style={{
+                  backgroundColor: unreadVoiceCount > 0 ? 'var(--terracotta-soft)' : 'var(--bg-muted)',
+                  border: `1px solid ${unreadVoiceCount > 0 ? 'var(--terracotta)' : 'transparent'}`,
+                }}
+              >
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <Disc3
+                    className="w-3.5 h-3.5 shrink-0"
+                    style={{ color: unreadVoiceCount > 0 ? 'var(--terracotta)' : 'var(--sage)' }}
+                  />
+                  <span className="text-xs font-semibold truncate" style={{ color: 'var(--ink)' }}>
+                    {t(lang, '窗台留声机', 'Voice Vinyl')}
+                  </span>
+                </span>
+                <span
+                  className="text-[11px] font-medium shrink-0"
+                  style={{ color: unreadVoiceCount > 0 ? 'var(--terracotta)' : 'var(--ink-faint)' }}
+                >
+                  {unreadVoiceCount > 0
+                    ? t(lang, '有新留声', 'New')
+                    : latestVoice
+                    ? `${latestVoice.durationSec}s`
+                    : t(lang, '录 15s', '15s')}
+                </span>
+              </button>
+            )}
+            {onOpenPhotoModal && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic(8);
+                  onOpenPhotoModal();
+                }}
+                className="min-h-[40px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left cursor-pointer transition-transform active:scale-[0.98]"
+                style={{
+                  backgroundColor: hasPartnerPhoto ? 'var(--sage-soft)' : 'var(--bg-muted)',
+                  border: `1px solid ${hasPartnerPhoto ? 'var(--sage)' : 'transparent'}`,
+                }}
+              >
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <Camera className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--sage)' }} />
+                  <span className="text-xs font-semibold truncate" style={{ color: 'var(--ink)' }}>
+                    {t(lang, '此刻的窗外', 'Outside View')}
+                  </span>
+                </span>
+                <span
+                  className="text-[11px] font-medium shrink-0"
+                  style={{ color: hasPartnerPhoto ? 'var(--sage)' : 'var(--ink-faint)' }}
+                >
+                  {latestPhoto ? t(lang, `${sillPhotos.length} 张`, `${sillPhotos.length}`) : t(lang, '拍一张', 'Snap')}
+                </span>
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Progressive Disclosure Mood Picker (Appears inline when tapping Self card) */}
         {moodOpen && (

@@ -18,6 +18,11 @@ import {
   isReturnInWindow,
 } from '../src/shared/returnWindow.ts';
 import { buildAnniversaryIcsContent, buildCapsuleIcsContent } from '../src/web/lib/calendarExport.ts';
+import {
+  DAILY_EXCHANGE_PROMPTS,
+  getDailyExchangePrompt,
+  maskDailyExchangesForViewer,
+} from '../src/shared/dailyExchange.ts';
 import { getNudgesForVibe, MOODS } from '../src/shared/i18n.ts';
 import {
   countUnlockedCapsuleEntries,
@@ -441,4 +446,38 @@ test('christmas nudges include sendable peace apple first when festive mode is c
   assert.equal(xmasNudges.length, 6);
   const normalNudges = getNudgesForVibe('couple', 'none');
   assert.ok(!normalNudges.some((n) => n.id === 'apple'));
+});
+
+test('dailyExchange: 14 bilingual prompts and strict server-side masking before both submit', () => {
+  assert.equal(DAILY_EXCHANGE_PROMPTS.length, 14);
+  const p1 = getDailyExchangePrompt('2026-12-26', 'roomdemo');
+  assert.ok(p1.zh.length > 5 && p1.en.length > 5);
+
+  const sealedDay = {
+    dateKey: '2026-12-26',
+    promptId: p1.id,
+    revealed: false,
+    revealedAt: null,
+    entries: {
+      a: {
+        authorId: 'a',
+        authorName: '阿柚',
+        authorAvatar: 'cat',
+        text: '今晚看到很美的粉紫晚霞',
+        moodTag: 'warm',
+        submittedAt: 1000,
+      },
+    },
+  };
+  const forB = maskDailyExchangesForViewer([sealedDay], 'b');
+  assert.equal(forB[0].entries.a.text, '');
+  assert.equal(forB[0].entries.a.masked, true);
+
+  const forA = maskDailyExchangesForViewer([sealedDay], 'a');
+  assert.equal(forA[0].entries.a.text, '今晚看到很美的粉紫晚霞');
+  assert.equal(forA[0].entries.a.masked, undefined);
+
+  const revealedDay = { ...sealedDay, revealed: true, revealedAt: 2000 };
+  const forBAfter = maskDailyExchangesForViewer([revealedDay], 'b');
+  assert.equal(forBAfter[0].entries.a.text, '今晚看到很美的粉紫晚霞');
 });

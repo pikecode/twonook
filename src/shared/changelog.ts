@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.24';
+export const APP_VERSION = 'v2.25';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,22 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.25',
+    date: '2026-12-26',
+    titleZh: '深度陪伴三部曲：窗台黑胶留声机 × 此刻窗外实景 × 雨夜雾窗与今晚小事',
+    titleEn: 'Deeper Presence: Voice Vinyl, Outside-My-Window Polaroids, Fogged Glass & Daily Exchange',
+    itemsZh: [
+      '赋予窗台真实温度（第 1 天即常驻）：点击左侧「迷你黑胶唱机」可录下 15 秒以内的真实声音（晚安/雨声/问候，自动保留最新 3 张），点击右侧「拍立得相框」可贴上此刻窗外的实景照片（自动压成复古 4:3 拍立得，保留最新 4 张），零新增主 Tab，全部严格仅本房成员可见。',
+      '物理同屏触感「雨夜雾窗」：轻点窗台顶部「雾窗」按钮，窗玻璃浮起柔和水雾，双方可用指尖在玻璃上实时哈气划字（22 秒后慢慢重新起雾）；当两人同时按下玻璃、指尖光点靠近贴合时，绽放暖光共鸣与轻柔铃声。',
+      '「今晚交换一件小事」每日真实情绪交付：每天自然轮换一句温柔日常引子（零打卡焦虑），双方各自写下 1–2 句真实一天并选心情标签，服务端严格封存至双方都写完后同时温柔拆开，支持贴暖心回应与回看一起走过的夜晚。',
+    ],
+    itemsEn: [
+      'Real warmth on Day-1 sill props: tap the mini vinyl player to leave a 15s real voice note (latest 3 kept), or tap the Polaroid frame to pin a quiet photo of your real sky or tea (latest 4 kept)—zero extra tabs, strictly private to your two seats.',
+      'Fogged-window co-presence: toggle “Fog” on the sill to trace fingertip strokes across steamed glass in real time (fades back gently after 22s); when both fingertips meet across the glass, a warm chime and glow ripple together.',
+      'Tonight’s Quiet Exchange: one low-pressure daily check-in (zero streaks)—both partners seal 1–2 honest lines from their day (strictly masked server-side) and reveal them together once both share.',
+    ],
+  },
   {
     version: 'v2.24',
     date: '2026-12-25',

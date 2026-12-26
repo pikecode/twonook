@@ -1,0 +1,621 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import { t } from '@shared/i18n';
+import type { Lang, RoomSnapshot, SillVoiceMeta } from '@shared/protocol';
+import { audioEngine } from '@web/lib/audioEngine';
+import { triggerHaptic } from '@web/lib/storage';
+import { Check, Disc3, Mic, Pause, Play, Square, Trash2, Volume2 } from 'lucide-react';
+import { AvatarIcon } from './AvatarIcon';
+import { ModalDialog } from './ModalDialog';
+
+interface SillVoiceModalProps {
+  lang: Lang;
+  roomId: string;
+  selfId: string;
+  seatToken?: string;
+  voices: SillVoiceMeta[];
+  onUploaded: (snapshot: RoomSnapshot, viewerId: string) => void;
+  onMarkListened: (voiceId: string) => void;
+  onClose: () => void;
+}
+
+const MAX_RECORD_SEC = 15;
+
+function pickRecorderMimeType(): string | undefined {
+  if (typeof MediaRecorder === 'undefined') return undefined;
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/mp4',
+    'audio/ogg;codecs=opus',
+  ];
+  return candidates.find((m) => MediaRecorder.isTypeSupported(m));
+}
+
+function formatAgo(lang: Lang, ts: number): string {
+  const mins = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+  if (mins < 2) return t(lang, '刚刚', 'just now');
+  if (mins < 60) return lang === 'zh' ? `${mins} 分钟前` : `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return lang === 'zh' ? `${hrs} 小时前` : `${hrs}h ago`;
+  return new Date(ts).toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-US', {
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const res = typeof reader.result === 'string' ? reader.result : '';
+      const idx = res.indexOf(',');
+      resolve(idx >= 0 ? res.slice(idx + 1) : res);
+    };
+    reader.onerror = () => reject(new Error('READ_FAILED'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+export function SillVoiceModal({
+  lang,
+  roomId,
+  selfId,
+  seatToken,
+  voices,
+  onUploaded,
+  onMarkListened,
+  onClose,
+}: SillVoiceModalProps) {
+  const [selectedId, setSelectedId] = useState<string | null>(voices[0]?.id ?? null);
+  const [playingId, setPlayingId] = useState<string | null>(null);
+  const [loadingPlayId, setLoadingPlayId] = useState<string | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [recordSec, setRecordSec] = useState(0);
+  const [draftBlob, setDraftBlob] = useState<{ blob: Blob; url: string; mime: string; durationSec: number } | null>(null);
+  const [caption, setCaption] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const captionId = useId();
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const blobUrlCacheRef = useRef<Map<string, string>>(new Map());
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const recordTimerRef = useRef<number | null>(null);
+  const recordStartRef = useRef<number>(0);
+  const chunksRef = useRef<Blob[]>([]);
+  const restoredBgMuteRef = useRef<boolean | null>(null);
+
+  const activeVoice = voices.find((v) => v.id === selectedId) ?? voices[0] ?? null;
+
+  useEffect(() => {
+    if (!selectedId && voices[0]) setSelectedId(voices[0].id);
+  }, [selectedId, voices]);
+
+  const restoreBackgroundAudio = () => {
+    if (restoredBgMuteRef.current !== null) {
+      audioEngine.setMuted(restoredBgMuteRef.current);
+      restoredBgMuteRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (recordTimerRef.current) window.clearInterval(recordTimerRef.current);
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+        try {
+          recorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+      streamRef.current?.getTracks().forEach((tr) => tr.stop());
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+      for (const u of blobUrlCacheRef.current.values()) {
+        URL.revokeObjectURL(u);
+      }
+      blobUrlCacheRef.current.clear();
+      restoreBackgroundAudio();
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (draftBlob?.url) URL.revokeObjectURL(draftBlob.url);
+    };
+  }, [draftBlob?.url]);
+
+  const stopPlayback = () => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+    }
+    setPlayingId(null);
+    restoreBackgroundAudio();
+  };
+
+  const handleTogglePlay = async (voice: SillVoiceMeta) => {
+    setError(null);
+    setSelectedId(voice.id);
+    if (playingId === voice.id) {
+      stopPlayback();
+      return;
+    }
+    stopPlayback();
+    setLoadingPlayId(voice.id);
+    try {
+      let url = blobUrlCacheRef.current.get(voice.id);
+      if (!url) {
+        const res = await fetch(
+          `/api/rooms/${encodeURIComponent(roomId)}/media/${encodeURIComponent(voice.id)}?memberId=${encodeURIComponent(selfId)}`,
+          { headers: { 'X-Seat-Token': seatToken ?? '' } }
+        );
+        if (!res.ok) throw new Error('FETCH_FAILED');
+        const blob = await res.blob();
+        url = URL.createObjectURL(blob);
+        blobUrlCacheRef.current.set(voice.id, url);
+      }
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      if (restoredBgMuteRef.current === null) {
+        restoredBgMuteRef.current = audioEngine.getMuted();
+        audioEngine.setMuted(true);
+      }
+      audio.onended = () => {
+        setPlayingId(null);
+        restoreBackgroundAudio();
+      };
+      audio.onerror = () => {
+        setPlayingId(null);
+        restoreBackgroundAudio();
+        setError(t(lang, '这段留声暂时无法播放，请稍后重试', 'Could not play this voice note right now'));
+      };
+      await audio.play();
+      setPlayingId(voice.id);
+      if (!voice.listenedBy.includes(selfId)) {
+        onMarkListened(voice.id);
+      }
+    } catch {
+      restoreBackgroundAudio();
+      setError(t(lang, '加载这段留声失败，请检查网络后再试', 'Failed to load voice vinyl, please retry'));
+    } finally {
+      setLoadingPlayId(null);
+    }
+  };
+
+  const stopRecording = () => {
+    if (recordTimerRef.current) {
+      window.clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      recorderRef.current.stop();
+    }
+    setRecording(false);
+  };
+
+  const startRecording = async () => {
+    setError(null);
+    stopPlayback();
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setError(
+        t(
+          lang,
+          '当前浏览器暂不支持录音，建议使用 Safari 或 Chrome 打开',
+          'Voice recording is not supported in this browser — try Safari or Chrome'
+        )
+      );
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      const mimeType = pickRecorderMimeType();
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 32_000 })
+        : new MediaRecorder(stream);
+      recorderRef.current = recorder;
+      chunksRef.current = [];
+      recordStartRef.current = Date.now();
+      setRecordSec(0);
+      setDraftBlob(null);
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((tr) => tr.stop());
+        streamRef.current = null;
+        const durationSec = Math.max(
+          1,
+          Math.min(MAX_RECORD_SEC, Math.round((Date.now() - recordStartRef.current) / 1000))
+        );
+        const actualMime = (recorder.mimeType || mimeType || 'audio/webm').split(';')[0];
+        const blob = new Blob(chunksRef.current, { type: actualMime });
+        if (blob.size < 200) {
+          setError(t(lang, '录音时间太短啦，多说两秒吧', 'Recording was too short — try speaking for a couple seconds'));
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        setDraftBlob({ blob, url, mime: actualMime, durationSec });
+      };
+
+      if (restoredBgMuteRef.current === null) {
+        restoredBgMuteRef.current = audioEngine.getMuted();
+        audioEngine.setMuted(true);
+      }
+      recorder.start();
+      triggerHaptic(12);
+      setRecording(true);
+      recordTimerRef.current = window.setInterval(() => {
+        const elapsed = Math.floor((Date.now() - recordStartRef.current) / 1000);
+        setRecordSec(Math.min(MAX_RECORD_SEC, elapsed));
+        if (elapsed >= MAX_RECORD_SEC) {
+          stopRecording();
+        }
+      }, 250);
+    } catch {
+      restoreBackgroundAudio();
+      setError(
+        t(
+          lang,
+          '未能获取麦克风权限，请在浏览器设置里允许麦克风后再录一段轻声留声',
+          'Microphone permission was denied — allow mic access to record a quiet voice vinyl'
+        )
+      );
+    }
+  };
+
+  const handleUpload = async () => {
+    if (!draftBlob || uploading) return;
+    setUploading(true);
+    setError(null);
+    try {
+      const dataBase64 = await blobToBase64(draftBlob.blob);
+      const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/media/voice`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Seat-Token': seatToken ?? '',
+        },
+        body: JSON.stringify({
+          memberId: selfId,
+          mimeType: draftBlob.mime,
+          dataBase64,
+          durationSec: draftBlob.durationSec,
+          caption: caption.trim(),
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        id?: string;
+        snapshot?: RoomSnapshot;
+        selfId?: string;
+        message?: string;
+      };
+      if (!res.ok || !data.ok || !data.snapshot) {
+        throw new Error(data.message || 'UPLOAD_FAILED');
+      }
+      triggerHaptic([12, 24, 14]);
+      audioEngine.playGentleChime('vinyl');
+      onUploaded(data.snapshot, data.selfId ?? selfId);
+      setSelectedId(data.id ?? null);
+      setDraftBlob(null);
+      setCaption('');
+      restoreBackgroundAudio();
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message.includes('large')
+          ? t(lang, '这段音频体积略大，录短几秒（10 秒内）试试吧', 'Voice clip is a bit too large — try keeping it under 12s')
+          : t(lang, '压制黑胶失败，请检查网络后再试', 'Failed to save voice vinyl, please retry')
+      );
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleDelete = async (voiceId: string) => {
+    if (deletingId !== voiceId) {
+      setDeletingId(voiceId);
+      window.setTimeout(() => setDeletingId((c) => (c === voiceId ? null : c)), 2600);
+      return;
+    }
+    setDeletingId(null);
+    if (playingId === voiceId) stopPlayback();
+    try {
+      const res = await fetch(
+        `/api/rooms/${encodeURIComponent(roomId)}/media/${encodeURIComponent(voiceId)}?memberId=${encodeURIComponent(selfId)}`,
+        {
+          method: 'DELETE',
+          headers: { 'X-Seat-Token': seatToken ?? '' },
+        }
+      );
+      const data = (await res.json()) as { ok?: boolean; snapshot?: RoomSnapshot; selfId?: string };
+      if (res.ok && data.ok && data.snapshot) {
+        onUploaded(data.snapshot, data.selfId ?? selfId);
+      }
+    } catch {
+      setError(t(lang, '撤下失败，请稍后重试', 'Could not remove voice note, please retry'));
+    }
+  };
+
+  return (
+    <ModalDialog
+      lang={lang}
+      title={
+        <span className="inline-flex items-center gap-2">
+          <Disc3 className="w-4 h-4" style={{ color: 'var(--terracotta)' }} />
+          {t(lang, '窗台黑胶留声机', 'Windowsill Voice Vinyl')}
+        </span>
+      }
+      subtitle={t(
+        lang,
+        '留一段 15 秒以内的真实声音：一句晚安、窗外雨声，或刚忙完的一声叹气（自动保留最近 3 张黑胶）。',
+        'Leave a 15-second real voice note: a soft goodnight, rain outside, or a warm hello (keeps latest 3 vinyls).'
+      )}
+      onClose={() => {
+        stopPlayback();
+        onClose();
+      }}
+    >
+      <div className="space-y-4">
+        {/* Turntable Showcase */}
+        <div
+          className="rounded-2xl p-4 flex items-center gap-4"
+          style={{
+            backgroundColor: 'var(--bg-muted)',
+            border: '1px solid var(--border-warm)',
+          }}
+        >
+          <div className="relative w-20 h-20 shrink-0 flex items-center justify-center">
+            <div
+              className={`w-20 h-20 rounded-full flex items-center justify-center shadow-md ${
+                playingId ? 'animate-spin' : ''
+              }`}
+              style={{
+                background:
+                  'radial-gradient(circle at center, #C07A58 0 24%, #262927 25% 44%, #333835 45% 47%, #222523 48% 72%, #353A37 73% 75%, #1D201E 76% 100%)',
+                animationDuration: '6s',
+              }}
+            >
+              <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: '#FCF9F4' }} />
+            </div>
+          </div>
+
+          <div className="min-w-0 flex-1 space-y-1.5">
+            {activeVoice ? (
+              <>
+                <div className="flex items-center gap-1.5">
+                  <AvatarIcon avatar={activeVoice.authorAvatar} size={20} />
+                  <span className="text-xs font-semibold truncate">{activeVoice.authorName}</span>
+                  <span className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>
+                    · {activeVoice.durationSec}s · {formatAgo(lang, activeVoice.createdAt)}
+                  </span>
+                </div>
+                <p className="text-sm font-medium leading-snug break-words">
+                  {activeVoice.caption || t(lang, '一段留在窗台上的轻声留声', 'A quiet voice note left on the sill')}
+                </p>
+                <div className="flex items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    disabled={loadingPlayId === activeVoice.id}
+                    onClick={() => void handleTogglePlay(activeVoice)}
+                    className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-full text-xs font-semibold cursor-pointer transition-transform active:scale-95"
+                    style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                  >
+                    {playingId === activeVoice.id ? (
+                      <>
+                        <Pause className="w-3.5 h-3.5" />
+                        <span>{t(lang, '暂停', 'Pause')}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-3.5 h-3.5" />
+                        <span>
+                          {loadingPlayId === activeVoice.id
+                            ? t(lang, '放上唱针…', 'Loading...')
+                            : t(lang, '放上唱针听听', 'Spin & Listen')}
+                        </span>
+                      </>
+                    )}
+                  </button>
+                  {activeVoice.authorId === selfId && activeVoice.listenedBy.some((id) => id !== selfId) && (
+                    <span className="text-[11px] font-medium inline-flex items-center gap-1" style={{ color: 'var(--sage)' }}>
+                      <Check className="w-3 h-3" />
+                      {t(lang, 'TA 已听过', 'Listened')}
+                    </span>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="space-y-1">
+                <p className="text-sm font-semibold">{t(lang, '唱盘还是空的', 'Turntable is waiting')}</p>
+                <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                  {t(lang, '录下你们的第一张窗台黑胶，下次 TA 推门点开唱机就能听见你的声音。', 'Record your first voice vinyl — next time they tap the player, they hear you.')}
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Voice Vinyl Shelf (up to 3 latest) */}
+        {voices.length > 0 && (
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold px-0.5" style={{ color: 'var(--ink-soft)' }}>
+              {t(lang, `最近留声（${voices.length}/3）`, `Recent vinyls (${voices.length}/3)`)}
+            </p>
+            <div className="space-y-1.5">
+              {voices.map((v) => {
+                const isSelected = activeVoice?.id === v.id;
+                const isUnheard = v.authorId !== selfId && !v.listenedBy.includes(selfId);
+                return (
+                  <div
+                    key={v.id}
+                    className="rounded-xl px-3 py-2 flex items-center justify-between gap-2"
+                    style={{
+                      backgroundColor: isSelected ? 'var(--sage-soft)' : 'var(--bg-muted)',
+                      border: `1px solid ${isSelected ? 'var(--sage)' : 'transparent'}`,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => void handleTogglePlay(v)}
+                      className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer min-h-[36px]"
+                    >
+                      <Volume2
+                        className="w-4 h-4 shrink-0"
+                        style={{ color: playingId === v.id ? 'var(--terracotta)' : 'var(--sage)' }}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-semibold truncate">{v.authorName}</span>
+                          <span className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>
+                            {v.durationSec}s · {formatAgo(lang, v.createdAt)}
+                          </span>
+                          {isUnheard && (
+                            <span
+                              className="text-[11px] font-semibold px-1.5 rounded-full"
+                              style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+                            >
+                              {t(lang, '未听', 'New')}
+                            </span>
+                          )}
+                        </div>
+                        {v.caption && (
+                          <p className="text-xs truncate" style={{ color: 'var(--ink-soft)' }}>
+                            {v.caption}
+                          </p>
+                        )}
+                      </div>
+                    </button>
+                    {v.authorId === selfId && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(v.id)}
+                        className="min-h-[34px] px-2 rounded-lg text-xs cursor-pointer shrink-0 inline-flex items-center gap-1"
+                        style={{
+                          color: deletingId === v.id ? 'var(--terracotta)' : 'var(--ink-faint)',
+                          backgroundColor: deletingId === v.id ? 'var(--terracotta-soft)' : 'transparent',
+                        }}
+                        aria-label={t(lang, '撤下这段留声', 'Remove this voice note')}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        {deletingId === v.id && <span>{t(lang, '确认撤下', 'Confirm')}</span>}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Recorder Composer */}
+        <div
+          className="rounded-2xl p-3.5 space-y-3"
+          style={{
+            backgroundColor: 'var(--bg-card)',
+            border: '1px solid var(--border-warm)',
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold" style={{ color: 'var(--ink)' }}>
+              {t(lang, '录一张新黑胶（≤ 15 秒）', 'Record a new vinyl (≤ 15s)')}
+            </span>
+            {recording && (
+              <span className="text-xs font-semibold tabular-nums" style={{ color: 'var(--terracotta)' }}>
+                ● {recordSec}s / {MAX_RECORD_SEC}s
+              </span>
+            )}
+          </div>
+
+          {!draftBlob ? (
+            <button
+              type="button"
+              onClick={() => (recording ? stopRecording() : void startRecording())}
+              className="w-full min-h-[46px] rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-[0.99]"
+              style={{
+                backgroundColor: recording ? 'var(--terracotta-fill)' : 'var(--sage-soft)',
+                color: recording ? 'var(--on-terracotta)' : 'var(--sage)',
+              }}
+            >
+              {recording ? (
+                <>
+                  <Square className="w-4 h-4" />
+                  <span>{t(lang, '录好了，停止录音', 'Stop recording')}</span>
+                </>
+              ) : (
+                <>
+                  <Mic className="w-4 h-4" />
+                  <span>{t(lang, '点击开始轻声录音', 'Tap to start recording')}</span>
+                </>
+              )}
+            </button>
+          ) : (
+            <div className="space-y-2.5">
+              <audio controls src={draftBlob.url} className="w-full h-10" />
+              <div>
+                <label htmlFor={captionId} className="sr-only">
+                  {t(lang, '给这张黑胶写个小标题', 'Optional label for this vinyl')}
+                </label>
+                <input
+                  id={captionId}
+                  type="text"
+                  maxLength={36}
+                  value={caption}
+                  onChange={(e) => setCaption(e.target.value)}
+                  placeholder={t(lang, '加个小标题（选填：晚安啦 / 今晚的雨声）', 'Optional note (e.g. Goodnight / Rain outside)')}
+                  className="w-full min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm"
+                  style={{
+                    backgroundColor: 'var(--bg-muted)',
+                    color: 'var(--ink)',
+                    border: '1px solid var(--border-warm)',
+                  }}
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={uploading}
+                  onClick={() => {
+                    setDraftBlob(null);
+                    restoreBackgroundAudio();
+                  }}
+                  className="min-h-[42px] px-3.5 rounded-xl text-xs font-semibold cursor-pointer"
+                  style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
+                >
+                  {t(lang, '重录', 'Retake')}
+                </button>
+                <button
+                  type="button"
+                  disabled={uploading}
+                  onClick={() => void handleUpload()}
+                  className="flex-1 min-h-[42px] px-4 rounded-xl text-xs font-semibold cursor-pointer transition-transform active:scale-[0.99] disabled:opacity-55"
+                  style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                >
+                  {uploading
+                    ? t(lang, '正在摆上窗台…', 'Placing on sill...')
+                    : t(lang, `放上窗台唱机（${draftBlob.durationSec}s）`, `Place on sill (${draftBlob.durationSec}s)`)}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {error && (
+            <p
+              role="alert"
+              className="text-xs px-3 py-2 rounded-xl"
+              style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}
+            >
+              {error}
+            </p>
+          )}
+        </div>
+      </div>
+    </ModalDialog>
+  );
+}
