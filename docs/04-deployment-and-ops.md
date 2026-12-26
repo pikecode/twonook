@@ -85,6 +85,13 @@ npm run build && npx wrangler deploy
 
 ## 3. 日常迭代发布标准流水线（Checklist）
 
+### v2.26.1 生产发布记录
+
+2026-12-26 09:34（北京时间），Worker `twonook` 由 v2.26 的 `fe651a70-e199-463b-8302-c9ef05b59efc` 切换至 `79713a05-8e18-4817-acba-30a9679f58d8`（业务提交 `495c8a1`），承接 100% 流量。`wrangler.jsonc` 迁移未改动。
+
+- 发布前通过 `npm run build && npm run test:unit`（Vite 构建 + 双端 TS 检查 + 19/19 单元测试）。
+- 发布后核验 `https://twonook.com` 与 `https://www.twonook.com`：`/api/health` 均返回 `200 {"ok":true,"service":"twonook","version":"v2.26.1","emailOtp":true,"webPush":true}`，首页 HTML、入口脚本 `/assets/index-CUQc0nGv.js`、样式 `/assets/index-B9QbODES.css`、`/manifest.webmanifest` 与 `/sw.js` 均与本地构建逐字节一致。
+
 ### v2.26 生产发布记录
 
 2026-12-26 09:29（北京时间），Worker `twonook` 由 v2.25.1 的 `c6144668-2f56-4b5c-9cc5-244c022beac0` 切换至 `fe651a70-e199-463b-8302-c9ef05b59efc`（业务提交 `c2c34d2`），承接 100% 流量。已通过 `wrangler secret put` 安全写入 `VAPID_PUBLIC_KEY` 与 `VAPID_PRIVATE_KEY`（未入库），`wrangler.jsonc` 中 `NookRoom` 迁移未改动。
