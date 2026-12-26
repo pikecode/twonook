@@ -84,6 +84,10 @@ export function SillVoiceModal({
   const [uploading, setUploading] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [justUploadedId, setJustUploadedId] = useState<string | null>(null);
+  const [draftPlaying, setDraftPlaying] = useState(false);
+  const [draftProgress, setDraftProgress] = useState(0);
+  const [waveLevels, setWaveLevels] = useState<number[]>(() => Array(16).fill(0.22));
   const [micPermState, setMicPermState] = useState<'granted' | 'denied' | 'prompt' | 'unknown'>('unknown');
   const [micErrorReason, setMicErrorReason] = useState<MicErrorReason | null>(null);
   const [showPermGuide, setShowPermGuide] = useState(false);
@@ -94,6 +98,11 @@ export function SillVoiceModal({
   const audioFileInputRef = useRef<HTMLInputElement | null>(null);
   const captionId = useId();
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const draftAudioRef = useRef<HTMLAudioElement | null>(null);
+  const turntableRef = useRef<HTMLDivElement | null>(null);
+  const recorderCardRef = useRef<HTMLDivElement | null>(null);
+  const meterCtxRef = useRef<AudioContext | null>(null);
+  const meterRafRef = useRef<number | null>(null);
   const blobUrlCacheRef = useRef<Map<string, string>>(new Map());
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -127,8 +136,84 @@ export function SillVoiceModal({
     }
   };
 
+  const stopWaveMeter = () => {
+    if (meterRafRef.current !== null) {
+      window.cancelAnimationFrame(meterRafRef.current);
+      meterRafRef.current = null;
+    }
+    if (meterCtxRef.current) {
+      try {
+        void meterCtxRef.current.close();
+      } catch {
+        // ignore
+      }
+      meterCtxRef.current = null;
+    }
+    setWaveLevels(Array(16).fill(0.22));
+  };
+
+  const startWaveMeter = (stream: MediaStream) => {
+    stopWaveMeter();
+    let analyser: AnalyserNode | null = null;
+    let freqData: Uint8Array<ArrayBuffer> | null = null;
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (AudioCtx) {
+        const ctx = new AudioCtx();
+        meterCtxRef.current = ctx;
+        const src = ctx.createMediaStreamSource(stream);
+        analyser = ctx.createAnalyser();
+        analyser.fftSize = 64;
+        analyser.smoothingTimeConstant = 0.72;
+        // Connect ONLY to analyser (never destination) to avoid feedback
+        src.connect(analyser);
+        freqData = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+        if (ctx.state === 'suspended') {
+          void ctx.resume().catch(() => {});
+        }
+      }
+    } catch {
+      analyser = null;
+      freqData = null;
+    }
+
+    let lastTick = 0;
+    const step = (now: number) => {
+      if (now - lastTick >= 65) {
+        lastTick = now;
+        const bars: number[] = [];
+        let micEnergy = 0;
+        if (analyser && freqData) {
+          analyser.getByteFrequencyData(freqData);
+          for (let i = 0; i < 16; i++) {
+            const idx = Math.min(freqData.length - 1, Math.floor((i * freqData.length) / 18) + 1);
+            const norm = freqData[idx] / 255;
+            micEnergy += norm;
+            const wave = 0.18 + Math.sin(now / 180 + i * 0.55) * 0.08;
+            bars.push(Math.min(1, Math.max(0.16, norm * 1.35 + wave)));
+          }
+        }
+        if (bars.length === 0 || micEnergy < 0.08) {
+          // Gentle alive breathing bars even when speaking softly or analyser unavailable
+          bars.length = 0;
+          for (let i = 0; i < 16; i++) {
+            const centerWeight = 1 - Math.abs(i - 7.5) / 9;
+            const pulse = 0.24 + (0.28 + 0.28 * centerWeight) * (0.5 + 0.5 * Math.sin(now / 170 + i * 0.7));
+            bars.push(Math.min(0.95, Math.max(0.18, pulse)));
+          }
+        }
+        setWaveLevels(bars);
+      }
+      meterRafRef.current = window.requestAnimationFrame(step);
+    };
+    meterRafRef.current = window.requestAnimationFrame(step);
+  };
+
   useEffect(() => {
     return () => {
+      stopWaveMeter();
       if (recordTimerRef.current) window.clearInterval(recordTimerRef.current);
       if (recorderRef.current && recorderRef.current.state !== 'inactive') {
         try {
@@ -142,6 +227,10 @@ export function SillVoiceModal({
         audioRef.current.pause();
         audioRef.current = null;
       }
+      if (draftAudioRef.current) {
+        draftAudioRef.current.pause();
+        draftAudioRef.current = null;
+      }
       for (const u of blobUrlCacheRef.current.values()) {
         URL.revokeObjectURL(u);
       }
@@ -152,18 +241,73 @@ export function SillVoiceModal({
   }, []);
 
   useEffect(() => {
+    setDraftPlaying(false);
+    setDraftProgress(0);
+    if (draftAudioRef.current) {
+      draftAudioRef.current.pause();
+      draftAudioRef.current = null;
+    }
+    if (draftBlob) {
+      window.setTimeout(() => {
+        recorderCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 80);
+    }
     return () => {
       if (draftBlob?.url) URL.revokeObjectURL(draftBlob.url);
     };
-  }, [draftBlob?.url]);
+  }, [draftBlob]);
 
   const stopPlayback = () => {
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
     }
+    if (draftAudioRef.current) {
+      draftAudioRef.current.pause();
+      draftAudioRef.current.currentTime = 0;
+    }
     setPlayingId(null);
+    setDraftPlaying(false);
+    setDraftProgress(0);
     restoreBackgroundAudio();
+  };
+
+  const handleToggleDraftPreview = async () => {
+    if (!draftBlob) return;
+    setError(null);
+    if (draftPlaying && draftAudioRef.current) {
+      draftAudioRef.current.pause();
+      setDraftPlaying(false);
+      return;
+    }
+    if (audioRef.current) {
+      audioRef.current.pause();
+      setPlayingId(null);
+    }
+    try {
+      let audio = draftAudioRef.current;
+      if (!audio || audio.src !== draftBlob.url) {
+        audio = new Audio(draftBlob.url);
+        draftAudioRef.current = audio;
+        audio.ontimeupdate = () => {
+          const dur = Number.isFinite(audio!.duration) && audio!.duration > 0 ? audio!.duration : draftBlob.durationSec;
+          setDraftProgress(Math.min(1, audio!.currentTime / Math.max(0.5, dur)));
+        };
+        audio.onended = () => {
+          setDraftPlaying(false);
+          setDraftProgress(0);
+        };
+        audio.onerror = () => {
+          setDraftPlaying(false);
+          setError(t(lang, '这段试听暂时无法播放，请重试或重录一段', 'Could not preview this clip, please retake'));
+        };
+      }
+      await audio.play();
+      setDraftPlaying(true);
+    } catch {
+      setDraftPlaying(false);
+      setError(t(lang, '试听播放失败，请再点一次试试', 'Could not start preview playback'));
+    }
   };
 
   const handleTogglePlay = async (voice: SillVoiceMeta) => {
@@ -216,6 +360,7 @@ export function SillVoiceModal({
   };
 
   const stopRecording = () => {
+    stopWaveMeter();
     if (recordTimerRef.current) {
       window.clearInterval(recordTimerRef.current);
       recordTimerRef.current = null;
@@ -311,6 +456,7 @@ export function SillVoiceModal({
         if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
       };
       recorder.onstop = () => {
+        stopWaveMeter();
         stream.getTracks().forEach((tr) => tr.stop());
         streamRef.current = null;
         audioEngine.setRecordingMode(false);
@@ -334,8 +480,13 @@ export function SillVoiceModal({
         audioEngine.setMuted(true);
       }
       recorder.start();
+      startWaveMeter(stream);
       triggerHaptic(12);
+      setJustUploadedId(null);
       setRecording(true);
+      window.setTimeout(() => {
+        recorderCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 80);
       recordTimerRef.current = window.setInterval(() => {
         const elapsed = Math.floor((Date.now() - recordStartRef.current) / 1000);
         setRecordSec(Math.min(MAX_RECORD_SEC, elapsed));
@@ -438,10 +589,15 @@ export function SillVoiceModal({
       triggerHaptic([12, 24, 14]);
       audioEngine.playGentleChime('vinyl');
       onUploaded(data.snapshot, data.selfId ?? selfId);
-      setSelectedId(data.id ?? null);
+      const uploadedId = data.id ?? data.snapshot.sillVoices?.[0]?.id ?? null;
+      setSelectedId(uploadedId);
+      setJustUploadedId(uploadedId);
       setDraftBlob(null);
       setCaption('');
       restoreBackgroundAudio();
+      window.setTimeout(() => {
+        turntableRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 90);
     } catch (err) {
       setError(
         err instanceof Error && err.message.includes('large')
@@ -498,23 +654,63 @@ export function SillVoiceModal({
       }}
     >
       <div className="space-y-4">
+        {/* Saved Confirmation Banner (scrolls into view immediately after upload) */}
+        {justUploadedId && (
+          <div
+            role="status"
+            className="rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed flex items-start gap-2"
+            style={{
+              backgroundColor: 'var(--sage-soft)',
+              border: '1px solid var(--sage)',
+              color: 'var(--ink)',
+            }}
+          >
+            <Check className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--sage)' }} />
+            <div className="space-y-0.5">
+              <p className="font-semibold" style={{ color: 'var(--sage)' }}>
+                {t(lang, '已放到窗台留声机！', 'Placed on the windowsill turntable!')}
+              </p>
+              <p style={{ color: 'var(--ink-soft)' }}>
+                {t(
+                  lang,
+                  '点下方「放上唱针听听」即可立刻回听；关掉弹窗后，随时点窗台下方的「窗台留声机」就能找到。',
+                  'Tap “Spin & Listen” below to replay right away, or open “Voice Vinyl” under the sill anytime.'
+                )}
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Turntable Showcase */}
         <div
-          className="rounded-2xl p-4 flex items-center gap-4"
+          ref={turntableRef}
+          className="rounded-2xl p-4 flex items-center gap-4 transition-colors"
           style={{
-            backgroundColor: 'var(--bg-muted)',
-            border: '1px solid var(--border-warm)',
+            backgroundColor: recording ? 'var(--terracotta-soft)' : 'var(--bg-muted)',
+            border: `1px solid ${
+              recording
+                ? 'var(--terracotta)'
+                : justUploadedId && activeVoice?.id === justUploadedId
+                ? 'var(--sage)'
+                : 'var(--border-warm)'
+            }`,
           }}
         >
           <div className="relative w-20 h-20 shrink-0 flex items-center justify-center">
+            {recording && (
+              <span
+                className="absolute inset-0 rounded-full animate-ping opacity-30"
+                style={{ backgroundColor: 'var(--terracotta)' }}
+              />
+            )}
             <div
               className={`w-20 h-20 rounded-full flex items-center justify-center shadow-md ${
-                playingId ? 'animate-spin' : ''
+                playingId || recording ? 'animate-spin' : ''
               }`}
               style={{
                 background:
                   'radial-gradient(circle at center, #C07A58 0 24%, #262927 25% 44%, #333835 45% 47%, #222523 48% 72%, #353A37 73% 75%, #1D201E 76% 100%)',
-                animationDuration: '6s',
+                animationDuration: recording ? '3.2s' : '6s',
               }}
             >
               <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: '#FCF9F4' }} />
@@ -522,14 +718,34 @@ export function SillVoiceModal({
           </div>
 
           <div className="min-w-0 flex-1 space-y-1.5">
-            {activeVoice ? (
+            {recording ? (
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full animate-pulse" style={{ backgroundColor: '#D94B3D' }} />
+                  <span className="text-xs font-semibold" style={{ color: 'var(--terracotta)' }}>
+                    {t(lang, `正在刻录新黑胶 · ${recordSec}s / ${MAX_RECORD_SEC}s`, `Recording vinyl · ${recordSec}s / ${MAX_RECORD_SEC}s`)}
+                  </span>
+                </div>
+                <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                  {t(lang, '对着手机正常说话即可，录完会在下方先给你试听，满意再摆上窗台。', 'Speak naturally — you can preview it right below before placing it on the sill.')}
+                </p>
+              </div>
+            ) : activeVoice ? (
               <>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <AvatarIcon avatar={activeVoice.authorAvatar} size={20} />
                   <span className="text-xs font-semibold truncate">{activeVoice.authorName}</span>
                   <span className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>
                     · {activeVoice.durationSec}s · {formatAgo(lang, activeVoice.createdAt)}
                   </span>
+                  {justUploadedId === activeVoice.id && (
+                    <span
+                      className="text-[11px] font-semibold px-1.5 py-0.5 rounded-full"
+                      style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                    >
+                      {t(lang, '刚录好', 'Just saved')}
+                    </span>
+                  )}
                 </div>
                 <p className="text-sm font-medium leading-snug break-words">
                   {activeVoice.caption || t(lang, '一段留在窗台上的轻声留声', 'A quiet voice note left on the sill')}
@@ -651,19 +867,46 @@ export function SillVoiceModal({
 
         {/* Recorder Composer */}
         <div
-          className="rounded-2xl p-3.5 space-y-3"
+          ref={recorderCardRef}
+          className="rounded-2xl p-3.5 space-y-3 transition-colors"
           style={{
-            backgroundColor: 'var(--bg-card)',
-            border: '1px solid var(--border-warm)',
+            backgroundColor: recording
+              ? 'var(--terracotta-soft)'
+              : draftBlob
+              ? 'var(--sage-soft)'
+              : 'var(--bg-card)',
+            border: `1.5px solid ${
+              recording
+                ? 'var(--terracotta)'
+                : draftBlob
+                ? 'var(--sage)'
+                : 'var(--border-warm)'
+            }`,
           }}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold" style={{ color: 'var(--ink)' }}>
-              {t(lang, '录一张新黑胶（≤ 15 秒）', 'Record a new vinyl (≤ 15s)')}
+            <span className="text-xs font-semibold inline-flex items-center gap-1.5" style={{ color: 'var(--ink)' }}>
+              {recording ? (
+                <>
+                  <span className="w-2.5 h-2.5 rounded-full animate-pulse" style={{ backgroundColor: '#D94B3D' }} />
+                  <span style={{ color: 'var(--terracotta)' }}>
+                    {t(lang, '正在录音中… 请说话', 'Recording live… speak now')}
+                  </span>
+                </>
+              ) : draftBlob ? (
+                <>
+                  <Check className="w-3.5 h-3.5" style={{ color: 'var(--sage)' }} />
+                  <span style={{ color: 'var(--sage)' }}>
+                    {t(lang, `刚录好（${draftBlob.durationSec}s）· 试听满意就放上窗台`, `Recorded (${draftBlob.durationSec}s) · Preview & save`)}
+                  </span>
+                </>
+              ) : (
+                t(lang, '录一张新黑胶（≤ 15 秒）', 'Record a new vinyl (≤ 15s)')
+              )}
             </span>
             {recording && (
-              <span className="text-xs font-semibold tabular-nums" style={{ color: 'var(--terracotta)' }}>
-                ● {recordSec}s / {MAX_RECORD_SEC}s
+              <span className="text-xs font-bold tabular-nums" style={{ color: 'var(--terracotta)' }}>
+                {String(recordSec).padStart(2, '0')}s / {MAX_RECORD_SEC}s
               </span>
             )}
           </div>
@@ -677,11 +920,46 @@ export function SillVoiceModal({
           />
 
           {!draftBlob ? (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
+              {recording && (
+                <div
+                  className="rounded-xl px-3 py-3 space-y-2.5"
+                  style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-warm)' }}
+                >
+                  {/* Live reactive voice waveform */}
+                  <div
+                    className="h-10 flex items-center justify-center gap-1.5"
+                    aria-hidden="true"
+                  >
+                    {waveLevels.map((lvl, idx) => (
+                      <span
+                        key={idx}
+                        className="w-1.5 rounded-full transition-[height] duration-75"
+                        style={{
+                          height: `${Math.round(8 + lvl * 30)}px`,
+                          backgroundColor: idx % 3 === 0 ? 'var(--terracotta)' : 'var(--sage)',
+                          opacity: 0.55 + lvl * 0.45,
+                        }}
+                      />
+                    ))}
+                  </div>
+                  {/* 15s linear progress bar */}
+                  <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--bg-muted)' }}>
+                    <div
+                      className="h-full rounded-full transition-[width] duration-200"
+                      style={{
+                        width: `${Math.min(100, Math.max(4, (recordSec / MAX_RECORD_SEC) * 100))}%`,
+                        backgroundColor: 'var(--terracotta)',
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={() => (recording ? stopRecording() : void startRecording())}
-                className="w-full min-h-[46px] rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-[0.99]"
+                className="w-full min-h-[48px] rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-[0.99]"
                 style={{
                   backgroundColor: recording ? 'var(--terracotta-fill)' : 'var(--sage-soft)',
                   color: recording ? 'var(--on-terracotta)' : 'var(--sage)',
@@ -689,8 +967,10 @@ export function SillVoiceModal({
               >
                 {recording ? (
                   <>
-                    <Square className="w-4 h-4" />
-                    <span>{t(lang, '录好了，停止录音', 'Stop recording')}</span>
+                    <Square className="w-4 h-4 fill-current" />
+                    <span>
+                      {t(lang, `点击完成录音（已录 ${recordSec} 秒）`, `Tap to finish (${recordSec}s)`)}
+                    </span>
                   </>
                 ) : micPermState === 'denied' || micErrorReason === 'denied' ? (
                   <>
@@ -731,7 +1011,46 @@ export function SillVoiceModal({
             </div>
           ) : (
             <div className="space-y-2.5">
-              <audio controls src={draftBlob.url} className="w-full h-10" />
+              {/* Handcrafted Draft Preview Player */}
+              <div
+                className="rounded-xl p-2.5 flex items-center gap-3"
+                style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-warm)' }}
+              >
+                <button
+                  type="button"
+                  onClick={() => void handleToggleDraftPreview()}
+                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-full text-xs font-semibold shrink-0 cursor-pointer transition-transform active:scale-95"
+                  style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                >
+                  {draftPlaying ? (
+                    <>
+                      <Pause className="w-3.5 h-3.5" />
+                      <span>{t(lang, '暂停试听', 'Pause')}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-3.5 h-3.5" />
+                      <span>{t(lang, '试听这段录音', 'Preview clip')}</span>
+                    </>
+                  )}
+                </button>
+                <div className="flex-1 min-w-0 space-y-1">
+                  <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--bg-muted)' }}>
+                    <div
+                      className="h-full rounded-full transition-[width] duration-150"
+                      style={{
+                        width: `${Math.round(draftProgress * 100)}%`,
+                        backgroundColor: 'var(--sage)',
+                      }}
+                    />
+                  </div>
+                  <p className="text-[11px] tabular-nums" style={{ color: 'var(--ink-soft)' }}>
+                    {draftPlaying
+                      ? t(lang, '正在试听刚刚录好的声音…', 'Playing your new voice clip…')
+                      : t(lang, `时长 ${draftBlob.durationSec} 秒 · 点下方按钮即可保存到窗台`, `${draftBlob.durationSec}s · Tap save below to put on sill`)}
+                  </p>
+                </div>
+              </div>
               <div>
                 <label htmlFor={captionId} className="sr-only">
                   {t(lang, '给这张黑胶写个小标题', 'Optional label for this vinyl')}
@@ -745,7 +1064,7 @@ export function SillVoiceModal({
                   placeholder={t(lang, '加个小标题（选填：晚安啦 / 今晚的雨声）', 'Optional note (e.g. Goodnight / Rain outside)')}
                   className="w-full min-h-[44px] px-3.5 rounded-xl text-base sm:text-sm"
                   style={{
-                    backgroundColor: 'var(--bg-muted)',
+                    backgroundColor: 'var(--bg-card)',
                     color: 'var(--ink)',
                     border: '1px solid var(--border-warm)',
                   }}
@@ -759,8 +1078,8 @@ export function SillVoiceModal({
                     setDraftBlob(null);
                     restoreBackgroundAudio();
                   }}
-                  className="min-h-[42px] px-3.5 rounded-xl text-xs font-semibold cursor-pointer"
-                  style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
+                  className="min-h-[44px] px-3.5 rounded-xl text-xs font-semibold cursor-pointer"
+                  style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-soft)', border: '1px solid var(--border-warm)' }}
                 >
                   {t(lang, '重录', 'Retake')}
                 </button>
@@ -768,12 +1087,12 @@ export function SillVoiceModal({
                   type="button"
                   disabled={uploading}
                   onClick={() => void handleUpload()}
-                  className="flex-1 min-h-[42px] px-4 rounded-xl text-xs font-semibold cursor-pointer transition-transform active:scale-[0.99] disabled:opacity-55"
+                  className="flex-1 min-h-[44px] px-4 rounded-xl text-sm font-semibold cursor-pointer transition-transform active:scale-[0.99] disabled:opacity-55"
                   style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
                 >
                   {uploading
                     ? t(lang, '正在摆上窗台…', 'Placing on sill...')
-                    : t(lang, `放上窗台唱机（${draftBlob.durationSec}s）`, `Place on sill (${draftBlob.durationSec}s)`)}
+                    : t(lang, `放到窗台留声机（${draftBlob.durationSec}s）`, `Place on sill (${draftBlob.durationSec}s)`)}
                 </button>
               </div>
             </div>
