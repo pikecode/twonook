@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.26.1';
+export const APP_VERSION = 'v2.26.2';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,20 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.26.2',
+    date: '2026-12-26',
+    titleZh: '紧急修复 iPhone 主屏 PWA 退出重进卡在「正在点亮」问题',
+    titleEn: 'Hotfix: Fix iOS Home Screen PWA Boot Hang After Updates',
+    itemsZh: [
+      'Service Worker 升级至 v5 并彻底取消对 HTML 导航请求的拦截，修复 iOS Safari 独立主屏 PWA 退出重进时因旧版缓存 HTML 指向已过期脚本导致卡在「正在点亮窗台」的问题（完整保留离屏 Web Push 推送能力）。',
+      '为首页与房间 HTML 响应头补充 `no-cache, no-store, must-revalidate`，并在启动壳内置 6.5 秒自救看门狗与一键「重新点亮窗台」按钮（安全刷新绝不丢失本机角落记录）。',
+    ],
+    itemsEn: [
+      'Upgrades Service Worker to v5 and stops intercepting HTML navigations, fixing iOS standalone PWA boot hangs after deployments while preserving Web Push alerts.',
+      'Adds strict `no-store` headers for HTML routes plus a 6.5s boot watchdog with automatic cache-busting self-recovery (never touches localStorage).',
+    ],
+  },
   {
     version: 'v2.26.1',
     date: '2026-12-26',

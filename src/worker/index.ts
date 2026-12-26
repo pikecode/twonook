@@ -30,6 +30,18 @@ export interface Env {
 const FEEDBACK_DO_NAME = '__feedback_inbox__';
 const HALLWAY_DO_NAME = '__hallway_registry__';
 
+function withNoStoreIfHtml(res: Response): Response {
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  if (!ct.includes('text/html')) return res;
+  const headers = new Headers(res.headers);
+  headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+  return new Response(res.body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers,
+  });
+}
+
 function isLinkPreviewCrawler(ua: string): boolean {
   return /MicroMessenger|QQ\/|Weibo|Twitterbot|facebookexternalhit|Facebot|Slackbot|TelegramBot|Discordbot|WhatsApp|LinkedInBot|Applebot|Lark|Feishu|DingTalk|Googlebot|bingbot|YisouSpider|Sogou|Baiduspider|curl|bot|crawler|spider|preview/i.test(
     ua
@@ -848,7 +860,8 @@ export default {
     const roomPageMatch = url.pathname.match(/^\/r\/([a-z0-9]{6,12})\/?$/i);
     if (roomPageMatch && request.method === 'GET' && env.ASSETS) {
       const roomId = roomPageMatch[1].toLowerCase();
-      const assetRes = await env.ASSETS.fetch(new Request(new URL('/', url.origin), request));
+      const rawAssetRes = await env.ASSETS.fetch(new Request(new URL('/', url.origin), request));
+      const assetRes = withNoStoreIfHtml(rawAssetRes);
       if (!shouldInjectDynamicOg(request)) {
         return assetRes;
       }
@@ -919,7 +932,7 @@ export default {
 
     // Fall back to static SPA assets
     if (env.ASSETS) {
-      return env.ASSETS.fetch(request);
+      return withNoStoreIfHtml(await env.ASSETS.fetch(request));
     }
     return new Response('Not Found', { status: 404 });
   },
