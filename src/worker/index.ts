@@ -702,6 +702,49 @@ export default {
       });
     }
 
+    // Authenticated Sill Media: upload voice vinyl / live Polaroid photo, fetch binary, or delete own item
+    const mediaUploadMatch = url.pathname.match(/^\/api\/rooms\/([a-z0-9]{6,12})\/media\/(voice|photo)$/i);
+    if (mediaUploadMatch && request.method === 'POST') {
+      const roomId = mediaUploadMatch[1].toLowerCase();
+      const kind = mediaUploadMatch[2].toLowerCase();
+      const id = env.NOOK_ROOMS.idFromName(roomId);
+      const stub = env.NOOK_ROOMS.get(id);
+      const res = await stub.fetch(`https://nook.internal/internal/media/${kind}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Seat-Token': request.headers.get('X-Seat-Token') ?? '',
+        },
+        body: await request.text(),
+      });
+      return new Response(res.body, {
+        status: res.status,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      });
+    }
+
+    const mediaItemMatch = url.pathname.match(/^\/api\/rooms\/([a-z0-9]{6,12})\/media\/([a-z0-9_-]{8,64})$/i);
+    if (mediaItemMatch && (request.method === 'GET' || request.method === 'DELETE')) {
+      const roomId = mediaItemMatch[1].toLowerCase();
+      const mediaId = mediaItemMatch[2];
+      const id = env.NOOK_ROOMS.idFromName(roomId);
+      const stub = env.NOOK_ROOMS.get(id);
+      const res = await stub.fetch(
+        `https://nook.internal/internal/media/${encodeURIComponent(mediaId)}${url.search}`,
+        {
+          method: request.method,
+          headers: { 'X-Seat-Token': request.headers.get('X-Seat-Token') ?? '' },
+        }
+      );
+      const headers = new Headers();
+      headers.set('Content-Type', res.headers.get('Content-Type') ?? 'application/octet-stream');
+      headers.set(
+        'Cache-Control',
+        request.method === 'GET' && res.ok ? 'private, max-age=3600' : 'no-store'
+      );
+      return new Response(res.body, { status: res.status, headers });
+    }
+
     // Authenticated paginated wall-note / Polaroid archive history
     const wallNotesMatch = url.pathname.match(/^\/api\/rooms\/([a-z0-9]{6,12})\/wall-notes$/i);
     if (wallNotesMatch && request.method === 'GET') {

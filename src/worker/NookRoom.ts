@@ -4,6 +4,11 @@ import {
   hasCapsuleNeedingAttention,
 } from '../shared/capsule';
 import {
+  getDailyExchangePrompt,
+  getDailyExchangePromptById,
+  maskDailyExchangesForViewer,
+} from '../shared/dailyExchange';
+import {
   computeCompanionMilestones,
   evaluateAnniversaries,
   isValidIsoDate,
@@ -29,13 +34,18 @@ import type {
   CatPetEvent,
   ChristmasAppleState,
   ClientMessage,
+  DailyExchangeDay,
+  DailyExchangeMoodId,
   DailyFortuneState,
   DoodleBoardId,
+  DoodlePoint,
   DoodleStroke,
   DoodleTemplateId,
   FeatureMetricKey,
   FestiveThemeId,
   FocusState,
+  FogStrokeEvent,
+  FogTouchEvent,
   GiftExchangeState,
   GiftWishItem,
   GomokuState,
@@ -53,13 +63,16 @@ import type {
   PromptRoundState,
   QuizHistoryItem,
   QuizRoundState,
+  ReactionId,
   RelationshipVibe,
   RoomMember,
   RoomMetaResponse,
   RoomSnapshot,
   ServerMessage,
+  SillPhotoMeta,
   SillPokeEvent,
   SillPokeTarget,
+  SillVoiceMeta,
   SoundscapeState,
   SoundTrackId,
   SyncBurstEffect,
@@ -206,7 +219,35 @@ const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const HALLWAY_DO_NAME = '__hallway_registry__';
 const FEEDBACK_DO_NAME = '__feedback_inbox__';
-const VALID_REACTIONS = new Set(['heart', 'leaf', 'sparkle', 'laugh']);
+const VALID_REACTIONS = new Set<ReactionId>(['heart', 'leaf', 'sparkle', 'laugh']);
+const VALID_EXCHANGE_MOODS = new Set<DailyExchangeMoodId>(['warm', 'tired', 'grateful', 'miss', 'proud']);
+const VALID_VOICE_MIMES = new Set([
+  'audio/webm',
+  'audio/mp4',
+  'audio/mpeg',
+  'audio/ogg',
+  'audio/aac',
+  'audio/x-m4a',
+]);
+const VALID_PHOTO_MIMES = new Set(['image/webp', 'image/jpeg', 'image/png']);
+const MAX_VOICE_B64_LEN = 260_000;
+const MAX_PHOTO_B64_LEN = 240_000;
+const MAX_SILL_VOICES = 3;
+const MAX_SILL_PHOTOS = 4;
+
+function normalizeMimeType(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.split(';')[0].trim().toLowerCase();
+}
+
+function base64ToUint8Array(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out;
+}
 
 async function hashPasscode(code: string): Promise<string> {
   const data = new TextEncoder().encode(`twonook:v1:${code}`);
@@ -332,6 +373,16 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
           next_day_return INTEGER NOT NULL DEFAULT 0,
           day7_return INTEGER NOT NULL DEFAULT 0,
           PRIMARY KEY (day, vibe)
+        );
+        CREATE TABLE IF NOT EXISTS sill_media (
+          id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL,
+          author_id TEXT NOT NULL,
+          mime_type TEXT NOT NULL,
+          data_b64 TEXT NOT NULL,
+          duration_sec INTEGER NOT NULL DEFAULT 0,
+          caption TEXT NOT NULL DEFAULT '',
+          created_at INTEGER NOT NULL
         );
       `);
       try {
@@ -465,6 +516,12 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         return 'gifts';
       case 'love36_answer':
         return 'love36';
+      case 'daily_exchange_submit':
+        return 'daily_exchange';
+      case 'sill_voice_listened':
+        return 'sill_voice';
+      case 'sill_photo_like':
+        return 'sill_photo';
       default:
         return null;
     }
@@ -1135,7 +1192,25 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       anniversaries: this.getAnniversaries(),
       giftExchange: this.getGiftExchange(),
       love36,
+      sillVoices: this.getSillVoices(),
+      sillPhotos: this.getSillPhotos(),
+      dailyExchanges: maskDailyExchangesForViewer(this.getDailyExchanges(), viewerId),
     };
+  }
+
+  private getSillVoices(): SillVoiceMeta[] {
+    const raw = this.getKV<SillVoiceMeta[]>('sill_voices_meta');
+    return Array.isArray(raw) ? raw : [];
+  }
+
+  private getSillPhotos(): SillPhotoMeta[] {
+    const raw = this.getKV<SillPhotoMeta[]>('sill_photos_meta');
+    return Array.isArray(raw) ? raw : [];
+  }
+
+  private getDailyExchanges(): DailyExchangeDay[] {
+    const raw = this.getKV<DailyExchangeDay[]>('daily_exchanges');
+    return Array.isArray(raw) ? raw : [];
   }
 
   private getGiftWishlist(): GiftWishItem[] {
@@ -1260,6 +1335,7 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
     this.sql.exec('DELETE FROM wall_notes');
     this.sql.exec('DELETE FROM whisper_notes');
     this.sql.exec('DELETE FROM time_capsules');
+    this.sql.exec('DELETE FROM sill_media');
   }
 
   private disconnectClosedRoom(): void {
@@ -2053,6 +2129,173 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       });
     }
 
+    // Authenticated Sill Media: upload voice vinyl / live Polaroid photo
+    if (
+      (url.pathname === '/internal/media/voice' || url.pathname === '/internal/media/photo') &&
+      request.method === 'POST'
+    ) {
+      const meta = this.getMeta();
+      if (!meta || meta.closed) {
+        return Response.json({ ok: false, code: 'ROOM_NOT_FOUND', message: 'Room not found' }, { status: 404 });
+      }
+      let body: {
+        memberId?: string;
+        mimeType?: string;
+        dataBase64?: string;
+        durationSec?: number;
+        caption?: string;
+      };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Invalid JSON' }, { status: 400 });
+      }
+      const memberId = clampText(body.memberId, 48);
+      const member = this.getMembers().find((m) => m.id === memberId);
+      if (!member || !this.verifies(memberId, request.headers.get('X-Seat-Token'))) {
+        return Response.json({ ok: false, code: 'SEAT_REQUIRED', message: 'Not a member' }, { status: 403 });
+      }
+
+      const isVoice = url.pathname === '/internal/media/voice';
+      const mimeType = normalizeMimeType(body.mimeType);
+      if (isVoice ? !VALID_VOICE_MIMES.has(mimeType) : !VALID_PHOTO_MIMES.has(mimeType)) {
+        return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Unsupported media format' }, { status: 400 });
+      }
+      const rawB64 = typeof body.dataBase64 === 'string' ? body.dataBase64.replace(/^data:[^;]+;base64,/, '').trim() : '';
+      const maxLen = isVoice ? MAX_VOICE_B64_LEN : MAX_PHOTO_B64_LEN;
+      if (!rawB64 || rawB64.length > maxLen || !/^[A-Za-z0-9+/=]+$/.test(rawB64)) {
+        return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Media payload too large or invalid' }, { status: 400 });
+      }
+
+      const now = Date.now();
+      const id = `${isVoice ? 'v' : 'p'}_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
+      const caption = clampText(body.caption, isVoice ? 36 : 48);
+      const durationSec = isVoice ? Math.max(1, Math.min(18, Math.round(Number(body.durationSec) || 5))) : 0;
+
+      this.sql.exec(
+        'INSERT INTO sill_media (id, kind, author_id, mime_type, data_b64, duration_sec, caption, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        id,
+        isVoice ? 'voice' : 'photo',
+        member.id,
+        mimeType,
+        rawB64,
+        durationSec,
+        caption,
+        now
+      );
+
+      if (isVoice) {
+        const nextMeta: SillVoiceMeta = {
+          id,
+          authorId: member.id,
+          authorName: member.nickname,
+          authorAvatar: member.avatar,
+          mimeType,
+          durationSec,
+          caption,
+          createdAt: now,
+          listenedBy: [member.id],
+        };
+        const updated = [nextMeta, ...this.getSillVoices()].slice(0, MAX_SILL_VOICES);
+        const keepIds = new Set(updated.map((x) => x.id));
+        this.setKV('sill_voices_meta', updated);
+        for (const row of this.sql.exec<{ id: string }>("SELECT id FROM sill_media WHERE kind = 'voice'")) {
+          if (!keepIds.has(row.id)) this.sql.exec('DELETE FROM sill_media WHERE id = ?', row.id);
+        }
+        this.recordFeatureUse('sill_voice', now);
+      } else {
+        const nextMeta: SillPhotoMeta = {
+          id,
+          authorId: member.id,
+          authorName: member.nickname,
+          authorAvatar: member.avatar,
+          mimeType,
+          caption,
+          createdAt: now,
+          likedBy: [],
+        };
+        const updated = [nextMeta, ...this.getSillPhotos()].slice(0, MAX_SILL_PHOTOS);
+        const keepIds = new Set(updated.map((x) => x.id));
+        this.setKV('sill_photos_meta', updated);
+        for (const row of this.sql.exec<{ id: string }>("SELECT id FROM sill_media WHERE kind = 'photo'")) {
+          if (!keepIds.has(row.id)) this.sql.exec('DELETE FROM sill_media WHERE id = ?', row.id);
+        }
+        this.recordFeatureUse('sill_photo', now);
+      }
+
+      this.stateSeq++;
+      this.recordMemberActive(member.id, now);
+      this.addWarmth(WARMTH_REWARDS.note);
+      void this.touchActivityAndScheduleCleanup();
+      this.broadcastSnapshots();
+      const snapshot = this.buildSnapshotFor(member.id);
+      return Response.json({ ok: true, id, snapshot, selfId: member.id });
+    }
+
+    // Authenticated Sill Media: fetch binary stream or delete own media
+    const mediaMatch = url.pathname.match(/^\/internal\/media\/([a-z0-9_-]{8,64})$/i);
+    if (mediaMatch && (request.method === 'GET' || request.method === 'DELETE')) {
+      const meta = this.getMeta();
+      if (!meta) {
+        return Response.json({ ok: false, code: 'ROOM_NOT_FOUND', message: 'Room not found' }, { status: 404 });
+      }
+      const memberId = clampText(url.searchParams.get('memberId'), 48);
+      if (
+        !memberId ||
+        !this.verifies(memberId, request.headers.get('X-Seat-Token')) ||
+        !this.getMembers().some((m) => m.id === memberId)
+      ) {
+        return Response.json({ ok: false, code: 'SEAT_REQUIRED', message: 'Not a member' }, { status: 403 });
+      }
+      const mediaId = mediaMatch[1];
+      const rows = [
+        ...this.sql.exec<{
+          id: string;
+          kind: string;
+          author_id: string;
+          mime_type: string;
+          data_b64: string;
+        }>('SELECT id, kind, author_id, mime_type, data_b64 FROM sill_media WHERE id = ?', mediaId),
+      ];
+      if (rows.length === 0) {
+        return Response.json({ ok: false, code: 'NOT_FOUND', message: 'Media not found' }, { status: 404 });
+      }
+      const item = rows[0];
+      if (request.method === 'DELETE') {
+        if (item.author_id !== memberId) {
+          return Response.json({ ok: false, code: 'FORBIDDEN', message: 'Can only remove your own item' }, { status: 403 });
+        }
+        this.sql.exec('DELETE FROM sill_media WHERE id = ?', mediaId);
+        if (item.kind === 'voice') {
+          this.setKV(
+            'sill_voices_meta',
+            this.getSillVoices().filter((v) => v.id !== mediaId)
+          );
+        } else {
+          this.setKV(
+            'sill_photos_meta',
+            this.getSillPhotos().filter((p) => p.id !== mediaId)
+          );
+        }
+        this.stateSeq++;
+        this.broadcastSnapshots();
+        const snapshot = this.buildSnapshotFor(memberId);
+        return Response.json({ ok: true, snapshot, selfId: memberId });
+      }
+      try {
+        const bytes = base64ToUint8Array(item.data_b64);
+        return new Response(bytes, {
+          status: 200,
+          headers: {
+            'Content-Type': item.mime_type,
+            'Cache-Control': 'private, max-age=3600',
+          },
+        });
+      } catch {
+        return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Corrupt media data' }, { status: 500 });
+      }
+    }
+
     // Authenticated paginated Polaroid / Wall Notes history (keeps initial snapshot fast while preserving every saved work!)
     if (url.pathname === '/internal/wall-notes' && request.method === 'GET') {
       const meta = this.getMeta();
@@ -2234,6 +2477,41 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
       }
       return {};
     }
+    if (msg.type === 'fog_touch') {
+      const sender = this.getMembers().find((m) => m.id === memberId);
+      if (sender) {
+        const event: FogTouchEvent = {
+          byId: sender.id,
+          byName: sender.nickname,
+          active: Boolean(msg.active),
+          x: Math.max(0, Math.min(1, Number(msg.x) || 0)),
+          y: Math.max(0, Math.min(1, Number(msg.y) || 0)),
+          at: now,
+        };
+        this.broadcastToAll({ type: 'fog_touch', event }, ws);
+      }
+      return {};
+    }
+    if (msg.type === 'fog_stroke') {
+      const sender = this.getMembers().find((m) => m.id === memberId);
+      const strokeId = clampText(msg.strokeId, 64);
+      const rawPoints = Array.isArray(msg.points) ? msg.points.slice(0, 36) : [];
+      if (sender && strokeId && rawPoints.length > 0) {
+        const points: DoodlePoint[] = rawPoints.map((pt) => ({
+          x: Math.max(0, Math.min(1, Number(pt.x) || 0)),
+          y: Math.max(0, Math.min(1, Number(pt.y) || 0)),
+        }));
+        const event: FogStrokeEvent = {
+          strokeId,
+          byId: sender.id,
+          byName: sender.nickname,
+          points,
+          at: now,
+        };
+        this.broadcastToAll({ type: 'fog_stroke', event }, ws);
+      }
+      return {};
+    }
     this.memberPresence.set(memberId, { state: 'active', at: now });
     // Bound replay state per member. Keep IDs across WebSocket/HTTP changes and DO sleep.
     if ((msg.type === 'bucket_toggle' || msg.type === 'toggle_whisper_like' ||
@@ -2241,7 +2519,8 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
          msg.type === 'pin_note' || msg.type === 'bucket_add' || msg.type === 'meal_add' ||
          msg.type === 'workout_action' || msg.type === 'gift_add' ||
          msg.type === 'gift_draw_for_bucket' || msg.type === 'anniversary_add' ||
-         msg.type === 'create_capsule' || msg.type === 'reply_capsule') && validToken(msg.requestId)) {
+         msg.type === 'create_capsule' || msg.type === 'reply_capsule' ||
+         msg.type === 'daily_exchange_submit') && validToken(msg.requestId)) {
       const key = `recent_actions:${memberId}`;
       const ids = this.getKV<string[]>(key) ?? [];
       const id = msg.type + ':' + msg.requestId;
@@ -4060,6 +4339,134 @@ export class NookRoom extends DurableObject<{ NOOK_ROOMS?: DurableObjectNamespac
         }
         this.setKV('love36', state);
         this.broadcastSnapshots();
+        break;
+      }
+
+      case 'sill_voice_listened': {
+        const voiceId = clampText(msg.voiceId, 64);
+        if (!voiceId) break;
+        const list = this.getSillVoices();
+        let changed = false;
+        const next = list.map((item) => {
+          if (item.id !== voiceId) return item;
+          if (item.listenedBy.includes(memberId)) return item;
+          changed = true;
+          return { ...item, listenedBy: [...item.listenedBy, memberId] };
+        });
+        if (changed) {
+          this.setKV('sill_voices_meta', next);
+          this.broadcastSnapshots();
+        }
+        break;
+      }
+
+      case 'sill_photo_like': {
+        const photoId = clampText(msg.photoId, 64);
+        if (!photoId) break;
+        const list = this.getSillPhotos();
+        let changed = false;
+        const next = list.map((item) => {
+          if (item.id !== photoId) return item;
+          const has = item.likedBy.includes(memberId);
+          const want = typeof msg.active === 'boolean' ? msg.active : !has;
+          if (want === has) return item;
+          changed = true;
+          return {
+            ...item,
+            likedBy: want
+              ? [...item.likedBy, memberId]
+              : item.likedBy.filter((id) => id !== memberId),
+          };
+        });
+        if (changed) {
+          this.setKV('sill_photos_meta', next);
+          this.broadcastSnapshots();
+        }
+        break;
+      }
+
+      case 'daily_exchange_submit': {
+        const text = clampText(msg.text, 360);
+        if (!text) break;
+        const author = this.getMembers().find((m) => m.id === memberId);
+        if (!author) break;
+        const dateKey =
+          typeof msg.dateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(msg.dateKey)
+            ? msg.dateKey
+            : getTodayKey(now);
+        const moodTag =
+          msg.moodTag && VALID_EXCHANGE_MOODS.has(msg.moodTag) ? msg.moodTag : undefined;
+        const list = this.getDailyExchanges();
+        const existing = list.find((d) => d.dateKey === dateKey);
+        const resolvedPrompt =
+          getDailyExchangePromptById(msg.promptId)?.id ??
+          existing?.promptId ??
+          getDailyExchangePrompt(dateKey, meta.roomId).id;
+
+        const nextEntries = {
+          ...(existing?.entries ?? {}),
+          [memberId]: {
+            authorId: author.id,
+            authorName: author.nickname,
+            authorAvatar: author.avatar,
+            text,
+            moodTag,
+            submittedAt: now,
+          },
+        };
+        const members = this.getMembers();
+        const bothSubmitted =
+          members.length >= 2
+            ? members.every((m) => Boolean(nextEntries[m.id]?.text))
+            : Object.keys(nextEntries).length >= 2;
+        const justRevealed = Boolean(bothSubmitted && !existing?.revealed);
+        const updatedDay: DailyExchangeDay = {
+          dateKey,
+          promptId: resolvedPrompt,
+          revealed: Boolean(existing?.revealed || bothSubmitted),
+          revealedAt: existing?.revealedAt ?? (bothSubmitted ? now : null),
+          entries: nextEntries,
+          reactions: existing?.reactions ?? {},
+        };
+
+        const merged = [
+          updatedDay,
+          ...list.filter((d) => d.dateKey !== dateKey),
+        ]
+          .sort((a, b) => b.dateKey.localeCompare(a.dateKey))
+          .slice(0, 21);
+
+        if (justRevealed) {
+          this.addWarmth(WARMTH_REWARDS.prompt);
+        }
+        this.setKV('daily_exchanges', merged);
+        this.broadcastSnapshots();
+        break;
+      }
+
+      case 'daily_exchange_react': {
+        const dateKey = clampText(msg.dateKey, 16);
+        const targetId = clampText(msg.targetMemberId, 48);
+        if (!dateKey || !targetId || !VALID_REACTIONS.has(msg.reaction)) break;
+        const list = this.getDailyExchanges();
+        let changed = false;
+        const next = list.map((day) => {
+          if (day.dateKey !== dateKey || !day.revealed) return day;
+          const byTarget = { ...(day.reactions ?? {}) };
+          const targetMap = { ...(byTarget[targetId] ?? {}) };
+          if (targetMap[memberId] === msg.reaction) {
+            delete targetMap[memberId];
+          } else {
+            targetMap[memberId] = msg.reaction;
+          }
+          byTarget[targetId] = targetMap;
+          changed = true;
+          return { ...day, reactions: byTarget };
+        });
+        if (changed) {
+          this.setKV('daily_exchanges', next);
+          this.broadcastSnapshots();
+        }
         break;
       }
     }

@@ -374,6 +374,10 @@ class TwoNookAudioEngine {
     }
   }
 
+  public getMuted(): boolean {
+    return this.muted;
+  }
+
   public isAudioUnlocked(): boolean {
     return this.isRunning();
   }

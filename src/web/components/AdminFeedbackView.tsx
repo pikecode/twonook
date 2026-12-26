@@ -28,6 +28,9 @@ const FEATURE_LABELS: Record<FeatureMetricKey, string> = {
   chime: '五声风铃合奏',
   gifts: '秘密礼物清单与纪念日交换',
   love36: '爱人问答 36 问',
+  sill_voice: '窗台黑胶留声机',
+  sill_photo: '此刻窗外实景拍立得',
+  daily_exchange: '今晚交换一件小事',
 };
 
 const SESSION_KEY = 'twonook:admin-key';

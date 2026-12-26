@@ -5,6 +5,8 @@ import type {
   DoodleBoardId,
   DoodlePoint,
   DoodleStroke,
+  FogStrokeEvent,
+  FogTouchEvent,
   Lang,
   NudgeEvent,
   NudgeId,
@@ -122,6 +124,15 @@ const IcebreakerFlowCard = lazy(() =>
 const CatCompanionModal = lazy(() =>
   import('./CatCompanionModal').then((m) => ({ default: m.CatCompanionModal }))
 );
+const SillVoiceModal = lazy(() =>
+  import('./SillVoiceModal').then((m) => ({ default: m.SillVoiceModal }))
+);
+const SillPhotoModal = lazy(() =>
+  import('./SillPhotoModal').then((m) => ({ default: m.SillPhotoModal }))
+);
+const DailyExchangeCard = lazy(() =>
+  import('./DailyExchangeCard').then((m) => ({ default: m.DailyExchangeCard }))
+);
 
 const InviteShareModal = lazy(() =>
   import('./InviteShareModal').then((m) => ({ default: m.InviteShareModal }))
@@ -223,6 +234,10 @@ export function RoomView({
   );
   const [visitedLove36, setVisitedLove36] = useState<boolean>(false);
   const [showCatModal, setShowCatModal] = useState(false);
+  const [showVoiceModal, setShowVoiceModal] = useState(false);
+  const [showPhotoModal, setShowPhotoModal] = useState(false);
+  const [fogStrokes, setFogStrokes] = useState<FogStrokeEvent[]>([]);
+  const [remoteFogTouch, setRemoteFogTouch] = useState<FogTouchEvent | null>(null);
   const [syncBurstState, setSyncBurstState] = useState<{
     count: number;
     effect: SyncBurstEffect;
@@ -648,7 +663,57 @@ export function RoomView({
     [roomId]
   );
 
-  const { status, snapshot, selfId, error, actionError, retryLastAction, clearActionError, send } = useNookSocket({
+  const appendFogStrokeLocal = useCallback((incoming: FogStrokeEvent) => {
+    const cutoff = Date.now() - 23_000;
+    setFogStrokes((prev) => {
+      const fresh = prev.filter((s) => s.at >= cutoff);
+      const idx = fresh.findIndex((s) => s.strokeId === incoming.strokeId);
+      if (idx >= 0) {
+        const merged = {
+          ...fresh[idx],
+          points: [...fresh[idx].points, ...incoming.points].slice(-80),
+          at: incoming.at,
+        };
+        const copy = [...fresh];
+        copy[idx] = merged;
+        return copy;
+      }
+      return [...fresh, incoming].slice(-32);
+    });
+  }, []);
+
+  const handleIncomingFogTouch = useCallback((event: FogTouchEvent) => {
+    setPartnerLocalActiveAt(Date.now() + serverClockOffsetRef.current);
+    setRemoteFogTouch(event);
+  }, []);
+
+  const handleIncomingFogStroke = useCallback(
+    (event: FogStrokeEvent) => {
+      setPartnerLocalActiveAt(Date.now() + serverClockOffsetRef.current);
+      appendFogStrokeLocal(event);
+    },
+    [appendFogStrokeLocal]
+  );
+
+  const handleFogFingersMeet = useCallback(() => {
+    audioEngine.playGentleChime('windchime');
+    setCatBubbleText(
+      t(lang, '✨ 你们的指尖隔着雾蒙蒙的玻璃轻轻碰在一起了', '✨ Your fingertips met across the fogged glass')
+    );
+    window.setTimeout(() => setCatBubbleText(null), 3200);
+  }, [lang]);
+
+  const {
+    status,
+    snapshot,
+    selfId,
+    error,
+    actionError,
+    retryLastAction,
+    clearActionError,
+    applyExternalSnapshot,
+    send,
+  } = useNookSocket({
     roomId,
     identity,
     onNudge: handleIncomingNudge,
@@ -657,6 +722,8 @@ export function RoomView({
     onRemoteStrokeStart: handleRemoteStrokeStart,
     onRemoteStrokeAppend: handleRemoteStrokeAppend,
     onRemoteStrokeEnd: handleRemoteStrokeEnd,
+    onFogTouch: handleIncomingFogTouch,
+    onFogStroke: handleIncomingFogStroke,
     onSeatTokenIssued: handleSeatTokenIssued,
   });
 
@@ -1914,6 +1981,25 @@ export function RoomView({
             hasFortuneInvite={hasFortuneInvite}
             echoRipples={echoRipples}
             chimePulse={chimePulse}
+            sillVoices={snapshot.sillVoices ?? []}
+            sillPhotos={snapshot.sillPhotos ?? []}
+            fogStrokes={fogStrokes}
+            remoteFogTouch={remoteFogTouch}
+            onOpenVoiceModal={() => setShowVoiceModal(true)}
+            onOpenPhotoModal={() => setShowPhotoModal(true)}
+            onFogTouch={(active, x, y) => send({ type: 'fog_touch', active, x, y })}
+            onFogStroke={(strokeId, points) => {
+              const now = Date.now();
+              appendFogStrokeLocal({
+                strokeId,
+                byId: selfId,
+                byName: seated?.nickname ?? '',
+                points,
+                at: now,
+              });
+              send({ type: 'fog_stroke', strokeId, points });
+            }}
+            onFogFingersMeet={handleFogFingersMeet}
             onPetCat={() => {
               const now = Date.now();
               localEchoRef.current.catPetAt = now;
@@ -2401,6 +2487,23 @@ export function RoomView({
             </aside>
           )}
 
+          {/* Tonight's Quiet Exchange — Daily low-pressure real emotional check-in (2-person rooms) */}
+          {snapshot.members.length >= 2 && (
+            <Suspense fallback={null}>
+              <DailyExchangeCard
+                lang={lang}
+                roomId={snapshot.roomId}
+                selfId={selfId}
+                members={snapshot.members}
+                exchanges={snapshot.dailyExchanges ?? []}
+                onSubmit={(payload) => send({ type: 'daily_exchange_submit', ...payload })}
+                onReact={(dateKey, targetMemberId, reaction) =>
+                  send({ type: 'daily_exchange_react', dateKey, targetMemberId, reaction })
+                }
+              />
+            </Suspense>
+          )}
+
           {/* Prominent Shared Spectacle (Fireworks / Meteor Shower / First Snow) — Always discoverable on Home! */}
           {snapshot.members.length >= 2 && (
             <div className="nook-card rounded-[20px] p-3.5 sm:p-4">
@@ -2879,6 +2982,32 @@ export function RoomView({
               })
             }
             onClose={() => setShowCatModal(false)}
+          />
+        )}
+
+        {showVoiceModal && (
+          <SillVoiceModal
+            lang={lang}
+            roomId={snapshot.roomId}
+            selfId={selfId}
+            seatToken={identity?.seatToken}
+            voices={snapshot.sillVoices ?? []}
+            onUploaded={(nextSnap, viewerId) => applyExternalSnapshot(nextSnap, viewerId)}
+            onMarkListened={(voiceId) => send({ type: 'sill_voice_listened', voiceId })}
+            onClose={() => setShowVoiceModal(false)}
+          />
+        )}
+
+        {showPhotoModal && (
+          <SillPhotoModal
+            lang={lang}
+            roomId={snapshot.roomId}
+            selfId={selfId}
+            seatToken={identity?.seatToken}
+            photos={snapshot.sillPhotos ?? []}
+            onUploaded={(nextSnap, viewerId) => applyExternalSnapshot(nextSnap, viewerId)}
+            onToggleLike={(photoId, active) => send({ type: 'sill_photo_like', photoId, active })}
+            onClose={() => setShowPhotoModal(false)}
           />
         )}
 

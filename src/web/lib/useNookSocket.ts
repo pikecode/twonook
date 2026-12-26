@@ -6,6 +6,8 @@ import type {
   DoodleBoardId,
   DoodlePoint,
   DoodleStroke,
+  FogStrokeEvent,
+  FogTouchEvent,
   NudgeEvent,
   RoomSnapshot,
   ServerMessage,
@@ -34,6 +36,8 @@ const EPHEMERAL_ACTIONS = new Set<ClientMessage['type']>([
   'stroke_start',
   'stroke_append',
   'stroke_end',
+  'fog_touch',
+  'fog_stroke',
 ]);
 
 export interface UseNookSocketOptions {
@@ -54,6 +58,8 @@ export interface UseNookSocketOptions {
   onRemoteStrokeStart?: (stroke: DoodleStroke, board: DoodleBoardId) => void;
   onRemoteStrokeAppend?: (strokeId: string, points: DoodlePoint[], board: DoodleBoardId) => void;
   onRemoteStrokeEnd?: (strokeId: string, board: DoodleBoardId) => void;
+  onFogTouch?: (event: FogTouchEvent) => void;
+  onFogStroke?: (event: FogStrokeEvent) => void;
   onSeatTokenIssued?: (memberId: string, seatToken: string) => void;
 }
 
@@ -72,6 +78,8 @@ export function useNookSocket({
   onRemoteStrokeStart,
   onRemoteStrokeAppend,
   onRemoteStrokeEnd,
+  onFogTouch,
+  onFogStroke,
   onSeatTokenIssued,
 }: UseNookSocketOptions) {
   const [status, setStatus] = useState<ConnectionStatus>('idle');
@@ -109,6 +117,8 @@ export function useNookSocket({
     onRemoteStrokeStart,
     onRemoteStrokeAppend,
     onRemoteStrokeEnd,
+    onFogTouch,
+    onFogStroke,
     onSeatTokenIssued,
   });
   callbacksRef.current = {
@@ -118,6 +128,8 @@ export function useNookSocket({
     onRemoteStrokeStart,
     onRemoteStrokeAppend,
     onRemoteStrokeEnd,
+    onFogTouch,
+    onFogStroke,
     onSeatTokenIssued,
   };
 
@@ -1057,6 +1069,14 @@ export function useNookSocket({
             callbacksRef.current.onSillPoked?.(msg.event);
             break;
 
+          case 'fog_touch':
+            callbacksRef.current.onFogTouch?.(msg.event);
+            break;
+
+          case 'fog_stroke':
+            callbacksRef.current.onFogStroke?.(msg.event);
+            break;
+
           case 'stroke_start': {
             const board: DoodleBoardId = msg.board === 'pictionary' ? 'pictionary' : 'free';
             setSnapshot((prev) => {
@@ -1169,6 +1189,13 @@ export function useNookSocket({
     };
   }, [roomId, identity?.memberId, identity?.seatToken, identity?.passcode, applySnapshot]);
 
+  const applyExternalSnapshot = useCallback(
+    (next: RoomSnapshot, viewerId: string) => {
+      applySnapshot(next, viewerId, false);
+    },
+    [applySnapshot]
+  );
+
   return {
     status,
     snapshot,
@@ -1177,6 +1204,7 @@ export function useNookSocket({
     actionError,
     retryLastAction,
     clearActionError,
+    applyExternalSnapshot,
     send,
   };
 }

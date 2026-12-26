@@ -2260,6 +2260,165 @@ async function verifyLetterCorrespondenceReply() {
   console.log('✓ v2.22 letter correspondence, immediate/slow replies & server masking verified');
 }
 
+async function verifyV225DeepPresence() {
+  const host = await (await post('rooms', { nickname: '阿柚', avatar: 'cat', vibe: 'justus' })).json();
+  const guest = {
+    roomId: host.roomId,
+    memberId: 'guestdeep2026',
+    seatToken: crypto.randomUUID(),
+    nickname: '小满',
+    avatar: 'rabbit',
+  };
+  const joinRes = await post(`rooms/${host.roomId}/join`, {
+    memberId: guest.memberId,
+    seatToken: guest.seatToken,
+    newSeat: true,
+    nickname: guest.nickname,
+    avatar: guest.avatar,
+  });
+  assert.equal(joinRes.status, 200);
+
+  const action = async (who, message) => {
+    const res = await fetch(`${root}/api/rooms/${host.roomId}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Seat-Token': who.seatToken },
+      body: JSON.stringify({ memberId: who.memberId, message }),
+    });
+    assert.equal(res.status, 200);
+    return (await res.json()).snapshot;
+  };
+  const snap = async (who) => {
+    const res = await fetch(
+      `${root}/api/rooms/${host.roomId}/snapshot?memberId=${encodeURIComponent(who.memberId)}`,
+      { headers: { 'X-Seat-Token': who.seatToken } }
+    );
+    assert.equal(res.status, 200);
+    return (await res.json()).snapshot;
+  };
+
+  // 1. Voice vinyl upload, strict auth fetch, outsider 403 block, listened mark & own delete
+  const fakeVoiceBytes = Buffer.from('OggS-fake-voice-vinyl-bytes');
+  const voiceUpRes = await fetch(`${root}/api/rooms/${host.roomId}/media/voice`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Seat-Token': host.seatToken },
+    body: JSON.stringify({
+      memberId: host.memberId,
+      mimeType: 'audio/webm;codecs=opus',
+      dataBase64: fakeVoiceBytes.toString('base64'),
+      durationSec: 7,
+      caption: '晚安，刚下完雨',
+    }),
+  });
+  assert.equal(voiceUpRes.status, 200);
+  const voiceUp = await voiceUpRes.json();
+  assert.equal(voiceUp.ok, true);
+  assert.equal(voiceUp.snapshot.sillVoices.length, 1);
+  assert.equal(voiceUp.snapshot.sillVoices[0].durationSec, 7);
+
+  // Outsider without valid seat token gets 403
+  const outsiderVoice = await fetch(
+    `${root}/api/rooms/${host.roomId}/media/${voiceUp.id}?memberId=${guest.memberId}`,
+    { headers: { 'X-Seat-Token': '00000000-0000-0000-0000-000000000000' } }
+  );
+  assert.equal(outsiderVoice.status, 403);
+
+  // Partner fetches exact voice binary & marks listened
+  const partnerVoice = await fetch(
+    `${root}/api/rooms/${host.roomId}/media/${voiceUp.id}?memberId=${guest.memberId}`,
+    { headers: { 'X-Seat-Token': guest.seatToken } }
+  );
+  assert.equal(partnerVoice.status, 200);
+  assert.equal(Buffer.from(await partnerVoice.arrayBuffer()).toString(), fakeVoiceBytes.toString());
+  const afterListen = await action(guest, { type: 'sill_voice_listened', voiceId: voiceUp.id });
+  assert.ok(afterListen.sillVoices[0].listenedBy.includes(guest.memberId));
+
+  // Partner cannot delete host's voice vinyl
+  const badDel = await fetch(
+    `${root}/api/rooms/${host.roomId}/media/${voiceUp.id}?memberId=${guest.memberId}`,
+    { method: 'DELETE', headers: { 'X-Seat-Token': guest.seatToken } }
+  );
+  assert.equal(badDel.status, 403);
+
+  // 2. Outside-My-Window Polaroid photo upload, fetch & partner like
+  const tinyPngB64 =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const photoUpRes = await fetch(`${root}/api/rooms/${host.roomId}/media/photo`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Seat-Token': host.seatToken },
+    body: JSON.stringify({
+      memberId: host.memberId,
+      mimeType: 'image/png',
+      dataBase64: tinyPngB64,
+      caption: '今晚七点的粉紫晚霞',
+    }),
+  });
+  assert.equal(photoUpRes.status, 200);
+  const photoUp = await photoUpRes.json();
+  assert.equal(photoUp.snapshot.sillPhotos.length, 1);
+  const afterLike = await action(guest, { type: 'sill_photo_like', photoId: photoUp.id, active: true });
+  assert.ok(afterLike.sillPhotos[0].likedBy.includes(guest.memberId));
+
+  // 3. Daily Exchange: strict server-side masking before both submit, reveal once both submit
+  const todayKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date());
+  await action(host, {
+    type: 'daily_exchange_submit',
+    dateKey: todayKey,
+    text: '今天在地铁口买到一只烤红薯，超甜',
+    moodTag: 'warm',
+    requestId: crypto.randomUUID(),
+  });
+  const guestMasked = await snap(guest);
+  assert.equal(JSON.stringify(guestMasked).includes('烤红薯'), false, 'partner daily exchange must be masked before reveal');
+  assert.equal(guestMasked.dailyExchanges[0].revealed, false);
+  assert.equal(guestMasked.dailyExchanges[0].entries[host.memberId].masked, true);
+
+  // 4. Mobile 390x844 UI check: Fog toggle, Voice Vinyl modal, Outside View modal & Daily Exchange reveal
+  const p = await page();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto(root);
+  await p.evaluate(({ guest }) => {
+    localStorage.setItem(
+      'twonook:room-profile:v1:' + guest.roomId,
+      JSON.stringify({
+        memberId: guest.memberId,
+        seatToken: guest.seatToken,
+        nickname: guest.nickname,
+        avatar: guest.avatar,
+      })
+    );
+  }, { guest });
+  await p.goto(`${root}/r/${host.roomId}`);
+
+  // Toggle fogged glass mode cleanly with zero overflow
+  await p.getByRole('button', { name: /开启或关闭雾窗哈气画字/ }).click();
+  await p.getByText(/雾窗中/).waitFor();
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await p.getByRole('button', { name: '完成', exact: true }).click();
+
+  // Open Voice Vinyl modal and see uploaded voice note
+  await p.getByRole('button', { name: /窗台留声机/ }).first().click();
+  await p.getByText('晚安，刚下完雨').first().waitFor();
+  await p.keyboard.press('Escape');
+
+  // Open Outside-My-Window Polaroid modal and see uploaded photo caption
+  await p.getByRole('button', { name: /此刻的窗外/ }).first().click();
+  await p.getByText('今晚七点的粉紫晚霞').first().waitFor();
+  await p.keyboard.press('Escape');
+
+  // Guest submits today's Daily Exchange -> reveals both entries immediately!
+  const dxCard = p.getByTestId('daily-exchange-card');
+  await dxCard.waitFor();
+  await dxCard.getByText(/阿柚 已封好/).waitFor();
+  await dxCard.getByRole('textbox').fill('刚加完班喝到一杯热茶，终于缓过来啦');
+  await dxCard.getByRole('button', { name: /提交并一起拆开/ }).click();
+  await dxCard.getByText('今天在地铁口买到一只烤红薯，超甜').waitFor();
+  await dxCard.getByText('刚加完班喝到一杯热茶，终于缓过来啦').waitFor();
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  await p.context().close();
+  console.log('✓ v2.25 voice vinyl auth, live sill photo, fogged window & daily exchange masking/reveal verified');
+}
+
 try {
   browser = await chromium.launch(
     process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }
@@ -2294,6 +2453,7 @@ try {
   await verifyV220GiftsLove36Milestones();
   await verifyV221EmailOtpAndKidPassphrase();
   await verifyLetterCorrespondenceReply();
+  await verifyV225DeepPresence();
   if (process.argv.includes('--upgrade')) await acceleratedCleanup();
   assert.deepEqual(errors, []);
 } finally {
