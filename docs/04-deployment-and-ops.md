@@ -85,6 +85,13 @@ npm run build && npx wrangler deploy
 
 ## 3. 日常迭代发布标准流水线（Checklist）
 
+### v2.26.4 生产发布记录
+
+2026-12-26 10:01（北京时间），Worker `twonook` 由 v2.26.3 的 `be5e4db6-b7a6-4051-817c-1be43a692655` 切换至 `eec32c82-c9e1-49eb-b938-0c14b50e45f4`（业务提交 `c59a4b7`），承接 100% 流量。`wrangler.jsonc` 迁移未改动。
+
+- 修复 iOS 17+ `navigator.audioSession.type = 'playback'` 阻塞 `getUserMedia` 麦克风录音的问题（录音时临时切为 `'play-and-record'` 并暂停背景 `<audio>`），拆分 `getUserMedia` 与 `MediaRecorder` 3 级回退并输出精确系统错误码，新增一键刷新使新权限生效按钮及 `ios_other_browser` 引导。
+- 发布前通过 `npm run build && npm run test:unit`（19/19 单测通过）；发布后核验 `https://twonook.com` 与 `https://www.twonook.com` `/api/health` 返回 `version: "v2.26.4"`，首页 HTML、入口脚本 `/assets/index-Cmmo5Hyu.js`、`/assets/SillVoiceModal-ChO-pRJc.js`、`/assets/mediaPermissions-DKsuNdz_.js` 与 `/sw.js` 均与本地构建逐字节 SHA-256 一致。
+
 ### v2.26.3 生产发布记录
 
 2026-12-26 09:50（北京时间），Worker `twonook` 由 v2.26.2 的 `cf136d08-8b06-470b-a6f5-ca14b37704cf` 切换至 `be5e4db6-b7a6-4051-817c-1be43a692655`（业务提交 `59b2d45`），承接 100% 流量。`wrangler.jsonc` 迁移未改动。
