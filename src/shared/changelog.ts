@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.26.2';
+export const APP_VERSION = 'v2.26.3';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,20 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.26.3',
+    date: '2026-12-26',
+    titleZh: '修复发版切换瞬间懒加载报错（e.LandingView）并升级强刷策略',
+    titleEn: 'Fix Stale-Chunk Lazy Import Error & Cache-Busting Reloads',
+    itemsZh: [
+      '修复 `vite:preloadError` 在节流窗口内仍调用 `preventDefault()` 导致懒加载返回 `undefined` 并触发 `evaluating e.LandingView` 的隐藏缺陷。',
+      '升级「重新加载页面」「返回首页」与「立即更新」为清理静态缓存 + 触发 SW 更新 + 带 `?_r=` 穿透缓存重载（始终保留本机角落记录）。',
+    ],
+    itemsEn: [
+      'Fixes a bug where `vite:preloadError` called `preventDefault()` while throttled, causing lazy imports to resolve to `undefined` (`e.LandingView`).',
+      'Upgrades reload & update actions to clear static caches, update SW registrations, and navigate with a cache-busting query param (never touching localStorage).',
+    ],
+  },
   {
     version: 'v2.26.2',
     date: '2026-12-26',

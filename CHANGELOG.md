@@ -4,6 +4,12 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.26.3] - 2026-12-26（已上线）
+
+- **修复跨版切换瞬间懒加载 `e.LandingView` 报错并升级全站强刷穿透缓存**（`src/web/main.tsx`、`src/web/lib/appUpdate.ts`）：
+  - 修复 `vite:preloadError` 在 15 秒节流期内仍调用 `event.preventDefault()` 导致 Vite 将失败分包吞为 `undefined`、进而触发 `TypeError: undefined is not an object (evaluating 'e.LandingView')` 的缺陷；
+  - 将 `reloadFreshPage`、`reloadToLatestVersion` 与错误边界「重新加载页面 / 返回首页」统一升级为等待静态缓存清理 + SW 更新（1.2s 超时兜底）后带 `?_r=` 穿透 iOS Safari 磁盘缓存刷新（绝不触碰 `localStorage`）。
+
 ## [v2.26.2] - 2026-12-26（已上线）
 
 - **紧急修复 iOS 主屏 PWA 退出重进卡在「正在点亮」**（`public/sw.js`、`public/_headers`、`index.html`、`src/web/main.tsx`）：

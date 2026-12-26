@@ -11,7 +11,9 @@ const RELOAD_GUARD_KEY = 'twonook:chunk-reload-at';
 
 function isChunkLoadError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err ?? '');
-  return /dynamically imported module|importing a module script|loading chunk|mime type|failed to fetch/i.test(msg);
+  return /dynamically imported module|importing a module script|loading chunk|unable to preload css|mime type|failed to fetch|undefined is not an object \(evaluating '[^']*\.(LandingView|RoomView|JoinRoomView|AdminFeedbackView|NookVaultModal|Modal|Panel|Card)/i.test(
+    msg
+  );
 }
 
 function summarizeSafeError(err: unknown): string {
@@ -25,7 +27,7 @@ function summarizeSafeError(err: unknown): string {
   return `${name}: ${safe || 'Unexpected render error'}`;
 }
 
-function reloadFreshPage(force = false): boolean {
+function reloadFreshPage(force = false, targetPath?: string): boolean {
   try {
     const now = Date.now();
     const prev = Number(sessionStorage.getItem(RELOAD_GUARD_KEY) || '0');
@@ -34,21 +36,55 @@ function reloadFreshPage(force = false): boolean {
   } catch {
     if (!force) return false;
   }
-  const reload = () => window.location.reload();
+  const navigate = () => {
+    try {
+      const nextUrl = targetPath
+        ? new URL(targetPath, window.location.origin)
+        : new URL(window.location.href);
+      nextUrl.searchParams.set('_r', String(Date.now()));
+      window.location.replace(nextUrl.toString());
+    } catch {
+      window.location.reload();
+    }
+  };
+  const tasks: Promise<unknown>[] = [];
   if ('caches' in window) {
-    void caches
-      .keys()
-      .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
-      .finally(reload);
+    tasks.push(
+      caches
+        .keys()
+        .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+        .catch(() => {})
+    );
+  }
+  if ('serviceWorker' in navigator) {
+    tasks.push(
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((r) => r.update().catch(() => {}))))
+        .catch(() => {})
+    );
+  }
+  if (tasks.length === 0) {
+    navigate();
   } else {
-    reload();
+    let finished = false;
+    const go = () => {
+      if (finished) return;
+      finished = true;
+      navigate();
+    };
+    void Promise.all(tasks).finally(go);
+    window.setTimeout(go, 1200);
   }
   return true;
 }
 
 window.addEventListener('vite:preloadError', (event) => {
-  event.preventDefault();
-  reloadFreshPage(false);
+  // Only suppress Vite's error if we are actually triggering a reload; otherwise
+  // Vite's preload catch resolves to `undefined` and crashes lazy `.then(m => m.X)`.
+  if (reloadFreshPage(false)) {
+    event.preventDefault();
+  }
 });
 
 interface BoundaryState {
@@ -122,7 +158,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, BoundaryState>
             <div className="space-y-2">
               <button
                 type="button"
-                onClick={() => window.location.reload()}
+                onClick={() => reloadFreshPage(true)}
                 className="w-full min-h-[46px] rounded-2xl text-sm font-semibold cursor-pointer"
                 style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
               >
@@ -130,9 +166,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, BoundaryState>
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  window.location.href = '/';
-                }}
+                onClick={() => reloadFreshPage(true, '/')}
                 className="w-full min-h-[44px] rounded-2xl text-sm font-medium border cursor-pointer"
                 style={{ borderColor: 'var(--border-warm)', color: 'var(--ink)' }}
               >
