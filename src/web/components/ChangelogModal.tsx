@@ -1,9 +1,10 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { APP_VERSION, CHANGELOG_RELEASES } from '@shared/changelog';
 import { t } from '@shared/i18n';
 import type { Lang } from '@shared/protocol';
+import { checkForAppUpdate, reloadToLatestVersion } from '@web/lib/appUpdate';
 import { markChangelogSeen } from '@web/lib/storage';
-import { Sparkles } from 'lucide-react';
+import { RefreshCw, Sparkles } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
 
 interface ChangelogModalProps {
@@ -12,9 +13,27 @@ interface ChangelogModalProps {
 }
 
 export function ChangelogModal({ lang, onClose }: ChangelogModalProps) {
+  const [checking, setChecking] = useState(false);
+  const [statusText, setStatusText] = useState<string | null>(null);
+  const [foundNew, setFoundNew] = useState<string | null>(null);
+
   useEffect(() => {
     markChangelogSeen();
   }, []);
+
+  const handleCheck = async () => {
+    setChecking(true);
+    setStatusText(null);
+    const res = await checkForAppUpdate();
+    setChecking(false);
+    if (res.hasUpdate && res.latestVersion) {
+      setFoundNew(res.latestVersion);
+      setStatusText(t(lang, `发现新版本 ${res.latestVersion}，点右侧立即刷新`, `New version ${res.latestVersion} available`));
+    } else {
+      setFoundNew(null);
+      setStatusText(t(lang, `当前已是最新版（${APP_VERSION}）✓`, `You are up to date (${APP_VERSION}) ✓`));
+    }
+  };
 
   return (
     <ModalDialog
@@ -33,7 +52,36 @@ export function ChangelogModal({ lang, onClose }: ChangelogModalProps) {
       maxWidthClass="max-w-md"
       onClose={onClose}
     >
-      <div className="space-y-3 max-h-[64vh] overflow-y-auto pr-0.5">
+      <div
+        className="rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2 mb-3"
+        style={{ backgroundColor: 'var(--bg-muted)', border: '1px solid var(--border-warm)' }}
+      >
+        <div className="min-w-0 text-xs" style={{ color: foundNew ? 'var(--terracotta)' : 'var(--ink-soft)' }}>
+          {statusText ?? t(lang, `当前版本 ${APP_VERSION}`, `Version ${APP_VERSION}`)}
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            disabled={checking}
+            onClick={() => void handleCheck()}
+            className="min-h-[34px] px-3 rounded-xl text-xs font-medium cursor-pointer disabled:opacity-55"
+            style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-soft)', border: '1px solid var(--border-warm)' }}
+          >
+            {checking ? t(lang, '检查中…', 'Checking...') : t(lang, '检查更新', 'Check updates')}
+          </button>
+          <button
+            type="button"
+            onClick={() => void reloadToLatestVersion()}
+            className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-xl text-xs font-semibold cursor-pointer"
+            style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>{foundNew ? t(lang, '立即更新', 'Update now') : t(lang, '刷新页面', 'Reload')}</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="space-y-3 max-h-[58vh] overflow-y-auto pr-0.5">
         {CHANGELOG_RELEASES.map((rel, idx) => {
           const isLatest = idx === 0;
           const items = lang === 'zh' ? rel.itemsZh : rel.itemsEn;

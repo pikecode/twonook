@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { t } from '@shared/i18n';
 import type { Lang } from '@shared/protocol';
 import { ModalLoadingFallback } from './components/ModalLoadingFallback';
+import { useAppUpdateCheck } from '@web/lib/appUpdate';
 import {
   loadLang,
   loadThemePref,
@@ -55,6 +56,7 @@ export function App() {
   const [showWwwMigrateModal, setShowWwwMigrateModal] = useState(false);
   const [dismissedWwwNotice, setDismissedWwwNotice] = useState(false);
   const isLegacyWwwOrigin = window.location.hostname === 'www.twonook.com';
+  const appUpdate = useAppUpdateCheck();
   const [, setClockTick] = useState(0);
   const isDark = resolveIsDark(themePref);
 
@@ -144,6 +146,44 @@ export function App() {
     </div>
   );
 
+  const updateBanner = appUpdate.availableVersion ? (
+    <div
+      role="status"
+      className="w-full px-3 py-2 text-xs flex flex-wrap items-center justify-center gap-2 border-b"
+      style={{
+        backgroundColor: 'var(--sage-soft)',
+        borderColor: 'var(--border-warm)',
+        color: 'var(--ink)',
+      }}
+    >
+      <span className="font-medium">
+        {t(
+          lang,
+          `✨ TwoNook 已更新至 ${appUpdate.availableVersion}`,
+          `✨ TwoNook ${appUpdate.availableVersion} is ready`
+        )}
+      </span>
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={appUpdate.reloadNow}
+          className="px-3 py-1 rounded-full font-semibold cursor-pointer"
+          style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+        >
+          {t(lang, '立即更新', 'Refresh now')}
+        </button>
+        <button
+          type="button"
+          onClick={appUpdate.dismiss}
+          className="px-2 py-1 rounded-full cursor-pointer"
+          style={{ color: 'var(--ink-soft)' }}
+        >
+          {t(lang, '稍后', 'Later')}
+        </button>
+      </div>
+    </div>
+  ) : null;
+
   const wwwOriginBanner =
     isLegacyWwwOrigin && !dismissedWwwNotice ? (
       <div
@@ -199,6 +239,7 @@ export function App() {
   if (isAdminFeedback) {
     return (
       <>
+        {updateBanner}
         {wwwOriginBanner}
         {wwwVaultModal}
         <Suspense fallback={loadingFallback}>
@@ -211,6 +252,7 @@ export function App() {
   if (roomId) {
     return (
       <>
+        {updateBanner}
         {wwwOriginBanner}
         {wwwVaultModal}
         <Suspense fallback={loadingFallback}>
@@ -232,6 +274,7 @@ export function App() {
 
   return (
     <>
+      {updateBanner}
       {wwwOriginBanner}
       {wwwVaultModal}
       {restoreCode && (

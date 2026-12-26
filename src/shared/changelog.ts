@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.26';
+export const APP_VERSION = 'v2.26.1';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,20 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.26.1',
+    date: '2026-12-26',
+    titleZh: '主屏 PWA 自动检测新版提示 × 一键手动刷新入口',
+    titleEn: 'PWA Auto Update Banner & One-Tap Manual Reload',
+    itemsZh: [
+      '切回前台自动静默比对线上版本：iPhone 主屏幕 PWA 长期后台保活后发现新版时，顶部温柔浮出「立即更新 / 稍后」提示条，绝不打断正在写的文字或涂鸦。',
+      '房间「设置 → 我的与外观」与首页「最近更新」弹窗新增「检查更新」与「刷新页面」按钮，解决主屏无地址栏时无法手动刷新的问题。',
+    ],
+    itemsEn: [
+      'Quietly checks for newer releases when returning from background and shows a gentle “Refresh now / Later” top bar without interrupting drafts.',
+      'Adds “Check updates” and “Reload” controls inside Room Settings and What’s New for standalone Home Screen PWAs without an address bar.',
+    ],
+  },
   {
     version: 'v2.26',
     date: '2026-12-26',

@@ -5,6 +5,7 @@ import { AVATARS, buildInviteMessage, t, VIBES } from '@shared/i18n';
 import type { AvatarId, Lang, RelationshipVibe, RoomSnapshot } from '@shared/protocol';
 import { WINDOWSILL_MILESTONES } from '@shared/windowsill';
 import { isSession } from '@shared/personalKey';
+import { checkForAppUpdate, reloadToLatestVersion } from '@web/lib/appUpdate';
 import { getPwaInstallSteps, usePwaInstallGuide } from '@web/lib/pwaInstall';
 import {
   disableRoomWebPush,
@@ -27,6 +28,7 @@ import {
   Lock,
   MessageSquareHeart,
   Moon,
+  RefreshCw,
   ShieldCheck,
   Smartphone,
   Sparkles,
@@ -200,6 +202,8 @@ export function SettingsModal({
   const [pushSubscribed, setPushSubscribed] = useState<boolean>(Boolean(snapshot.pushSubscribed));
   const [pushBusy, setPushBusy] = useState(false);
   const [pushFeedback, setPushFeedback] = useState<string | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateMsg, setUpdateMsg] = useState<string | null>(null);
   const pushSupport = getPushSupportState();
 
   useEffect(() => {
@@ -840,6 +844,50 @@ export function SettingsModal({
                 )}
               </div>
             )}
+
+            {/* Manual Refresh & Update Check (essential for standalone iOS Home Screen PWA with no address bar) */}
+            <div
+              className="rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2"
+              style={{ backgroundColor: 'var(--bg-muted)', border: '1px solid var(--border-warm)' }}
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-semibold truncate">
+                  {t(lang, `刷新与版本检查（${APP_VERSION}）`, `Reload & Updates (${APP_VERSION})`)}
+                </p>
+                <p className="text-[11px] truncate" style={{ color: 'var(--ink-soft)' }}>
+                  {updateMsg ?? t(lang, '主屏无地址栏时，随时一键刷新获取最新功能', 'Refresh anytime inside Home Screen PWA')}
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={checkingUpdate}
+                  onClick={async () => {
+                    setCheckingUpdate(true);
+                    const res = await checkForAppUpdate();
+                    setCheckingUpdate(false);
+                    setUpdateMsg(
+                      res.hasUpdate && res.latestVersion
+                        ? t(lang, `发现新版本 ${res.latestVersion}，点右侧立即刷新`, `New ${res.latestVersion} ready — tap Reload`)
+                        : t(lang, `当前已是最新版（${APP_VERSION}）✓`, `Up to date (${APP_VERSION}) ✓`)
+                    );
+                  }}
+                  className="min-h-[34px] px-2.5 rounded-xl text-xs font-medium cursor-pointer disabled:opacity-55"
+                  style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-soft)', border: '1px solid var(--border-warm)' }}
+                >
+                  {checkingUpdate ? t(lang, '检查中…', 'Checking…') : t(lang, '查更新', 'Check')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void reloadToLatestVersion()}
+                  className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-xl text-xs font-semibold cursor-pointer"
+                  style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>{t(lang, '刷新', 'Reload')}</span>
+                </button>
+              </div>
+            </div>
 
             {!confirmForget ? (
               <button
