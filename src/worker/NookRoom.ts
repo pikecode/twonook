@@ -230,10 +230,12 @@ const VALID_EXCHANGE_MOODS = new Set<DailyExchangeMoodId>(['warm', 'tired', 'gra
 const VALID_VOICE_MIMES = new Set([
   'audio/webm',
   'audio/mp4',
+  'audio/m4a',
   'audio/mpeg',
   'audio/ogg',
   'audio/aac',
   'audio/x-m4a',
+  'audio/wav',
 ]);
 const VALID_PHOTO_MIMES = new Set(['image/webp', 'image/jpeg', 'image/png']);
 const MAX_VOICE_B64_LEN = 260_000;

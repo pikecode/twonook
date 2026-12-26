@@ -4,6 +4,7 @@ export type ClientEnvKind =
   | 'wechat_ios'
   | 'wechat_android'
   | 'ios_safari'
+  | 'ios_other_browser'
   | 'android_browser'
   | 'desktop_safari'
   | 'desktop_chromium';
@@ -15,10 +16,11 @@ export function detectClientEnv(uaInput?: string): ClientEnvKind {
   const isWechat = /micromessenger/.test(ua);
   const isIos = /iphone|ipad|ipod/.test(ua) || (/macintosh/.test(ua) && typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1);
   const isAndroid = /android/.test(ua);
+  const isNonSafariIosBrowser = /crios|fxios|edgios|opios|quark|ucbrowser|baiduboxapp|qqbrowser|sogou/.test(ua);
   const isSafari = /safari/.test(ua) && !/chrome|crios|edg|firefox|fxios/.test(ua);
 
   if (isWechat) return isIos ? 'wechat_ios' : 'wechat_android';
-  if (isIos) return 'ios_safari';
+  if (isIos) return isNonSafariIosBrowser ? 'ios_other_browser' : 'ios_safari';
   if (isAndroid) return 'android_browser';
   if (isSafari) return 'desktop_safari';
   return 'desktop_chromium';
@@ -86,9 +88,18 @@ export function getMicPermissionGuide(env: ClientEnvKind, lang: Lang): Permissio
         return {
           title: 'How to enable Microphone in Safari (iPhone)',
           steps: [
-            'Tap the icon on the left side of the address bar (“AA” or settings icon) → Website Settings → Microphone → Allow.',
-            'If still blocked: iPhone Settings → Safari → Microphone → Ask / Allow, then return and tap Retry.',
+            'Check BOTH switches: ① Address bar left icon → Website Settings → Microphone → Allow; ② iPhone Settings → Apps → Safari → Microphone → Allow.',
+            'After changing settings, tap “Refresh page” below so iOS Safari reloads the new permission.',
           ],
+        };
+      case 'ios_other_browser':
+        return {
+          title: 'How to enable Microphone in this iPhone browser',
+          steps: [
+            'Open iPhone Settings → Privacy & Security → Microphone → turn ON this browser app (e.g. Chrome/Edge/Quark), then tap “Refresh page” below.',
+            'If it still blocks recording, copy the room link and open it in iPhone Safari for the best mic compatibility.',
+          ],
+          canSuggestExternalBrowser: true,
         };
       case 'android_browser':
         return {
@@ -140,9 +151,18 @@ export function getMicPermissionGuide(env: ClientEnvKind, lang: Lang): Permissio
       return {
         title: 'iPhone Safari 怎么开启麦克风？',
         steps: [
-          '点地址栏左侧的「大小 / 设置」图标 →「网站设置」→「麦克风」改为「允许」。',
-          '若仍无法录音：打开手机「设置 → App → Safari 浏览器 → 麦克风」设为允许，回来点重新检测即可。',
+          '请确认两处都已设为「允许」：① 地址栏左侧「大小 / 设置」→「网站设置」→「麦克风」→ 允许；② 手机「设置 → App → Safari 浏览器 → 麦克风」→ 允许。',
+          '改完系统设置后，点下方「刷新当前页」让 Safari 重新读取权限（不会丢失当前角落）。',
         ],
+      };
+    case 'ios_other_browser':
+      return {
+        title: 'iPhone 第三方浏览器（Chrome / Edge / 夸克等）怎么开麦克风？',
+        steps: [
+          '打开手机「设置 → 隐私与安全性 → 麦克风」→ 开启当前浏览器 App，回来点下方「刷新当前页」。',
+          '若仍无法录音，可点下方复制链接到系统「Safari 浏览器」打开，麦克风兼容性最稳。',
+        ],
+        canSuggestExternalBrowser: true,
       };
     case 'android_browser':
       return {
@@ -193,10 +213,11 @@ export function getCameraPermissionGuide(env: ClientEnvKind, lang: Lang): Permis
           canSuggestExternalBrowser: true,
         };
       case 'ios_safari':
+      case 'ios_other_browser':
         return {
-          title: 'How to enable Camera in Safari (iPhone)',
+          title: 'How to enable Camera in your iPhone browser',
           steps: [
-            'Tap the icon on the left of the address bar → Website Settings → Camera → Allow.',
+            'Check iPhone Settings → Privacy & Security → Camera (or Safari Website Settings) → Allow.',
             'If you prefer not to grant camera access, tap “Choose from Album” directly.',
           ],
         };
@@ -238,10 +259,11 @@ export function getCameraPermissionGuide(env: ClientEnvKind, lang: Lang): Permis
         canSuggestExternalBrowser: true,
       };
     case 'ios_safari':
+    case 'ios_other_browser':
       return {
-        title: 'iPhone Safari 怎么开启相机权限？',
+        title: 'iPhone 浏览器怎么开启相机权限？',
         steps: [
-          '点地址栏左侧的「大小 / 设置」图标 →「网站设置」→「相机」改为「允许」。',
+          '请在 Safari 地址栏「网站设置」或手机「设置 → 隐私与安全性 → 相机」中设为允许。',
           '若不想开启相机权限，直接点「从相册选一张」即可通过系统相册安全选图。',
         ],
       };

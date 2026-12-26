@@ -51,6 +51,8 @@ class TwoNookAudioEngine {
   private playSeq = 0;
   private stateListeners = new Set<(running: boolean) => void>();
   private visibilityBound = false;
+  private recordingMode = false;
+  private pausedForRecording = false;
 
   public onStateChange(listener: (running: boolean) => void): () => void {
     this.stateListeners.add(listener);
@@ -70,6 +72,7 @@ class TwoNookAudioEngine {
   }
 
   private assertPlaybackAudioSession(): void {
+    if (this.recordingMode) return;
     try {
       const nav = navigator as Navigator & { audioSession?: { type: string } };
       if (nav.audioSession) {
@@ -77,6 +80,34 @@ class TwoNookAudioEngine {
       }
     } catch {
       // Unsupported browser
+    }
+  }
+
+  /**
+   * Switches iOS Safari AudioSession between 'play-and-record' and 'playback'
+   * and pauses background <audio> while recording so getUserMedia({ audio: true })
+   * is never blocked by output-only AVAudioSession mode on iOS 17+.
+   */
+  public setRecordingMode(active: boolean): void {
+    this.recordingMode = active;
+    try {
+      const nav = navigator as Navigator & { audioSession?: { type: string } };
+      if (nav.audioSession) {
+        nav.audioSession.type = active ? 'play-and-record' : 'playback';
+      }
+    } catch {
+      // Unsupported browser
+    }
+    if (active) {
+      if (this.audioEl && !this.audioEl.paused) {
+        this.pausedForRecording = true;
+        this.audioEl.pause();
+      }
+    } else if (this.pausedForRecording) {
+      this.pausedForRecording = false;
+      if (this.isPlaying && !this.muted && this.audioEl && this.audioEl.paused) {
+        void this.audioEl.play().catch(() => {});
+      }
     }
   }
 

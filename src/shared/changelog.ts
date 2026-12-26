@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.26.3';
+export const APP_VERSION = 'v2.26.4';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,20 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.26.4',
+    date: '2026-12-26',
+    titleZh: '修复 iPhone 浏览器已允许麦克风但黑胶留声机仍无法录音问题',
+    titleEn: 'Fix iOS Microphone Recording After AudioSession Playback Mode',
+    itemsZh: [
+      '修复 iOS 17+ Safari 在开启白噪音/音效后 `navigator.audioSession.type = "playback"` 阻塞麦克风录音的问题：点击录音时自动切至 `play-and-record` 并暂停背景音轨，录完自动无缝恢复。',
+      '将 `MediaRecorder` 初始化与权限申请解耦并增加 3 级参数回退（兼容 iOS `audio/mp4`），精确展示系统错误码，并在引导卡新增「刷新当前页使权限生效」与 iOS 第三方浏览器指引。',
+    ],
+    itemsEn: [
+      'Switches iOS `navigator.audioSession.type` from `playback` to `play-and-record` during voice vinyl recording and pauses background audio so iOS 17+ never blocks `getUserMedia`.',
+      'Separates `getUserMedia` from `MediaRecorder` construction with 3-tier Safari-safe fallbacks, shows diagnostic error tags, and adds a 1-tap refresh button after changing browser permissions.',
+    ],
+  },
   {
     version: 'v2.26.3',
     date: '2026-12-26',
