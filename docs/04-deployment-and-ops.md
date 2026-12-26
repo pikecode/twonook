@@ -85,6 +85,13 @@ npm run build && npx wrangler deploy
 
 ## 3. 日常迭代发布标准流水线（Checklist）
 
+### v2.26.3 生产发布记录
+
+2026-12-26 09:50（北京时间），Worker `twonook` 由 v2.26.2 的 `cf136d08-8b06-470b-a6f5-ca14b37704cf` 切换至 `be5e4db6-b7a6-4051-817c-1be43a692655`（业务提交 `59b2d45`），承接 100% 流量。`wrangler.jsonc` 迁移未改动。
+
+- 修复跨版切换瞬间 `vite:preloadError` 节流期内误调 `event.preventDefault()` 导致懒加载返回 `undefined`（`evaluating 'e.LandingView'`）的缺陷，并将 `reloadFreshPage`、`reloadToLatestVersion` 及错误页按钮升级为清理静态缓存 + 更新 SW + `?_r=` 穿透缓存重载。
+- 发布前通过 `npm run build && npm run test:unit`（19/19 单测通过）；发布后核验 `https://twonook.com` 与 `https://www.twonook.com` `/api/health` 返回 `version: "v2.26.3"`，首页 HTML、入口脚本 `/assets/index-C3o5N14Q.js`、`/assets/LandingView-DudmfG4D.js`、样式与 `/sw.js` 均与本地构建逐字节 SHA-256 一致。
+
 ### v2.26.2 生产发布记录
 
 2026-12-26 09:44（北京时间），Worker `twonook` 由 v2.26.1 的 `79713a05-8e18-4817-acba-30a9679f58d8` 切换至 `cf136d08-8b06-470b-a6f5-ca14b37704cf`（业务提交 `f7e5b4f`），承接 100% 流量。`wrangler.jsonc` 迁移未改动。
