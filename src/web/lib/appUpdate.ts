@@ -30,15 +30,40 @@ export async function checkForAppUpdate(): Promise<AppUpdateCheckResult> {
 }
 
 export async function reloadToLatestVersion(): Promise<void> {
+  const tasks: Promise<unknown>[] = [];
   try {
+    if ('caches' in window) {
+      tasks.push(
+        caches
+          .keys()
+          .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+          .catch(() => {})
+      );
+    }
     if ('serviceWorker' in navigator) {
-      const reg = await navigator.serviceWorker.getRegistration('/sw.js');
-      if (reg) await reg.update().catch(() => {});
+      tasks.push(
+        navigator.serviceWorker
+          .getRegistrations()
+          .then((regs) => Promise.all(regs.map((r) => r.update().catch(() => {}))))
+          .catch(() => {})
+      );
     }
   } catch {
     // ignore
   }
-  window.location.reload();
+  if (tasks.length > 0) {
+    await Promise.race([
+      Promise.all(tasks),
+      new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
+    ]);
+  }
+  try {
+    const nextUrl = new URL(window.location.href);
+    nextUrl.searchParams.set('_r', String(Date.now()));
+    window.location.replace(nextUrl.toString());
+  } catch {
+    window.location.reload();
+  }
 }
 
 /**
