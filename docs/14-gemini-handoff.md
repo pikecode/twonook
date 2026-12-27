@@ -1,8 +1,8 @@
 # Gemini 新窗口接手说明
 
-## v2.27.1 开发交接 · 2026-12-27
+## v2.27.2 开发交接 · 2026-12-27
 
-线上版本为 v2.27.1，业务提交 `d705f97`。新年主题按北京时间在 1 月 4 日自动结束。见 [节日规则](03-system-architecture.md#v2271-节日规则) 和 [生产发布记录](04-deployment-and-ops.md#v2271-生产发布记录)。四栏已恢复。设备授权与提醒、录音、找回、同步和指标变更见 [架构补充](03-system-architecture.md)。下方是各版本历史快照，不用于判断当前生产版本。
+线上版本为 v2.27.2，业务提交 `ba5d02a`。弱网启动与预加载见 [启动与刷新约定](07-adrs-and-pitfalls.md#adr-19-区分等待和加载失败)。新年主题按北京时间在 1 月 4 日自动结束。见 [节日规则](03-system-architecture.md#v2271-节日规则) 和 [生产发布记录](04-deployment-and-ops.md#v2272-生产发布记录)。四栏已恢复。设备授权与提醒、录音、找回、同步和指标变更见 [架构补充](03-system-architecture.md)。下方是各版本历史快照，不用于判断当前生产版本。
 
 交接整理于 2026-12-23。工作目录为 `/Users/ompeak/work/cloudflare/twonook`，远端为 `pikecode/twonook`，分支为 `main`。整理前已执行 `git fetch origin`，本地与远端一致，工作区干净。以下线上状态来自 12 月 18 日发布验收，本次未重新检查 Cloudflare。
 
