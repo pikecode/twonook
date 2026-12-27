@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { t } from '@shared/i18n';
 import type { Lang } from '@shared/protocol';
+import { PageLoading } from './components/PageLoading';
 import { ModalLoadingFallback } from './components/ModalLoadingFallback';
 import { useAppUpdateCheck } from '@web/lib/appUpdate';
 import {
@@ -132,18 +133,7 @@ export function App() {
   };
 
   const loadingFallback = (
-    <div className="min-h-screen flex flex-col items-center justify-center gap-3 px-4">
-      <div
-        className="w-12 h-12 rounded-2xl flex items-center justify-center animate-pulse"
-        style={{ backgroundColor: 'var(--sage-soft)' }}
-      >
-        <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-          <path d="M7 25V14C7 9.03 11.03 5 16 5C20.97 5 25 9.03 25 14V25" stroke="var(--sage)" strokeWidth="2.2" strokeLinecap="round" />
-          <path d="M5 25H27" stroke="var(--terracotta)" strokeWidth="2.4" strokeLinecap="round" />
-          <path d="M16 5V25M7 15H25" stroke="var(--sage)" strokeWidth="1.6" opacity="0.5" />
-        </svg>
-      </div>
-    </div>
+    <PageLoading lang={lang} onBackHome={roomId || isAdminFeedback ? navigateHome : undefined} />
   );
 
   const updateBanner = appUpdate.availableVersion ? (

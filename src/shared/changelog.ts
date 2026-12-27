@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.27.1';
+export const APP_VERSION = 'v2.27.2';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,18 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.27.2',
+    date: '2026-12-27',
+    titleZh: '慢网下也可以等窗台打开',
+    titleEn: 'A gentler start on slow connections',
+    itemsZh: [
+      '下载较慢或后台预加载失败时，不再自动刷新打断加载和输入。首页或进房等待较久时，可以继续等待或重试，进房时也可以返回首页。',
+    ],
+    itemsEn: [
+      'Slow downloads and failed background preloads no longer interrupt your typing. Wait or retry if the home or room page takes longer than usual, or go back home while opening a nook.',
+    ],
+  },
   {
     version: 'v2.27.1',
     date: '2026-12-27',

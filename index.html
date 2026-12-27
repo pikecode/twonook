@@ -44,7 +44,8 @@
       .tn-boot-txt{font-size:13px;opacity:.65;letter-spacing:.02em}
       .tn-boot-rescue{display:none;flex-direction:column;align-items:center;gap:10px;margin-top:8px;padding:0 24px;text-align:center}
       .tn-boot-rescue p{margin:0;font-size:12px;opacity:.7;line-height:1.5}
-      .tn-boot-btn{min-height:42px;padding:0 20px;border-radius:999px;border:0;background:#4D6D5E;color:#FCF9F4;font-size:13px;font-weight:600;cursor:pointer}
+      .tn-boot-rescue a{color:inherit;font-size:14px;line-height:44px}
+      .tn-boot-btn{min-height:44px;padding:0 20px;border-radius:999px;border:0;background:#4D6D5E;color:#FCF9F4;font-size:13px;font-weight:600;cursor:pointer}
       @keyframes tn-pulse{0%,100%{transform:scale(1);opacity:.92}50%{transform:scale(1.05);opacity:.72}}
     </style>
     <script>
@@ -117,7 +118,7 @@
   </head>
   <body>
     <div id="root">
-      <div class="tn-boot" aria-busy="true">
+      <div class="tn-boot">
         <div class="tn-boot-badge" aria-hidden="true">
           <svg width="26" height="26" viewBox="0 0 32 32" fill="none">
             <path d="M7 25V14C7 9.03 11.03 5 16 5C20.97 5 25 9.03 25 14V25" stroke="#3D5B4D" stroke-width="2.2" stroke-linecap="round"/>
@@ -127,69 +128,64 @@
         </div>
         <div class="tn-boot-txt">TwoNook · 正在点亮窗台…</div>
         <div id="tn-boot-rescue" class="tn-boot-rescue">
-          <p>页面加载比平时慢了点，可能是旧版本缓存未刷新（刷新不会丢失你的角落记录）。</p>
-          <button type="button" class="tn-boot-btn" onclick="window.__twonookRescueReload && window.__twonookRescueReload()">重新点亮窗台</button>
+          <p role="status"></p>
+          <button type="button" class="tn-boot-btn">重试加载</button>
+          <a href="/">返回首页</a>
         </div>
       </div>
     </div>
     <script>
       (function () {
-        function rescueReload() {
-          var go = function () {
-            var u = new URL(location.href);
-            u.searchParams.set('_r', String(Date.now()));
-            location.replace(u.toString());
-          };
-          var tasks = [];
-          try {
-            if ('caches' in window) {
-              tasks.push(
-                caches
-                  .keys()
-                  .then(function (ks) {
-                    return Promise.all(ks.map(function (k) { return caches.delete(k); }));
-                  })
-                  .catch(function () {})
-              );
-            }
-            if ('serviceWorker' in navigator) {
-              tasks.push(
-                navigator.serviceWorker
-                  .getRegistrations()
-                  .then(function (rs) {
-                    return Promise.all(rs.map(function (r) { return r.update().catch(function () {}); }));
-                  })
-                  .catch(function () {})
-              );
-            }
-          } catch (e) {}
-          if (tasks.length === 0) {
-            go();
-            return;
-          }
-          var done = false;
-          var finish = function () {
-            if (done) return;
-            done = true;
-            go();
-          };
-          Promise.all(tasks).finally(finish);
-          window.setTimeout(finish, 1200);
+        var rescue = document.getElementById('tn-boot-rescue');
+        var note = rescue.querySelector('p');
+        var retry = rescue.querySelector('button');
+        var home = rescue.querySelector('a');
+        var zh = /^zh/i.test(navigator.language);
+        try {
+          var lang = localStorage.getItem('twonook:lang:v1');
+          if (lang) zh = lang === 'zh';
+        } catch (e) {}
+        if (!zh) {
+          document.querySelector('.tn-boot-txt').textContent = 'TwoNook · Opening your nook…';
+          retry.textContent = 'Try again';
+          home.textContent = 'Back home';
         }
-        window.__twonookRescueReload = rescueReload;
-        window.setTimeout(function () {
-          if (window.__TWONOOK_MOUNTED__) return;
-          var guardKey = 'twonook:boot-rescue-at';
-          var last = 0;
-          try { last = Number(sessionStorage.getItem(guardKey) || '0'); } catch (e) {}
-          if (Date.now() - last > 30000) {
-            try { sessionStorage.setItem(guardKey, String(Date.now())); } catch (e) {}
-            rescueReload();
+        if (location.pathname === '/') home.hidden = true;
+
+        function showHelp(failed) {
+          if (!rescue.isConnected || window.__TWONOOK_MOUNTED__) return;
+          note.textContent = navigator.onLine === false
+            ? (zh ? '网络已断开，连接后可以重试。' : 'You’re offline. Reconnect and try again.')
+            : failed
+            ? (zh ? '页面没有加载成功，请检查网络后重试。' : 'The page could not load. Check your connection and try again.')
+            : (zh ? '加载比平时慢，可以继续等待，也可以重试。' : 'This is taking longer than usual. You can wait or try again.');
+          rescue.style.display = 'flex';
+        }
+
+        function retryPage() {
+          var u = new URL(location.href);
+          u.searchParams.set('_r', String(Date.now()));
+          location.replace(u.toString());
+        }
+        retry.addEventListener('click', retryPage);
+        // A slow download can still succeed. Never cancel it just because time elapsed.
+        var timer = window.setTimeout(function () { showHelp(false); }, 6500);
+        function entryFailed(event) {
+          var el = event.target;
+          if (!el || el.tagName !== 'SCRIPT' || el.type !== 'module' || window.__TWONOOK_MOUNTED__) return;
+          window.clearTimeout(timer);
+          // Stale HTML may reference a retired entry. One fresh navigation is enough,
+          // even in a WebView where reading or writing sessionStorage fails.
+          if (navigator.onLine !== false && !new URL(location.href).searchParams.has('_r')) {
+            retryPage();
             return;
           }
-          var el = document.getElementById('tn-boot-rescue');
-          if (el) el.style.display = 'flex';
-        }, 6500);
+          showHelp(true);
+        }
+        window.addEventListener('error', entryFailed, true);
+        window.addEventListener('load', function () {
+          window.removeEventListener('error', entryFailed, true);
+        }, { once: true });
       })();
     </script>
     <script type="module" src="/src/web/main.tsx"></script>

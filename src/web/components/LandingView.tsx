@@ -122,7 +122,7 @@ export function LandingView({
   // Warm the personal key / cloud vault modal in idle time so tapping "Recover" opens instantly.
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void import('./NookVaultModal');
+      void import('./NookVaultModal').catch(() => {});
     }, 1400);
     return () => window.clearTimeout(timer);
   }, []);
@@ -176,7 +176,7 @@ export function LandingView({
   // Warm up RoomView right after Landing paints so entering/creating a nook is instant
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void import('./RoomView');
+      void import('./RoomView').catch(() => {});
     }, 700);
     return () => window.clearTimeout(timer);
   }, []);

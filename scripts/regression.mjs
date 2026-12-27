@@ -143,6 +143,80 @@ async function page(noSocket = false) {
 }
 const tap = (p, text) => p.getByText(text, { exact: true }).filter({ visible: true }).first().tap();
 const submit = (p) => p.locator('form button[type=submit]:visible').first().tap();
+// Exercise the built Vite entry and lazy routes, using an isolated browser for each stall.
+async function verifyBootRecovery() {
+  const landing = await page();
+  try {
+    let navigations = 0;
+    landing.on('request', r => { if (r.isNavigationRequest()) navigations++; });
+    await landing.route('**/assets/RoomView-*.js', route => route.abort());
+    const failed = landing.waitForEvent('requestfailed', r => r.url().includes('/RoomView-'));
+    await landing.goto(root);
+    await landing.getByText('随个代号').first().waitFor();
+    const name = landing.locator('form input').first();
+    await name.fill('小满');
+    await failed;
+    await delay(1500);
+    assert.equal(navigations, 1);
+    assert.equal(await name.inputValue(), '小满');
+  } finally {
+    await landing.context().close();
+  }
+
+  await Promise.all(['entry', 'stale', 'home', 'room', 'join'].map(async (scenario) => {
+    const p = await page();
+    let loads = 0;
+    let release;
+    const waitForNetwork = new Promise(resolve => { release = resolve; });
+    const files = { entry: 'index', stale: 'index', home: 'LandingView', room: 'RoomView', join: 'JoinRoomView' };
+    const path = ['room', 'join'].includes(scenario) ? '/r/testboot?from=invite#anchor' : '/';
+    p.on('request', request => { if (request.isNavigationRequest()) loads++; });
+    await p.addInitScript(({ restricted }) => {
+      if (restricted) Object.defineProperty(window, 'sessionStorage', { get() { throw Error('blocked'); } });
+      if (!localStorage.getItem('twonook:room-profile:v1:other001')) {
+        localStorage.setItem('twonook:room-profile:v1:other001', 'test-seat-marker');
+      }
+    }, { restricted: scenario === 'entry' || scenario === 'stale' });
+    await p.route('**/api/rooms/testboot', route => route.fulfill({json:{exists:false}}));
+    await p.route('**/assets/' + files[scenario] + '-*.js', async route => {
+      if (scenario === 'stale' && loads <= 2) return route.fulfill({status:404,body:'retired'});
+      if (loads === 1) await waitForNetwork;
+      await route.continue().catch(() => {});
+    });
+    try {
+      await p.goto(root + path, { waitUntil: 'commit' });
+      const retry = p.getByRole('button', { name: '重试加载', exact: true });
+      await retry.waitFor({ timeout: 12000 });
+      assert.equal(loads, scenario === 'stale' ? 2 : 1, scenario);
+      // Check that retrying cannot delete an existing local seat.
+      await p.evaluate(() => localStorage.setItem('twonook:room-profile:v1:other001', 'retained'));
+      if (scenario === 'join') {
+        await tap(p, '返回首页');
+      } else if (scenario !== 'entry') {
+        const navigation = p.waitForEvent('request', r => r.isNavigationRequest());
+        await retry.click();
+        const url = new URL((await navigation).url());
+        assert.equal(url.pathname, path.split('?')[0]);
+        assert.ok(url.searchParams.has('_r'));
+        if (scenario === 'room') assert.equal(url.searchParams.get('from'), 'invite');
+      }
+      release();
+      if (scenario === 'room') {
+        await p.waitForFunction(() => location.hash === '#anchor' && !location.search.includes('_r=') &&
+          !document.querySelector('.tn-boot'));
+      } else {
+        await p.getByText('随个代号').first().waitFor();
+      }
+      assert.equal(await p.evaluate(() => localStorage.getItem('twonook:room-profile:v1:other001')), 'retained');
+      assert.equal(loads, ({ entry:1, stale:3, home:2, room:2, join:1 })[scenario], scenario);
+    } finally {
+      release();
+      await p.context().close();
+    }
+  }));
+  console.log('✓ slow entry, denied sessionStorage, retired entry, lazy route retries and seat retention');
+}
+
 async function create(p, quiz = false) {
   await p.goto(root);
   await p.getByText('随个代号').waitFor();
@@ -2550,6 +2624,7 @@ try {
   const legacy = process.argv.includes('--upgrade') ? await seedLegacyRoom() : null;
   await start(process.cwd());
   if (legacy) await verifyUpgrade(legacy);
+  await verifyBootRecovery();
   await verifySeats();
   await verifyAlias();
   await verifyPersonalKey({ page, tap, post, root, capture });

@@ -70,6 +70,7 @@ import type { RemoteCursorState } from './DoodleWallPanel';
 import { isSession } from '@shared/personalKey';
 import type { JoinIdentity } from './JoinRoomView';
 import { NextActionBanner } from './NextActionBanner';
+import { PageLoading } from './PageLoading';
 import { ModalLoadingFallback } from './ModalLoadingFallback';
 import { NookSwitcher } from './NookSwitcher';
 import { NudgeStageOverlay } from './NudgeAnimations';
@@ -1205,19 +1206,19 @@ export function RoomView({
   useEffect(() => {
     if (!snapshot || !selfId) return;
     const t1 = window.setTimeout(() => {
-      void import('./BlindPromptPanel');
-      void import('./DoodleWallPanel');
-      void import('./FocusTimerCard');
-      void import('./MemoryTimeline');
-      void import('./PolaroidGalleryWall');
-      void import('./BucketListCard');
-      void import('./TimeCapsuleCard');
+      void import('./BlindPromptPanel').catch(() => {});
+      void import('./DoodleWallPanel').catch(() => {});
+      void import('./FocusTimerCard').catch(() => {});
+      void import('./MemoryTimeline').catch(() => {});
+      void import('./PolaroidGalleryWall').catch(() => {});
+      void import('./BucketListCard').catch(() => {});
+      void import('./TimeCapsuleCard').catch(() => {});
     }, 900);
     const t2 = window.setTimeout(() => {
-      void import('./RoomModals');
-      void import('./InviteShareModal');
-      void import('./CatCompanionModal');
-      void import('./NookVaultModal');
+      void import('./RoomModals').catch(() => {});
+      void import('./InviteShareModal').catch(() => {});
+      void import('./CatCompanionModal').catch(() => {});
+      void import('./NookVaultModal').catch(() => {});
     }, 2000);
     return () => {
       window.clearTimeout(t1);
@@ -1391,16 +1392,7 @@ export function RoomView({
         : error?.message ?? null;
 
     return (
-      <Suspense
-        fallback={
-          <div className="min-h-screen flex items-center justify-center px-5">
-            <div
-              className="w-12 h-12 rounded-2xl flex items-center justify-center animate-pulse"
-              style={{ backgroundColor: 'var(--sage-soft)' }}
-            />
-          </div>
-        }
-      >
+      <Suspense fallback={<PageLoading lang={lang} onBackHome={onBackHome} />}>
         <JoinRoomView
           roomId={roomId}
           lang={lang}

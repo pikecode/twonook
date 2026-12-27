@@ -1,6 +1,7 @@
 import { Component, StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { reloadToLatestVersion } from './lib/appUpdate';
 import { initPwaInstallCapture } from './lib/pwaInstall';
 import './index.css';
 
@@ -8,6 +9,8 @@ import './index.css';
 initPwaInstallCapture();
 
 const RELOAD_GUARD_KEY = 'twonook:chunk-reload-at';
+// Keep the guard even after removing the temporary query parameter from the address bar.
+const retriedNavigation = new URLSearchParams(location.search).has('_r');
 
 function isChunkLoadError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err ?? '');
@@ -28,6 +31,7 @@ function summarizeSafeError(err: unknown): string {
 }
 
 function reloadFreshPage(force = false, targetPath?: string): boolean {
+  if (!force && (retriedNavigation || !navigator.onLine)) return false;
   try {
     const now = Date.now();
     const prev = Number(sessionStorage.getItem(RELOAD_GUARD_KEY) || '0');
@@ -36,57 +40,12 @@ function reloadFreshPage(force = false, targetPath?: string): boolean {
   } catch {
     if (!force) return false;
   }
-  const navigate = () => {
-    try {
-      const nextUrl = targetPath
-        ? new URL(targetPath, window.location.origin)
-        : new URL(window.location.href);
-      nextUrl.searchParams.set('_r', String(Date.now()));
-      window.location.replace(nextUrl.toString());
-    } catch {
-      window.location.reload();
-    }
-  };
-  const tasks: Promise<unknown>[] = [];
-  if ('caches' in window) {
-    tasks.push(
-      caches
-        .keys()
-        .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
-        .catch(() => {})
-    );
-  }
-  if ('serviceWorker' in navigator) {
-    tasks.push(
-      navigator.serviceWorker
-        .getRegistrations()
-        .then((regs) => Promise.all(regs.map((r) => r.update().catch(() => {}))))
-        .catch(() => {})
-    );
-  }
-  if (tasks.length === 0) {
-    navigate();
-  } else {
-    let finished = false;
-    const go = () => {
-      if (finished) return;
-      finished = true;
-      navigate();
-    };
-    void Promise.all(tasks).finally(go);
-    window.setTimeout(go, 1200);
-  }
+  void reloadToLatestVersion(targetPath);
   return true;
 }
 
-window.addEventListener('vite:preloadError', (event) => {
-  // Only suppress Vite's error if we are actually triggering a reload; otherwise
-  // Vite's preload catch resolves to `undefined` and crashes lazy `.then(m => m.X)`.
-  if (reloadFreshPage(false)) {
-    event.preventDefault();
-  }
-});
-
+// Only recover imports that actually fail a render. Vite also reports speculative
+// prefetch failures here, and reloading on those would discard in-progress input.
 interface BoundaryState {
   failed: boolean;
   isChunkError: boolean;
@@ -123,12 +82,12 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, BoundaryState>
             <div className="nook-card rounded-[24px] p-6 max-w-sm w-full space-y-4">
               <img src="/icon.svg" alt="TwoNook" className="w-12 h-12 rounded-2xl mx-auto" />
               <h1 className="font-serif-editorial text-xl font-semibold">
-                {isZh ? '页面刚刚更新了' : 'A newer version is ready'}
+                {isZh ? '页面没能加载完成' : 'The page couldn’t finish loading'}
               </h1>
               <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
                 {isZh
-                  ? 'TwoNook 刚发布了新版本，点下面按钮刷新即可恢复正常。'
-                  : 'TwoNook just updated. Tap below to reload the latest version.'}
+                  ? '请检查网络后重试。本机保存的角落和座位会保留。'
+                  : 'Check your connection and try again. Your saved nooks and seats will stay on this device.'}
               </p>
               <button
                 type="button"
@@ -136,8 +95,13 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, BoundaryState>
                 className="w-full min-h-[46px] rounded-2xl text-sm font-semibold cursor-pointer"
                 style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
               >
-                {isZh ? '刷新进入最新版本' : 'Reload latest version'}
+                {isZh ? '重试加载' : 'Try again'}
               </button>
+              {location.pathname !== '/' && (
+                <button type="button" className="min-h-[44px] text-sm cursor-pointer" onClick={() => reloadFreshPage(true, '/')}>
+                  {isZh ? '返回首页' : 'Back home'}
+                </button>
+              )}
             </div>
           </div>
         );

@@ -33,14 +33,14 @@ export async function checkForAppUpdate(): Promise<AppUpdateCheckResult> {
   }
 }
 
-export async function reloadToLatestVersion(): Promise<void> {
+export async function reloadToLatestVersion(targetPath?: string): Promise<void> {
   const tasks: Promise<unknown>[] = [];
   try {
     if ('caches' in window) {
       tasks.push(
         caches
           .keys()
-          .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+          .then((keys) => Promise.all(keys.filter((k) => k.startsWith('twonook-static-')).map((k) => caches.delete(k))))
           .catch(() => {})
       );
     }
@@ -62,7 +62,7 @@ export async function reloadToLatestVersion(): Promise<void> {
     ]);
   }
   try {
-    const nextUrl = new URL(window.location.href);
+    const nextUrl = new URL(targetPath ?? window.location.href, window.location.origin);
     nextUrl.searchParams.set('_r', String(Date.now()));
     window.location.replace(nextUrl.toString());
   } catch {
