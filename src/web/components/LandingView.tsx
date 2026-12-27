@@ -662,7 +662,7 @@ export function LandingView({
               {showFormCard && (cardMode !== 'create' ? (
                 <form onSubmit={(e) => void handleJoinByCode(e)} className="space-y-3.5 pt-1">
                   {recovering && (<>
-                    <p className="text-sm">{t(lang, '用专属名和个人密码，一次找回已关联的座位。', 'Recover linked seats with your personal name and password.')}</p>
+                    <p className="text-sm">{t(lang, '用绑定邮箱或专属名，找回已关联的角落。', 'Recover linked nooks with your email or name and password.')}</p>
                     <button type="button" onClick={() => setShowVault(true)}
                       className="w-full min-h-[44px] rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
                       style={{ color: 'var(--on-sage)', backgroundColor: 'var(--sage-fill)' }}>
@@ -1001,8 +1001,8 @@ export function LandingView({
               <p className="text-[11px] text-center leading-relaxed" style={{ color: 'var(--ink-faint)' }}>
                 {t(
                   lang,
-                  '免下载免注册 · 默认保留 90 天，随时可安静关闭角落',
-                  'No app or signup · Kept for 90 quiet days, close anytime'
+                  '约 90 天无互动后清理，主动关闭后 7 天清理',
+                  'Cleared after about 90 quiet days, or 7 days after closing'
                 )}
               </p>
                 </form>

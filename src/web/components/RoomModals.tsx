@@ -8,7 +8,7 @@ import { isSession } from '@shared/personalKey';
 import { checkForAppUpdate, reloadToLatestVersion } from '@web/lib/appUpdate';
 import { getPwaInstallSteps, usePwaInstallGuide } from '@web/lib/pwaInstall';
 import {
-  disableRoomWebPush,
+  roomPushSettings,
   enableRoomWebPush,
   fetchPushConfig,
   getPushSupportState,
@@ -199,7 +199,11 @@ export function SettingsModal({
     enabled: false,
     publicKey: null,
   });
-  const [pushSubscribed, setPushSubscribed] = useState<boolean>(Boolean(snapshot.pushSubscribed));
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [hasPush, setHasPush] = useState(false);
+  const [confirmAll, setConfirmAll] = useState(false);
+  const [pushCheck, setPushCheck] = useState<'checking' | 'ready' | 'error'>('checking');
+  const [pushRefresh, setPushRefresh] = useState(0);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushFeedback, setPushFeedback] = useState<string | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -207,8 +211,19 @@ export function SettingsModal({
   const pushSupport = getPushSupportState();
 
   useEffect(() => {
-    setPushSubscribed(Boolean(snapshot.pushSubscribed));
-  }, [snapshot.pushSubscribed]);
+    if (!pushConfig.enabled) return;
+    let cancelled = false;
+    setPushCheck('checking');
+    const roomId = snapshot.roomId;
+    void roomPushSettings({ roomId, memberId: selfId, seatToken: loadRoomProfile(roomId)?.seatToken }, 'status').then(res => {
+      if (cancelled) return;
+      setPushCheck(res ? 'ready' : 'error');
+      setPushSubscribed(Boolean(res?.subscribed));
+      setHasPush(Boolean(res?.hasAny));
+      if (res?.needsRenewal) setPushFeedback(t(lang, '请在本机重新开启提醒，确认设备归属。', 'Turn alerts back on to confirm this device.'));
+    });
+    return () => { cancelled = true; };
+  }, [pushConfig.enabled, snapshot.roomId, selfId, lang, pushRefresh]);
 
   useEffect(() => {
     let cancelled = false;
@@ -220,23 +235,25 @@ export function SettingsModal({
     };
   }, []);
 
-  const handleTogglePush = async () => {
+  const handleTogglePush = async (all = false) => {
     if (pushBusy) return;
     const prof = loadRoomProfile(snapshot.roomId);
     const seatToken = prof?.seatToken;
     setPushBusy(true);
+    setConfirmAll(false);
     setPushFeedback(null);
     try {
-      if (pushSubscribed) {
-        const res = await disableRoomWebPush({
+      if (pushSubscribed || all) {
+        const res = await roomPushSettings({
           roomId: snapshot.roomId,
           memberId: selfId,
           seatToken,
-        });
-        if (res.ok) {
+        }, all ? 'all' : 'unsubscribe');
+        if (res?.ok) {
           setPushSubscribed(false);
           if (res.snapshot) onSnapshotUpdated?.(res.snapshot, selfId);
-          setPushFeedback(t(lang, '已关闭本角落的离屏提醒', 'Off-screen alerts paused for this nook'));
+          setPushFeedback(all ? t(lang, '本角落所有设备的提醒已关闭。', 'Alerts off for all your devices in this nook.')
+            : t(lang, '已关闭本机在此角落的提醒。', 'Alerts off on this device for this nook.'));
         } else {
           setPushFeedback(t(lang, '关闭失败，请稍后再试', 'Could not pause right now, please retry'));
         }
@@ -245,13 +262,13 @@ export function SettingsModal({
           roomId: snapshot.roomId,
           memberId: selfId,
           seatToken,
-          vapidPublicKey: pushConfig.publicKey,
+          vapidPublicKey: pushConfig.publicKey, lang,
         });
         if (res.ok) {
           setPushSubscribed(true);
           if (res.snapshot) onSnapshotUpdated?.(res.snapshot, selfId);
           setPushFeedback(
-            t(lang, '已开启 ✓ 对方留纸条、录留声或寄信时会轻轻提醒你', 'Enabled ✓ You will get a gentle alert when your +1 leaves something')
+            t(lang, '已开启本机提醒，锁屏隐藏昵称和正文。', 'Alerts on for this device. Notifications hide names and message text.')
           );
         } else if (res.reason === 'denied') {
           setPushFeedback(
@@ -269,6 +286,7 @@ export function SettingsModal({
       }
     } finally {
       setPushBusy(false);
+      setPushRefresh(n => n + 1);
     }
   };
 
@@ -778,13 +796,13 @@ export function SettingsModal({
                     )}
                     <div className="min-w-0">
                       <p className="text-xs font-semibold truncate">
-                        {t(lang, '离屏温柔提醒（默认关闭）', 'Gentle Off-Screen Alerts')}
+                        {t(lang, '本机离屏提醒', 'Alerts on this device')}
                       </p>
-                      <p className="text-[11px] truncate" style={{ color: 'var(--ink-soft)' }}>
+                      <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
                         {t(
                           lang,
-                          '只在对方留纸条、录留声或寄信时轻提醒，绝不催打卡',
-                          'Only for partner notes, voice vinyls & letters — zero streak nags'
+                          '微碰、纸条、语音、照片、书信、默契与今晚小事。通知隐藏昵称和正文。',
+                          'Nudges, notes, voice, photos, letters, games and daily exchanges. Names and text stay hidden.'
                         )}
                       </p>
                     </div>
@@ -792,8 +810,8 @@ export function SettingsModal({
                   {pushSupport === 'supported' && (
                     <button
                       type="button"
-                      disabled={pushBusy}
-                      onClick={() => void handleTogglePush()}
+                      disabled={pushBusy || pushCheck === 'checking'}
+                      onClick={() => pushCheck === 'error' ? setPushRefresh(n => n + 1) : void handleTogglePush()}
                       className="min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-55"
                       style={{
                         backgroundColor: pushSubscribed ? 'var(--bg-card)' : 'var(--sage-fill)',
@@ -801,10 +819,11 @@ export function SettingsModal({
                         border: pushSubscribed ? '1px solid var(--border-warm)' : 'none',
                       }}
                     >
-                      {pushBusy
+                      {pushCheck === 'error' ? t(lang, '重试检查', 'Retry')
+                        : pushBusy || pushCheck === 'checking'
                         ? t(lang, '处理中…', 'Saving...')
                         : pushSubscribed
-                        ? t(lang, '已开启 · 关闭', 'On · Pause')
+                        ? t(lang, '关闭本机', 'Turn off here')
                         : t(lang, '开启提醒', 'Turn On')}
                     </button>
                   )}
@@ -837,6 +856,16 @@ export function SettingsModal({
                     )}
                   </p>
                 )}
+                {hasPush && (
+                  <div className="flex items-center gap-3">
+                    <button type="button" className="min-h-11 text-xs underline" disabled={pushBusy}
+                      onClick={() => confirmAll ? void handleTogglePush(true) : setConfirmAll(true)}>
+                      {confirmAll ? t(lang, '确认关闭本角落全部设备提醒', 'Confirm for all devices')
+                        : t(lang, '关闭我在此角落所有设备的提醒', 'Turn off alerts on all my devices for this nook')}
+                    </button>
+                    {confirmAll && <button type="button" className="min-h-11 text-xs" onClick={() => setConfirmAll(false)}>{t(lang,'取消','Cancel')}</button>}
+                  </div>
+                )}
                 {pushFeedback && (
                   <p role="status" className="text-[11px] leading-relaxed font-medium" style={{ color: 'var(--sage)' }}>
                     {pushFeedback}
@@ -867,7 +896,9 @@ export function SettingsModal({
                     const res = await checkForAppUpdate();
                     setCheckingUpdate(false);
                     setUpdateMsg(
-                      res.hasUpdate && res.latestVersion
+                      !res.latestVersion
+                        ? t(lang, '暂时无法核实版本，请稍后重试。', 'Could not verify the version. Please retry.')
+                        : res.hasUpdate
                         ? t(lang, `发现新版本 ${res.latestVersion}，点右侧立即刷新`, `New ${res.latestVersion} ready — tap Reload`)
                         : t(lang, `当前已是最新版（${APP_VERSION}）✓`, `Up to date (${APP_VERSION}) ✓`)
                     );

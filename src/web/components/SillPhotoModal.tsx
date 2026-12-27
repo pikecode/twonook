@@ -305,6 +305,7 @@ export function SillPhotoModal({
                 }}
               />
             </div>
+            {photos.length >= 4 && <p role="status" className="text-xs">{t(lang, '保存后，最早的一张照片将被替换。', 'Saving will replace the oldest photo.')}</p>}
             <div className="flex items-center gap-2">
               <button
                 type="button"

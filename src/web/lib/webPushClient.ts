@@ -1,11 +1,7 @@
 import type { RoomSnapshot } from '@shared/protocol';
 import { isIosBrowser, isStandaloneMode, isWechatBrowser } from './pwaInstall';
 
-export type PushSupportState =
-  | 'supported'
-  | 'needs_ios_homescreen'
-  | 'wechat_unsupported'
-  | 'unsupported';
+export type PushSupportState = 'supported' | 'needs_ios_homescreen' | 'wechat_unsupported' | 'unsupported';
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -28,7 +24,9 @@ export function getPushSupportState(uaInput?: string, standaloneOverride?: boole
     'serviceWorker' in navigator &&
     'PushManager' in window &&
     'Notification' in window &&
-    (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+    (window.location.protocol === 'https:' ||
+      window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1')
   ) {
     return 'supported';
   }
@@ -54,11 +52,14 @@ export async function enableRoomWebPush(params: {
   memberId: string;
   seatToken?: string;
   vapidPublicKey: string;
-}): Promise<{ ok: true; snapshot?: RoomSnapshot } | { ok: false; reason: 'denied' | 'unsupported' | 'failed' }> {
+  lang: string;
+}): Promise<
+  { ok: true; snapshot?: RoomSnapshot } | { ok: false; reason: 'denied' | 'unsupported' | 'failed' }
+> {
   if (typeof Notification === 'undefined' || !('serviceWorker' in navigator)) {
     return { ok: false, reason: 'unsupported' };
   }
-  const perm = await Notification.requestPermission();
+  const perm = await Notification.requestPermission().catch(() => null);
   if (perm !== 'granted') {
     return { ok: false, reason: 'denied' };
   }
@@ -88,7 +89,7 @@ export async function enableRoomWebPush(params: {
           endpoint: json.endpoint,
           keys: json.keys,
         },
-        deviceHint: navigator.userAgent.slice(0, 48),
+        lang: params.lang,
       }),
     });
     const data = (await res.json()) as { ok?: boolean; snapshot?: RoomSnapshot };
@@ -99,36 +100,41 @@ export async function enableRoomWebPush(params: {
   }
 }
 
-export async function disableRoomWebPush(params: {
+interface RoomPushScope {
   roomId: string;
   memberId: string;
   seatToken?: string;
-}): Promise<{ ok: boolean; snapshot?: RoomSnapshot }> {
-  let endpoint: string | undefined;
+}
+
+export async function roomPushSettings(params: RoomPushScope, action: 'status' | 'unsubscribe' | 'all') {
   try {
-    if ('serviceWorker' in navigator) {
-      const reg = await navigator.serviceWorker.getRegistration('/sw.js');
-      const sub = await reg?.pushManager.getSubscription();
-      endpoint = sub?.endpoint;
+    let endpoint: string | undefined;
+    if (action !== 'all' && 'serviceWorker' in navigator && 'PushManager' in window) {
+      const reg = await navigator.serviceWorker.getRegistration('/');
+      endpoint = (await reg?.pushManager.getSubscription())?.endpoint;
     }
-  } catch {
-    // ignore
-  }
-  try {
-    const res = await fetch(`/api/rooms/${encodeURIComponent(params.roomId)}/push/unsubscribe`, {
+    if (action === 'unsubscribe' && !endpoint) return null;
+    const op = action === 'status' ? 'status' : 'unsubscribe';
+    const res = await fetch(`/api/rooms/${encodeURIComponent(params.roomId)}/push/${op}`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Seat-Token': params.seatToken ?? '',
-      },
+      headers: { 'Content-Type': 'application/json', 'X-Seat-Token': params.seatToken ?? '' },
+      keepalive: action === 'unsubscribe',
       body: JSON.stringify({
         memberId: params.memberId,
         endpoint,
+        scope: action === 'all' ? 'all' : 'local',
       }),
     });
-    const data = (await res.json()) as { ok?: boolean; snapshot?: RoomSnapshot };
-    return { ok: Boolean(res.ok && data.ok), snapshot: data.snapshot };
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      ok?: boolean;
+      subscribed?: boolean;
+      needsRenewal?: boolean;
+      hasAny?: boolean;
+      snapshot?: RoomSnapshot;
+    };
+    return data.ok ? data : null;
   } catch {
-    return { ok: false };
+    return null;
   }
 }

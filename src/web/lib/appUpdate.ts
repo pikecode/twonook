@@ -9,6 +9,8 @@ export interface AppUpdateCheckResult {
 }
 
 export async function checkForAppUpdate(): Promise<AppUpdateCheckResult> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 6000);
   try {
     if ('serviceWorker' in navigator) {
       void navigator.serviceWorker
@@ -16,16 +18,18 @@ export async function checkForAppUpdate(): Promise<AppUpdateCheckResult> {
         .then((reg) => reg?.update())
         .catch(() => {});
     }
-    const res = await fetch('/api/health', { cache: 'no-store' });
+    const res = await fetch('/api/health', { cache: 'no-store', signal: controller.signal });
     if (!res.ok) return { hasUpdate: false, latestVersion: null };
     const data = (await res.json()) as { version?: string };
     const latest = typeof data.version === 'string' && data.version.trim() ? data.version.trim() : null;
     if (latest && latest !== APP_VERSION) {
       return { hasUpdate: true, latestVersion: latest };
     }
-    return { hasUpdate: false, latestVersion: latest ?? APP_VERSION };
+    return { hasUpdate: false, latestVersion: latest };
   } catch {
     return { hasUpdate: false, latestVersion: null };
+  } finally {
+    window.clearTimeout(timeout);
   }
 }
 

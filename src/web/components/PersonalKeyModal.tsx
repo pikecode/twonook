@@ -60,13 +60,19 @@ let cachedEmailEnabled: boolean | null = null;
 
 async function fetchEmailEnabled(): Promise<boolean> {
   if (cachedEmailEnabled !== null) return cachedEmailEnabled;
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 5000);
   try {
-    const r = await fetch('/api/health');
-    const d = r.ok ? ((await r.json()) as { emailOtp?: boolean }) : null;
-    cachedEmailEnabled = Boolean(d?.emailOtp);
+    const r = await fetch('/api/health', { cache: 'no-store', signal: controller.signal });
+    if (!r.ok) return false;
+    const data = (await r.json()) as { emailOtp?: boolean };
+    if (typeof data.emailOtp !== 'boolean') return false;
+    cachedEmailEnabled = data.emailOtp;
     return cachedEmailEnabled;
   } catch {
     return false;
+  } finally {
+    window.clearTimeout(timeout);
   }
 }
 
@@ -203,11 +209,11 @@ export function PersonalKeyModal({
           'No backup account found for this email. Double-check or use Name + Passphrase.'
         ),
         EMAIL_DISABLED: tr(
-          '邮箱验证暂未启用，请使用「无邮箱 · 设暗号」方式。',
+          '邮箱验证暂未启用，请使用「专属名与密码」方式。',
           'Email verification is not enabled yet — use Name + Passphrase instead.'
         ),
         EMAIL_SEND_FAILED: tr(
-          '验证码发送失败，请稍后重试或改用「无邮箱 · 设暗号」。',
+          '验证码发送失败，请稍后重试或改用「专属名与密码」。',
           'Could not send email code. Try again or use Name + Passphrase.'
         ),
         COOLDOWN: tr('发送太频繁啦，请等几十秒后再试。', 'Please wait a moment before resending.'),
@@ -1211,7 +1217,7 @@ export function PersonalKeyModal({
                   }}
                 >
                   <KeyRound size={14} />
-                  {tr('无邮箱 · 暗号（小朋友）', 'No email · Passphrase')}
+                  {tr('专属名与密码', 'Name & password')}
                 </button>
               </div>
             )}
@@ -1433,8 +1439,8 @@ export function PersonalKeyModal({
                 })}
                 <p className="text-xs" style={{ color: 'var(--ink-soft)' }}>
                   {tr(
-                    '最多关联 100 个角落。角落静默 90 天、个人钥匙闲置 180 天后清理。仅在自己的设备上开启。',
-                    'Up to 100 nooks. Inactive nooks expire after 90 days and personal keys after 180 days. Only use your own device.'
+                    '个人钥匙用于回座，重要作品请单独导出。最多关联 100 个角落。角落静默 90 天、个人钥匙闲置 180 天后清理。仅在自己的设备上开启。',
+                    'Your key restores seats. Export important keepsakes separately. Up to 100 nooks. Inactive nooks expire after 90 days and personal keys after 180 days. Only use your own device.'
                   )}
                 </p>
               </>

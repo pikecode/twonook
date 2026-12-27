@@ -1,3 +1,4 @@
+import { withIdleClock, verifyIdleSnapshots } from './idle-regression.mjs';
 import {advanceTogether,emptyCare,updateCare} from '../src/shared/care.ts';
 import { personalSeatStatus } from '../src/shared/personalKey.ts';
 import {
@@ -495,9 +496,10 @@ async function acceleratedCleanup() {
   const source = await readFile(worker, 'utf8');
   const timer = 'const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;';
   assert.ok(source.includes(timer));
-  await writeFile(worker, source.replace(timer, 'const SEVEN_DAYS_MS = 6000;'));
+  await writeFile(worker, withIdleClock(source.replace(timer, 'const SEVEN_DAYS_MS = 6000;')));
   await start(cwd);
   await closeRoomAndMetricsFlow(true);
+  await verifyIdleSnapshots(root, post);
 }
 
 async function personalRecovery() {
@@ -557,7 +559,7 @@ async function personalRecovery() {
   assert.equal((await pending).suggestedFilename(), 'twonook-private-seat.png');
   await host.keyboard.press('Escape');
   await tap(host, '设置个人钥匙');
-  const phraseTabBtn = host.getByRole('dialog').last().getByRole('tab', { name: /无邮箱/ });
+  const phraseTabBtn = host.getByRole('dialog').last().getByRole('tab', { name: /专属名与密码/ });
   await phraseTabBtn.waitFor();
   await phraseTabBtn.click();
   await host.getByText('开启个人钥匙', { exact: true }).waitFor();
@@ -1514,21 +1516,34 @@ async function sharedRituals() {
   await p.goto(root);
   await p.evaluate(({host})=>localStorage.setItem('twonook:room-profile:v1:'+host.roomId,JSON.stringify({...host,nickname:'云朵',avatar:'cloud'})),{host});
   await p.goto(root+'/r/'+host.roomId);
-  // v2.24 streamlined 3-Tab architecture: CareCorner & Routine tab retired from UI, Focus Timer tucked inside Home soundscape card
-  assert.equal(await p.getByText('今天的陪伴与和好角落',{exact:true}).count(),0);
-  assert.equal(await p.getByText('自律',{exact:true}).count(),0);
-  await p.getByText(/同屏专注钟/).first().click();
+  await tap(p, '自律');
   await p.getByRole('button',{name:'25 分钟',exact:true}).waitFor();
+  await tap(p, '60分');
+  const mins = p.getByLabel('运动分钟数');
+  assert.equal(await mins.inputValue(), '60');
+  await mins.fill('75');
+  await tap(p, '刚动完记一笔');
+  await p.getByText(/75 分钟/).first().waitFor();
+  assert.equal(await mins.evaluate(el => getComputedStyle(el).fontSize), '16px');
   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await tap(p,'记忆');
+  await p.getByText(/开心储蓄罐 ·/).first().click();
+  await p.getByText(/谢谢你陪我走回家/).first().waitFor();
+  await p.getByLabel('开心、提议或想说的话').fill('今天一起看了云');
+  await tap(p, '放进角落');
+  await p.getByText(/云朵 · 今天一起看了云/).waitFor();
   await p.evaluate(()=>localStorage.setItem('twonook:lang:v1','en'));
   await p.setViewportSize({width:360,height:740});
   await p.reload();
-  assert.equal(await p.getByText('Routine',{exact:true}).count(),0);
   await p.getByText(/Quiet focus timer/).first().click();
   await p.getByRole('button',{name:'25 min',exact:true}).waitFor();
+  await p.getByLabel('Workout minutes').waitFor();
+  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await tap(p, 'Memory');
+  await p.getByText(/Happy jar ·/).first().click();
   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await p.context().close();
-  console.log('✓ fortune invite, answer reveal, correct archive, shared care consent, workout API & 3-Tab home focus verified');
+  console.log('✓ fortune invite, answer reveal, correct archive, shared care consent, workout, memory and four-tab UI verified');
 }
 
 async function verifyHardeningAndPwa() {
@@ -1781,6 +1796,10 @@ async function verifyV219MetricsAndRetention() {
     return res.json();
   };
 
+  await action(host, { type: 'care_action', action: 'wish', text: '还没有一起准备好', requestId: crypto.randomUUID() });
+  await action(host, { type: 'bucket_add', text: '一起散步', requestId: crypto.randomUUID() });
+  await action(host, { type: 'set_focus', action: 'start', durationSec: 900 });
+  await action(host, { type: 'set_focus', action: 'stop' });
   // Same room sending two whispers on the same UTC+8 day only counts once in feature_metrics
   await action(host, { type: 'send_whisper', text: '第一张小纸船' });
   await action(host, { type: 'send_whisper', text: '第二张小纸船' });
@@ -1796,6 +1815,9 @@ async function verifyV219MetricsAndRetention() {
   const after = await (
     await fetch(root + '/api/admin/metrics', { headers: { Authorization: 'Bearer test-admin-key' } })
   ).json();
+  assert.equal(getFeat(after, 'reconnect'), getFeat(before, 'reconnect'));
+  assert.equal(getFeat(after, 'bucket'), getFeat(before, 'bucket') + 1);
+  assert.equal(getFeat(after, 'focus'), getFeat(before, 'focus') + 1);
   assert.equal(getFeat(after, 'whisper'), whisperBefore + 1);
   assert.equal(getFeat(after, 'capsule'), capsuleBefore + 1);
   assert.ok((after.vibes ?? []).some((v) => v.vibe === 'couple' && v.created >= 1 && v.secondJoined >= 1));
@@ -2080,7 +2102,7 @@ async function verifyV221EmailOtpAndKidPassphrase() {
   await kidPage.getByRole('button', { name: '角落设置与语言主题' }).tap();
   await tap(kidPage, '设置个人钥匙');
   const kidDialog = kidPage.getByRole('dialog').last();
-  await kidDialog.getByRole('tab', { name: /无邮箱/ }).click();
+  await kidDialog.getByRole('tab', { name: /专属名与密码/ }).click();
   const kidName = '小团子' + crypto.randomUUID().slice(0, 5);
   await kidDialog.locator('[autocomplete=username]').fill(kidName);
   await kidDialog.getByRole('button', { name: /换一组好记暗号/ }).click();
@@ -2402,6 +2424,42 @@ async function verifyV225DeepPresence() {
   await p.getByTestId('mic-permission-guide').waitFor();
   await p.keyboard.press('Escape');
 
+  // Simulate a permission sheet returning after closing, without using a microphone.
+  await p.evaluate(() => {
+    window.micTest = { starts: 0, stops: 0 };
+    navigator.mediaDevices.getUserMedia = () => new Promise(resolve => {
+      window.finishMic = () => resolve({ getTracks: () => [{stop: () => window.micTest.stops++}] });
+    });
+    window.MediaRecorder = class {
+      static isTypeSupported() { return true; }
+      start() { this.state = 'recording'; window.micTest.starts++; }
+      stop() {
+        this.state = 'inactive';
+        this.ondataavailable?.({data:new Blob(['x'.repeat(500)])});
+        this.onstop?.();
+      }
+    };
+  });
+  await p.getByRole('button', { name: /窗台留声机/ }).first().click();
+  await p.getByText('点击开始轻声录音').click();
+  await p.getByText(/等待麦克风授权/).waitFor();
+  await p.keyboard.press('Escape');
+  await p.locator('[role=dialog]').waitFor({state:'detached'});
+  await p.evaluate(() => window.finishMic());
+  assert.deepEqual(await p.evaluate(() => window.micTest), { starts: 0, stops: 1 });
+
+  await p.getByRole('button', {name:/窗台留声机/}).first().click();
+  await p.getByText('点击开始轻声录音').click();
+  await p.getByText(/等待麦克风授权/).click();
+  await p.evaluate(() => window.finishMic());
+  assert.deepEqual(await p.evaluate(() => window.micTest), { starts: 0, stops: 2 });
+  await p.getByText('点击开始轻声录音').click();
+  await p.evaluate(() => window.finishMic());
+  await p.getByText(/点击完成录音/).click();
+  await p.getByText('重录',{exact:true}).waitFor();
+  assert.deepEqual(await p.evaluate(() => window.micTest), { starts: 1, stops: 3 });
+  await p.keyboard.press('Escape');
+
   // Open Outside-My-Window Polaroid modal and see uploaded photo caption + camera/album split & help
   await p.getByRole('button', { name: /此刻的窗外/ }).first().click();
   await p.getByText('今晚七点的粉紫晚霞').first().waitFor();
@@ -2420,6 +2478,24 @@ async function verifyV225DeepPresence() {
   await dxCard.getByText('今天在地铁口买到一只烤红薯，超甜').waitFor();
   await dxCard.getByText('刚加完班喝到一杯热茶，终于缓过来啦').waitFor();
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  await p.evaluate(() => window.scrollTo(0, 0));
+  await action(host,{ type:'invite_daily_fortune' });
+  const banner = p.getByRole('button',{name:/去开签/});
+  await banner.waitFor();
+  assert.ok((await banner.boundingBox()).y < 780);
+  await banner.click();
+  await tap(p,'拆签');
+  await banner.waitFor({state:'hidden'});
+  await p.goto(root);
+  await p.route('**/api/health', route => route.fulfill({status:503}));
+  await p.getByText(/最近更新 v/).first().click();
+  await tap(p,'检查更新');
+  await p.getByText(/暂时无法核实版本/).waitFor();
+  await p.unroute('**/api/health');
+  await tap(p,'检查更新');
+  await p.getByText(/当前已是最新版/).waitFor();
+  await p.keyboard.press('Escape');
 
   // 5. Web Push config & authenticated subscribe / unsubscribe lifecycle
   const pushCfgRes = await fetch(`${root}/api/push/config`);

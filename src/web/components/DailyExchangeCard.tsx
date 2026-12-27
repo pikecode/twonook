@@ -305,7 +305,7 @@ export function DailyExchangeCard({
                   `写下你的 1–2 句话，立刻一起拆开 ${partner?.nickname ?? 'TA'} 的今天`,
                   `Write 1–2 lines to reveal ${partner?.nickname ?? 'their'} day together`
                 )
-              : t(lang, '写下今天真实的一件小事（想写哪天就哪天，不打卡）', 'Share one real moment from today (zero streaks)')}
+              : t(lang, '随心写一件小事，保留最近 21 个写过的日子', 'Keeps the last 21 days with entries')}
           </span>
           <span
             className="px-3 py-1 rounded-full text-xs font-semibold shrink-0"

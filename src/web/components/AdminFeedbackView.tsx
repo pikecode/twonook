@@ -22,8 +22,16 @@ const FEATURE_LABELS: Record<FeatureMetricKey, string> = {
   gomoku: '11×11 五子棋',
   doodle: '自由画板 / 钉墙',
   capsule: '窗台慢递信',
-  wellness: '自律（专注 / 运动 / 饮食）',
-  care: '开心储蓄罐 / 和好 / 小事清单',
+  wellness: '自律（旧版合计）',
+  care: '和好与清单（旧版合计）',
+  focus: '开启专注',
+  workout: '运动计时或记录',
+  meal: '饮食记录',
+  bucket: '小事清单',
+  reconnect: '开心罐与和好',
+  exchange_revealed: '今晚小事 · 双方拆封',
+  fortune_invite: '发出开签邀请',
+  fortune_both: '今日签 · 双方已拆',
   sill_echo: '窗台互动与星光回响',
   chime: '五声风铃合奏',
   gifts: '秘密礼物清单与纪念日交换',
@@ -433,7 +441,7 @@ export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
                     分氛围转化与回访（近 14 天）
                   </h2>
                   <p className="text-[11px] mt-0.5" style={{ color: 'var(--ink-soft)' }}>
-                    对比各关系场景的入座率与回访表现，定位最值得深耕的主战场。
+                    按建房氛围归组。回访显示回访房间数 / 已过完整观察期的建房数，— 表示尚无完整样本。旧版历史保留原分组。
                   </p>
                 </div>
                 {vibeStats.length === 0 ? (
@@ -468,8 +476,8 @@ export function AdminFeedbackView({ onBackHome }: AdminFeedbackViewProps) {
                                   </span>
                                 )}
                               </td>
-                              <td className="py-1.5 px-1.5 text-right">{row.nextDayReturn}</td>
-                              <td className="py-1.5 pl-1.5 text-right">{row.day7Return}</td>
+                              <td className="py-1.5 px-1.5 text-right">{row.nextDayEligible ? `${row.nextDayReturn}/${row.nextDayEligible}` : '—'}</td>
+                              <td className="py-1.5 pl-1.5 text-right">{row.day7Eligible ? `${row.day7Return}/${row.day7Eligible}` : '—'}</td>
                             </tr>
                           );
                         })}

@@ -211,7 +211,7 @@ export function WellnessCompanionCard({
   const [selectedActivity, setSelectedActivity] = useState<WorkoutActivityId>('meditate');
   const [customActivityText, setCustomActivityText] = useState<string>('');
   const [selectedMins, setSelectedMins] = useState<number>(10);
-  const [autoPlayMusic, setAutoPlayMusic] = useState<boolean>(true);
+  const [autoPlayMusic, setAutoPlayMusic] = useState<boolean>(false);
   const [remainingSec, setRemainingSec] = useState<number>(0);
 
   const [mealType, setMealType] = useState<MealTypeId>(() => defaultMealTypeByHour());
@@ -384,7 +384,7 @@ export function WellnessCompanionCard({
               }}
             >
               <Flame className="w-3.5 h-3.5" />
-              <span>{t(lang, '一起运动 + 韵律', 'Move + Beats')}</span>
+              <span>{t(lang, '一起运动', 'Move together')}</span>
             </button>
             <button
               type="button"
@@ -396,7 +396,7 @@ export function WellnessCompanionCard({
               }}
             >
               <Utensils className="w-3.5 h-3.5" />
-              <span>{t(lang, '今日饮食监督', 'Healthy Meals')}</span>
+              <span>{t(lang, '饮食记录', 'Healthy Meals')}</span>
             </button>
           </div>
 
@@ -449,8 +449,8 @@ export function WellnessCompanionCard({
                       const url = window.location.href.split('?')[0];
                       const msg =
                         lang === 'zh'
-                          ? `我刚在 TwoNook 开启了「${activeDisplayName}」（配着${activeMeta.trackLabelZh}），快点进来一起 → ${url}`
-                          : `I just started a "${activeDisplayName}" session on TwoNook with ${activeMeta.trackLabelEn} — join me! → ${url}`;
+                          ? `我刚在 TwoNook 开启了「${activeDisplayName}」，快点进来一起 → ${url}`
+                          : `I just started a "${activeDisplayName}" session on TwoNook — join me! → ${url}`;
                       try {
                         await navigator.clipboard.writeText(msg);
                         triggerHaptic(12);
@@ -542,11 +542,11 @@ export function WellnessCompanionCard({
                     <input type="number" min="5" max="180" step="1" value={selectedMins}
                       onChange={e => setSelectedMins(Number(e.target.value))}
                       onBlur={() => setSelectedMins(Math.round(Math.min(180, Math.max(5, selectedMins || 10)) ))}
-                      className="w-24 rounded-xl p-2 text-base" aria-label={t(lang,'运动分钟数','Workout minutes')} />
+                      className="w-24 min-h-11 rounded-xl px-3 text-base bg-[var(--bg-muted)] border border-[var(--border-warm)]" aria-label={t(lang,'运动分钟数','Workout minutes')} />
                   </label>
                   {/* Short, Gentle Durations + Auto-Play Track Toggle */}
                   <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-1">
                       {[10, 15, 20, 30, 60].map((m) => {
                         const active = selectedMins === m;
                         return (
@@ -554,6 +554,7 @@ export function WellnessCompanionCard({
                             key={m}
                             type="button"
                             onClick={() => setSelectedMins(m)}
+                            aria-pressed={active}
                             className="min-h-[36px] px-3 rounded-lg text-xs font-semibold tabular-nums cursor-pointer"
                             style={{
                               backgroundColor: active ? 'var(--sage-fill)' : 'var(--bg-muted)',
@@ -581,7 +582,7 @@ export function WellnessCompanionCard({
                       <span>
                         {autoPlayMusic
                           ? t(lang, `配 ${selectedMeta.trackLabelZh}`, `Beat: ${selectedMeta.trackLabelEn}`)
-                          : t(lang, '不配音乐', 'No music')}
+                          : t(lang, '配乐已关', 'Music off')}
                       </span>
                     </button>
                   </div>
@@ -618,7 +619,7 @@ export function WellnessCompanionCard({
               {workoutLogs.length > 0 && (
                 <div className="space-y-1.5 pt-2" style={{ borderTop: '1px dashed var(--border-warm)' }}>
                   <div className="text-[11px] font-semibold" style={{ color: 'var(--ink-soft)' }}>
-                    {t(lang, '共同运动足迹（只增不减，慢慢变健康）', 'Shared movement log (zero streaks)')}
+                    {t(lang, '最近的共同运动足迹', 'Recent movement together')}
                   </div>
                   {workoutLogs.slice(0, 6).map((log) => {
                     const meta = ACTIVITIES.find((a) => a.id === log.activity) ?? ACTIVITIES[0];

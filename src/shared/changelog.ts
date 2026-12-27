@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.26.5';
+export const APP_VERSION = 'v2.27';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,22 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.27',
+    date: '2026-12-27',
+    titleZh: '找回自律和开心储蓄罐，安心管理设备提醒',
+    titleEn: 'Routine and Happy Jar return, with alerts per device',
+    itemsZh: [
+      '窗台显示今天一起在线的时间。收到开签邀请，点一下就能到签条。',
+      '自律里可以专注、设置 60 分钟或自定义运动、记录饮食。记忆里可以存开心、一起想和好的办法。',
+      '录音授权可以取消。离屏提醒按设备管理，旧设备可能需要重新开启。找回角落可选邮箱或专属名，查更新失败时可以重试。',
+    ],
+    itemsEn: [
+      'See time online together today and jump to a fortune invitation from the top of your nook.',
+      'Find focus, 60-minute and custom workouts, and meals in Routine. Save happy moments and reconnect in Memory.',
+      'Cancel pending microphone access and manage alerts per device. Older devices may need to opt in again. Recover by email or name and retry failed update checks.',
+    ],
+  },
   {
     version: 'v2.26.5',
     date: '2026-12-26',

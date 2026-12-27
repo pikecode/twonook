@@ -6,7 +6,7 @@ export function credentials() {
 }
 export async function enterCredentials(p, { name, password }, restore = false) {
   const dialog = p.getByRole('dialog').last();
-  const phraseTab = dialog.getByRole('tab', { name: /无邮箱|No email/ });
+  const phraseTab = dialog.getByRole('tab', { name: /专属名与密码|Name & password/ });
   const username = dialog.locator('[autocomplete=username]');
   // Wait for either the mode tablist (when email OTP is enabled) or the username input
   await phraseTab.or(username).first().waitFor();
@@ -158,9 +158,24 @@ export async function verifyPersonalKey({ page, tap, post, root, capture }) {
   const status = await key('status', { session });
   assert.ok(!status.recovery && !status.rooms && !status.session);
   const device = status.devices.find((d) => !d.current).id;
+  // Both devices share the same member, never their alert switch.
+  const endpoint = 'https://web.push.apple.com/Q_local_test';
+  const push = (who, op, data) => post('rooms/' + entries[0].roomId + '/push/' + op,
+    { memberId: who.memberId, ...data }, { 'X-Seat-Token': who.seatToken });
+  const subscription = { endpoint, keys: {
+    p256dh: Buffer.concat([Buffer.from([4]), Buffer.alloc(64)]).toString('base64url'),
+    auth: Buffer.alloc(16).toString('base64url'),
+  } };
+  assert.equal((await push(prev, 'subscribe', { subscription })).status, 200);
+  assert.equal((await (await push(entries[0], 'status', { endpoint })).json()).subscribed, false);
+  assert.equal((await push(entries[0], 'unsubscribe', {})).status, 400);
+  await push(entries[0], 'unsubscribe', { endpoint });
+  assert.equal((await (await push(prev, 'status', { endpoint })).json()).subscribed, true);
   assert.ok(!(await key('revoke', { session, device })).ok);
   assert.ok((await key('revoke', { session, device, recovery })).ok);
   assert.ok(!(await key('status', { session: second })).ok);
+  assert.equal((await push(prev, 'status', { endpoint })).status, 403);
+  assert.equal((await (await push(entries[0], 'status', { endpoint })).json()).hasAny, false);
   await b.getByText('单房应急验证', { exact: true }).waitFor();
   assert.equal((await post('rooms/' + entries[0].roomId + '/join', prev)).status, 403);
   assert.equal((await post('rooms/' + entries[0].roomId + '/join', entries[0])).status, 200);

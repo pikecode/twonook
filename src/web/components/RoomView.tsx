@@ -38,14 +38,14 @@ import {
   triggerHaptic,
   updateRecentRoomLabel,
 } from '@web/lib/storage';
+import { roomPushSettings } from '@web/lib/webPushClient';
 import { useNookSocket } from '@web/lib/useNookSocket';
 import { getPwaInstallSteps, updateAppBadge, usePwaInstallGuide } from '@web/lib/pwaInstall';
 import {
   BookHeart,
   Brush,
   Check,
-  ChevronDown,
-  ChevronUp,
+  ChevronRight,
   Grid3x3,
   Heart,
   KeyRound,
@@ -96,6 +96,10 @@ const BlindPromptPanel = lazy(() =>
 const DoodleWallPanel = lazy(() =>
   import('./DoodleWallPanel').then((m) => ({ default: m.DoodleWallPanel }))
 );
+const WellnessCompanionCard = lazy(() =>
+  import('./WellnessCompanionCard').then(m => ({ default: m.WellnessCompanionCard }))
+);
+const CareCorner = lazy(() => import('./CareCorner').then(m => ({ default: m.CareCorner })));
 const FocusTimerCard = lazy(() =>
   import('./FocusTimerCard').then((m) => ({ default: m.FocusTimerCard }))
 );
@@ -153,7 +157,7 @@ const NookVaultModal = lazy(() =>
   import('./NookVaultModal').then((m) => ({ default: m.NookVaultModal }))
 );
 
-type ActiveTab = 'home' | 'play' | 'memories';
+type ActiveTab = 'home' | 'play' | 'routine' | 'memories';
 type PlayActivity = 'quiz' | 'single' | 'love36' | 'pictionary' | 'gomoku' | 'free';
 
 interface ActiveRipple {
@@ -252,8 +256,7 @@ export function RoomView({
   const [inviteInitialTab, setInviteInitialTab] = useState<'text' | 'card' | undefined>(undefined);
   const [showShareSite, setShowShareSite] = useState(false);
   const [showVaultModal, setShowVaultModal] = useState(false);
-  const [focusOpen, setFocusOpen] = useState(false);
-  const [fortuneForcedOpen, setFortuneForcedOpen] = useState(false);
+  const [fortuneForcedOpen, setFortuneForcedOpen] = useState(0);
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : false
   );
@@ -1158,10 +1161,10 @@ export function RoomView({
   }, []);
 
   useEffect(() => {
-    if (snapshot?.focus?.active) {
-      setFocusOpen(true);
+    if (snapshot?.focus?.active || snapshot?.workoutSession?.active) {
+      setVisitedTabs(prev => prev.has('routine') ? prev : new Set([...prev, 'routine']));
     }
-  }, [snapshot?.focus?.active]);
+  }, [snapshot?.focus?.active, snapshot?.workoutSession?.active]);
 
   const handleSelectPlayActivity = useCallback((next: PlayActivity) => {
     setPlayActivity(next);
@@ -1572,13 +1575,17 @@ export function RoomView({
       (snapshot.vibe === 'couple' && companionMilestones.giftsUnlocked)
   );
 
+  const fortuneInvite = Boolean(snapshot.dailyFortune?.invitedBy &&
+    snapshot.dailyFortune.invitedBy !== selfId && !snapshot.dailyFortune.drawnByIds.includes(selfId));
+  const todayMinutes = Math.floor((snapshot.todayTogether?.seconds ?? 0) / 60);
+  const careInvite = snapshot.care?.joined.some(id => id !== selfId) && !snapshot.care.joined.includes(selfId);
   const navTabs = [
     {
       id: 'home' as const,
       icon: Home,
       zh: '窗台',
       en: 'Nook',
-      dot: hasUnseenLiveWhisper || Boolean(snapshot.focus.active),
+      dot: hasUnseenLiveWhisper || fortuneInvite,
     },
     {
       id: 'play' as const,
@@ -1595,17 +1602,24 @@ export function RoomView({
         hasUnseenWallNote,
     },
     {
+      id: 'routine' as const,
+      icon: Timer,
+      zh: '自律',
+      en: 'Routine',
+      dot: snapshot.focus.active || Boolean(snapshot.workoutSession?.active),
+    },
+    {
       id: 'memories' as const,
       icon: BookHeart,
       zh: '记忆',
       en: 'Memory',
       dot:
-        hasUnlockedCapsule ||
+        careInvite || hasUnlockedCapsule ||
         (showGiftWishlistCard && (exchangeNeedsMe || todayCelebrations.length > 0)),
     },
   ];
   attentionCountRef.current = [
-    hasUnseenLiveWhisper,
+    fortuneInvite, careInvite, hasUnseenLiveWhisper,
     quizNeedsMyAnswer,
     singleNeedsMyAnswer,
     showLove36Tab && love36NeedsMe,
@@ -2083,7 +2097,7 @@ export function RoomView({
               }, 120);
             }}
             onOpenFortuneBeacon={() => {
-              setFortuneForcedOpen(true);
+              setFortuneForcedOpen(n => n + 1);
               if (activeTab !== 'home') handleSwitchTab('home');
               window.setTimeout(() => {
                 document.getElementById('nook-fortune-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -2161,12 +2175,12 @@ export function RoomView({
           )}
         </div>
 
-        {/* Right Interactive Column: Top 3-Tab Nav on Tablet/Desktop + Active Panel */}
+        {/* Right Interactive Column: Top 4-Tab Nav on Tablet/Desktop + Active Panel */}
         <div className="lg:col-span-7 space-y-4">
-        {/* Desktop/Tablet 3-Tab Segmented Switcher (Mobile uses Bottom Thumb-Dock) */}
+        {/* Desktop/Tablet 4-Tab Segmented Switcher (Mobile uses Bottom Thumb-Dock) */}
         <nav
           aria-label={t(lang, '角落模块切换', 'Nook sections')}
-          className="hidden sm:grid grid-cols-3 gap-1 p-1 rounded-[18px]"
+          className="hidden sm:grid grid-cols-4 gap-1 p-1 rounded-[18px]"
           style={{
             backgroundColor: 'var(--bg-muted)',
           }}
@@ -2204,6 +2218,40 @@ export function RoomView({
 
         {/* TAB 1: HOME (窗台) — Ultra-clean Solo Waiting Room or 2-Person Living Sanctuary */}
         <div className={activeTab === 'home' ? 'space-y-4' : 'hidden'}>
+          {snapshot.members.length === 2 && (snapshot.vibe !== 'icebreaker' || fortuneInvite) && (
+            <NextActionBanner
+              lang={lang}
+              selfId={selfId}
+              partner={partnerMember}
+              quizRound={snapshot.quizRound ?? null}
+              promptRound={snapshot.promptRound}
+              pictionary={snapshot.pictionary ?? null}
+              gomoku={snapshot.gomoku ?? null}
+              fortuneInvite={fortuneInvite}
+              timeCapsules={snapshot.timeCapsules ?? []}
+              onNavigate={(target) => {
+                if (target.playMode) handleSelectPlayActivity(target.playMode);
+                if (target.tab === 'home') setFortuneForcedOpen(n => n + 1);
+                else handleSwitchTab(target.tab);
+                if (target.scrollToId) {
+                  window.setTimeout(() => {
+                    document
+                      .getElementById(target.scrollToId!)
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  }, 180);
+                }
+              }}
+            />
+          )}
+          {snapshot.members.length === 2 && (
+            <p className="text-xs text-center" style={{ color: 'var(--ink-soft)' }}>
+              {todayMinutes
+                ? t(lang, `今天一起在线约 ${todayMinutes} 分钟`, `About ${todayMinutes} min online together today`)
+                : partnerMember?.online
+                  ? t(lang, '今天刚刚一起坐下', 'Just settled in together today')
+                  : t(lang, '今天的窗台，等你们一起坐坐', 'A fresh day at your windowsill')}
+            </p>
+          )}
           {snapshot.members.length >= 2 && todayCelebrations.length > 0 && (
             <div
               className="nook-card rounded-[20px] p-3.5 sm:p-4 flex items-center justify-between gap-3 flex-wrap"
@@ -2326,30 +2374,7 @@ export function RoomView({
                 onUpgradeVibe={(nextVibe) => send({ type: 'update_room_settings', vibe: nextVibe })}
               />
             </Suspense>
-          ) : (
-            <NextActionBanner
-              lang={lang}
-              selfId={selfId}
-              partner={partnerMember}
-              quizRound={snapshot.quizRound ?? null}
-              promptRound={snapshot.promptRound}
-              pictionary={snapshot.pictionary ?? null}
-              gomoku={snapshot.gomoku ?? null}
-              workoutSession={snapshot.workoutSession ?? null}
-              timeCapsules={snapshot.timeCapsules ?? []}
-              onNavigate={(target) => {
-                if (target.playMode) handleSelectPlayActivity(target.playMode);
-                handleSwitchTab(target.tab);
-                if (target.scrollToId) {
-                  window.setTimeout(() => {
-                    document
-                      .getElementById(target.scrollToId!)
-                      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                  }, 180);
-                }
-              }}
-            />
-          )}
+          ) : null}
 
           <div id="nook-whisper-section">
             <QuietPresencePanel
@@ -2400,8 +2425,7 @@ export function RoomView({
               <div className="space-y-2.5">
                 <button
                   type="button"
-                  onClick={() => setFocusOpen((v) => !v)}
-                  aria-expanded={focusOpen}
+                  onClick={() => handleSwitchTab('routine')}
                   className="w-full flex items-center justify-between gap-2 min-h-[36px] px-1 text-left cursor-pointer"
                 >
                   <span className="inline-flex items-center gap-2 text-xs font-semibold" style={{ color: 'var(--ink-soft)' }}>
@@ -2419,31 +2443,9 @@ export function RoomView({
                     )}
                   </span>
                   <span style={{ color: 'var(--ink-faint)' }}>
-                    {focusOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                    <ChevronRight className="w-3.5 h-3.5" />
                   </span>
                 </button>
-                {focusOpen && (
-                  <Suspense
-                    fallback={
-                      <div className="py-4 text-center text-xs" style={{ color: 'var(--ink-faint)' }}>
-                        {t(lang, '正在准备专注钟…', 'Loading focus timer...')}
-                      </div>
-                    }
-                  >
-                    <FocusTimerCard
-                      lang={lang}
-                      embedded
-                      focus={snapshot.focus}
-                      members={snapshot.members}
-                      selfId={selfId}
-                      onStartFocus={(durationSec, label) =>
-                        send({ type: 'set_focus', action: 'start', durationSec, label })
-                      }
-                      onStopFocus={() => send({ type: 'set_focus', action: 'stop' })}
-                      onCompleteFocus={handleCompleteFocus}
-                    />
-                  </Suspense>
-                )}
               </div>
             }
           />
@@ -2539,6 +2541,7 @@ export function RoomView({
                 members={snapshot.members}
                 dailyFortune={snapshot.dailyFortune ?? null}
                 forceOpen={fortuneForcedOpen}
+                serverNow={snapshot.serverNow}
                 onDrawDailyFortune={() => send({ type: 'draw_daily_fortune' })}
                 onInvite={() => send({type:'invite_daily_fortune', requestId: createPrivateId()})}
                 onShare={() => setShowInviteModal(true)}
@@ -2704,7 +2707,55 @@ export function RoomView({
         </div>
         )}
 
-        {/* TAB 3: MEMORIES (记忆) — Curated album: Letters -> Polaroid Wall -> Timeline -> Bucket List */}
+        {visitedTabs.has('routine') && (
+          <div className={activeTab === 'routine' ? 'space-y-4' : 'hidden'}>
+            <Suspense fallback={<p role="status">{t(lang, '正在准备自律工具…', 'Loading routine…')}</p>}>
+              <FocusTimerCard
+                lang={lang}
+                focus={snapshot.focus}
+                members={snapshot.members}
+                selfId={selfId}
+                onStartFocus={(durationSec, label) =>
+                  send({ type: 'set_focus', action: 'start', durationSec, label })
+                }
+                onStopFocus={() => send({ type: 'set_focus', action: 'stop' })}
+                onCompleteFocus={handleCompleteFocus}
+              />
+              <WellnessCompanionCard
+                lang={lang}
+                selfId={selfId}
+                members={snapshot.members}
+                serverNow={snapshot.serverNow}
+                workoutSession={snapshot.workoutSession ?? null}
+                workoutLogs={snapshot.workoutLogs ?? []}
+                mealLogs={snapshot.mealLogs ?? []}
+                onWorkoutAction={(action, payload) =>
+                  send({
+                    type: 'workout_action',
+                    action,
+                    activity: payload?.activity,
+                    customLabel: payload?.customLabel,
+                    durationSec: payload?.durationSec,
+                    note: payload?.note,
+                  })
+                }
+                onWorkoutCheer={(logId) => send({
+                  type: 'workout_cheer', logId,
+                  active: !snapshot.workoutLogs?.find((entry) => entry.id === logId)?.cheeredBy?.includes(selfId),
+                })}
+                onMealAdd={(mealType, tag, text) => send({ type: 'meal_add', mealType, tag, text })}
+                onMealCheer={(mealId, cheer) => send({
+                  type: 'meal_cheer', mealId, cheer,
+                  active: snapshot.mealLogs?.find((entry) => entry.id === mealId)?.cheers?.[selfId] !== cheer,
+                })}
+                onMealDelete={(mealId) => send({ type: 'meal_delete', mealId })}
+                onPlayRecommendedTrack={(track) => handleToggleSound(track, true)}
+              />
+            </Suspense>
+          </div>
+        )}
+
+        {/* TAB 4: MEMORIES (记忆) — Curated album: Letters -> Polaroid Wall -> Timeline -> Bucket List */}
         {visitedTabs.has('memories') && (
         <div className={activeTab === 'memories' ? 'space-y-4' : 'hidden'}>
           <Suspense
@@ -2714,6 +2765,11 @@ export function RoomView({
               </div>
             }
           >
+            <CareCorner
+              lang={lang} selfId={selfId} state={snapshot.care} members={snapshot.members}
+              onAction={send}
+              onChess={() => { handleSelectPlayActivity('gomoku'); handleSwitchTab('play'); }}
+            />
             <div id="nook-capsule-section">
               <TimeCapsuleCard
                 lang={lang}
@@ -2912,7 +2968,7 @@ export function RoomView({
           borderTop: '1px solid var(--border-warm)',
         }}
       >
-        <div className="max-w-md mx-auto grid grid-cols-3 gap-1">
+        <div className="max-w-md mx-auto grid grid-cols-4 gap-1">
           {navTabs.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -2979,6 +3035,7 @@ export function RoomView({
 
         {showVoiceModal && (
           <SillVoiceModal
+            key={roomId + selfId}
             lang={lang}
             roomId={snapshot.roomId}
             selfId={selfId}
@@ -3027,6 +3084,7 @@ export function RoomView({
             }
             onReleasePartnerSeat={() => send({ type: 'release_partner_seat' })}
             onSwitchSeat={() => {
+              void roomPushSettings({roomId, memberId: selfId, seatToken: identity?.seatToken}, 'unsubscribe');
               lastSavedProfileKeyRef.current = null;
               lastVisitRef.current = null;
               removeRecentRoom(snapshot.roomId);
@@ -3050,6 +3108,7 @@ export function RoomView({
               onBackHome();
             }}
             onForgetRoom={() => {
+              void roomPushSettings({roomId, memberId: selfId, seatToken: identity?.seatToken}, 'unsubscribe');
               removeRecentRoom(snapshot.roomId);
               clearRoomProfile(snapshot.roomId);
               setShowSettings(false);

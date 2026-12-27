@@ -734,7 +734,7 @@ export default {
     }
 
     // Authenticated Web Push subscription management for a specific nook
-    const pushMatch = url.pathname.match(/^\/api\/rooms\/([a-z0-9]{6,12})\/push\/(subscribe|unsubscribe)$/i);
+    const pushMatch = url.pathname.match(/^\/api\/rooms\/([a-z0-9]{6,12})\/push\/(subscribe|unsubscribe|status)$/i);
     if (pushMatch && request.method === 'POST') {
       const roomId = pushMatch[1].toLowerCase();
       const op = pushMatch[2].toLowerCase();

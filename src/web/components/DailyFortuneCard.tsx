@@ -12,7 +12,8 @@ interface DailyFortuneCardProps {
   selfId: string;
   members: RoomMember[];
   dailyFortune: DailyFortuneState | null;
-  forceOpen?: boolean;
+  forceOpen?: number;
+  serverNow?: number;
   onDrawDailyFortune: () => void;
   onInvite?: () => void;
   onShare?: () => void;
@@ -24,7 +25,8 @@ export function DailyFortuneCard({
   selfId,
   members,
   dailyFortune,
-  forceOpen = false,
+  forceOpen = 0,
+  serverNow,
   onDrawDailyFortune,
   onInvite,
   onShare,
@@ -34,13 +36,49 @@ export function DailyFortuneCard({
   const drawnByIds = dailyFortune?.drawnByIds ?? [];
   const selfDrawn = drawnByIds.includes(selfId);
   const partnerDrawn = Boolean(partner && drawnByIds.includes(partner.id));
-  const partnerInvitedMe = Boolean(dailyFortune?.invitedBy && dailyFortune.invitedBy !== selfId && !selfDrawn);
+  const partnerInvitedMe = Boolean(
+    dailyFortune?.invitedBy && dailyFortune.invitedBy !== selfId && !selfDrawn
+  );
   const todayCard = useMemo(() => getDailyFortune(todayKey, roomId), [todayKey, roomId]);
-  const [expanded, setExpanded] = useState<boolean>(forceOpen || partnerInvitedMe);
+  const [expanded, setExpanded] = useState<boolean>(Boolean(forceOpen) || partnerInvitedMe);
 
   useEffect(() => {
     if (forceOpen || partnerInvitedMe) setExpanded(true);
   }, [forceOpen, partnerInvitedMe]);
+
+  const [cooldown, setCooldown] = useState(0);
+  const [copyResult, setCopyResult] = useState<'copied' | 'manual' | null>(null);
+  const invitedAt = dailyFortune?.invitedAt;
+  useEffect(() => {
+    if (!invitedAt || partnerDrawn) {
+      setCooldown(0);
+      return;
+    }
+    const until = Date.now() + 30_000 - ((serverNow ?? Date.now()) - invitedAt);
+    const tick = () => setCooldown(Math.max(0, Math.ceil((until - Date.now()) / 1000)));
+    tick();
+    if (until <= Date.now()) return;
+    const timer = window.setInterval(() => {
+      tick();
+      if (Date.now() >= until) window.clearInterval(timer);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [invitedAt, serverNow, partnerDrawn]);
+
+  const inviteText =
+    t(lang, '有空来和我一起开今日签吧', 'Open today’s fortune with me when you have a moment') +
+    ' ' +
+    window.location.origin +
+    '/r/' +
+    encodeURIComponent(roomId);
+  const copyInvite = async () => {
+    try {
+      await navigator.clipboard.writeText(inviteText);
+      setCopyResult('copied');
+    } catch {
+      setCopyResult('manual');
+    }
+  };
 
   const handleDraw = () => {
     triggerHaptic(14);
@@ -71,8 +109,12 @@ export function DailyFortuneCard({
                 {selfDrawn
                   ? `🎋 ${t(lang, todayCard.titleZh, todayCard.titleEn)}`
                   : partnerDrawn
-                  ? t(lang, `${partner?.nickname ?? 'TA'} 已拆今日签，点开同看`, `${partner?.nickname ?? 'Partner'} opened today's note`)
-                  : t(lang, '随缘拆一张今天的温柔小签', "Tap to peek at today's gentle note")}
+                    ? t(
+                        lang,
+                        `${partner?.nickname ?? 'TA'} 已拆今日签，点开同看`,
+                        `${partner?.nickname ?? 'Partner'} opened today's note`
+                      )
+                    : t(lang, '随缘拆一张今天的温柔小签', "Tap to peek at today's gentle note")}
               </p>
             )}
           </div>
@@ -93,7 +135,13 @@ export function DailyFortuneCard({
       {expanded && (
         <>
           {partnerInvitedMe && (
-            <p role="status" className="text-sm">{t(lang, '对方喊你一起开今日签，准备好再拆开。', 'Your partner invited you to open today’s fortune. Open it when ready.')}</p>
+            <p role="status" className="text-sm">
+              {t(
+                lang,
+                '对方喊你一起开今日签，准备好再拆开。',
+                'Your partner invited you to open today’s fortune. Open it when ready.'
+              )}
+            </p>
           )}
           {selfDrawn ? (
             <div
@@ -169,12 +217,56 @@ export function DailyFortuneCard({
               </span>
             </button>
           )}
-          {partner && !partnerDrawn && onInvite && (
+          {partner && !partnerDrawn && !partnerInvitedMe && onInvite && (
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={onInvite} className="min-h-11 px-3 rounded-xl text-sm cursor-pointer" style={{background:'var(--sage-soft)'}}>
-                {t(lang, dailyFortune?.invitedBy === selfId ? '再喊 TA 来开签' : '喊 TA 来开签', 'Invite your partner to open')}
+              {dailyFortune?.invitedBy === selfId && (
+                <p className="w-full text-xs" role="status">
+                  {t(
+                    lang,
+                    '已在角落发出邀请，TA 进来就能看到。',
+                    'Invite posted in this nook. They’ll see it when they visit.'
+                  )}
+                </p>
+              )}
+              <button
+                type="button"
+                disabled={cooldown > 0}
+                onClick={onInvite}
+                className="disabled:opacity-60 min-h-11 px-3 rounded-xl text-sm cursor-pointer"
+                style={{ background: 'var(--sage-soft)' }}
+              >
+                {cooldown > 0
+                  ? t(lang, `${cooldown} 秒后可再邀请`, `Invite again in ${cooldown}s`)
+                  : t(
+                      lang,
+                      dailyFortune?.invitedBy === selfId ? '再喊 TA 来开签' : '喊 TA 来开签',
+                      'Invite your partner to open'
+                    )}
               </button>
-              {onShare && <button type="button" onClick={onShare} className="min-h-11 px-3 text-sm underline cursor-pointer">{t(lang,'分享邀请','Share invitation')}</button>}
+              {!partner.online && (
+                <button type="button" onClick={copyInvite} className="min-h-11 px-2 text-sm underline">
+                  {copyResult === 'copied'
+                    ? t(lang, '已复制', 'Copied')
+                    : t(lang, '复制开签邀请', 'Copy fortune invite')}
+                </button>
+              )}
+              {copyResult === 'manual' && (
+                <textarea
+                  readOnly
+                  className="w-full text-base"
+                  value={inviteText}
+                  aria-label={t(lang, '长按复制邀请', 'Select to copy invitation')}
+                />
+              )}
+              {onShare && (
+                <button
+                  type="button"
+                  onClick={onShare}
+                  className="min-h-11 px-3 text-sm underline cursor-pointer"
+                >
+                  {t(lang, '分享邀请', 'Share invitation')}
+                </button>
+              )}
             </div>
           )}
         </>

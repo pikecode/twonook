@@ -1,3 +1,4 @@
+import { summarizeVibes } from './roomMetrics';
 import type {
   AvatarId,
   FeatureMetricKey,
@@ -52,6 +53,8 @@ const VALID_FEATURES = new Set<FeatureMetricKey>([
   'doodle',
   'capsule',
   'wellness',
+  'focus', 'workout', 'meal', 'bucket', 'reconnect',
+  'exchange_revealed', 'fortune_invite', 'fortune_both',
   'care',
   'sill_echo',
   'chime',
@@ -286,24 +289,13 @@ export async function handleHallwayOrFeedbackRequest(
         since14
       ),
     ].map((r) => ({ feature: r.feature, count: r.total }));
-    const vibes = [
-      ...store.sql.exec<{
-        vibe: RelationshipVibe;
-        created: number;
-        second_joined: number;
-        next_day_return: number;
-        day7_return: number;
-      }>(
-        'SELECT vibe, SUM(created) as created, SUM(second_joined) as second_joined, SUM(next_day_return) as next_day_return, SUM(day7_return) as day7_return FROM vibe_metrics WHERE day >= ? GROUP BY vibe ORDER BY created DESC',
-        since14
-      ),
-    ].map((r) => ({
-      vibe: r.vibe,
-      created: r.created,
-      secondJoined: r.second_joined,
-      nextDayReturn: r.next_day_return,
-      day7Return: r.day7_return,
-    }));
+    const vibes = summarizeVibes(store.sql.exec<{
+      day: string; vibe: RelationshipVibe; created: number;
+      second_joined: number; next_day_return: number; day7_return: number;
+    }>(
+      'SELECT day, vibe, created, second_joined, next_day_return, day7_return FROM vibe_metrics WHERE day >= ?',
+      since14
+    ), Date.now());
     return Response.json({ ok: true, days: rows, features, vibes });
   }
 

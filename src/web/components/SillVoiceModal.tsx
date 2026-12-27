@@ -1,3 +1,4 @@
+import { requestRecordingStream, releaseRecorder } from '@web/lib/recordingSession';
 import { useEffect, useId, useRef, useState } from 'react';
 import { t } from '@shared/i18n';
 import type { Lang, RoomSnapshot, SillVoiceMeta } from '@shared/protocol';
@@ -77,6 +78,9 @@ export function SillVoiceModal({
   const [selectedId, setSelectedId] = useState<string | null>(voices[0]?.id ?? null);
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [loadingPlayId, setLoadingPlayId] = useState<string | null>(null);
+  const session = useRef<AbortController | null>(null);
+  const playback = useRef<AbortController | null>(null);
+  const [waiting, setWaiting] = useState(false);
   const [recording, setRecording] = useState(false);
   const [recordSec, setRecordSec] = useState(0);
   const [draftBlob, setDraftBlob] = useState<{ blob: Blob; url: string; mime: string; durationSec: number } | null>(null);
@@ -211,18 +215,30 @@ export function SillVoiceModal({
     meterRafRef.current = window.requestAnimationFrame(step);
   };
 
+  const releaseSession = () => {
+    if (!session.current) return;
+    session.current.abort();
+    session.current = null;
+    stopWaveMeter();
+    if (recordTimerRef.current !== null) window.clearInterval(recordTimerRef.current);
+    recordTimerRef.current = null;
+    releaseRecorder(recorderRef.current, streamRef.current);
+    recorderRef.current = null;
+    streamRef.current = null;
+    restoreBackgroundAudio();
+    audioEngine.setRecordingMode(false);
+  };
+
+  const cancelRecording = () => {
+    releaseSession();
+    setWaiting(false);
+    setRecording(false);
+  };
+
   useEffect(() => {
     return () => {
-      stopWaveMeter();
-      if (recordTimerRef.current) window.clearInterval(recordTimerRef.current);
-      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
-        try {
-          recorderRef.current.stop();
-        } catch {
-          // ignore
-        }
-      }
-      streamRef.current?.getTracks().forEach((tr) => tr.stop());
+      playback.current?.abort();
+      releaseSession();
       if (audioRef.current) {
         audioRef.current.pause();
         audioRef.current = null;
@@ -235,10 +251,9 @@ export function SillVoiceModal({
         URL.revokeObjectURL(u);
       }
       blobUrlCacheRef.current.clear();
-      audioEngine.setRecordingMode(false);
       restoreBackgroundAudio();
     };
-  }, []);
+  }, [roomId, selfId]);
 
   useEffect(() => {
     setDraftPlaying(false);
@@ -258,6 +273,9 @@ export function SillVoiceModal({
   }, [draftBlob]);
 
   const stopPlayback = () => {
+    playback.current?.abort();
+    playback.current = null;
+    setLoadingPlayId(null);
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
@@ -318,16 +336,19 @@ export function SillVoiceModal({
       return;
     }
     stopPlayback();
+    const request = new AbortController();
+    playback.current = request;
     setLoadingPlayId(voice.id);
     try {
       let url = blobUrlCacheRef.current.get(voice.id);
       if (!url) {
         const res = await fetch(
           `/api/rooms/${encodeURIComponent(roomId)}/media/${encodeURIComponent(voice.id)}?memberId=${encodeURIComponent(selfId)}`,
-          { headers: { 'X-Seat-Token': seatToken ?? '' } }
+          { headers: { 'X-Seat-Token': seatToken ?? '' }, signal: request.signal }
         );
         if (!res.ok) throw new Error('FETCH_FAILED');
         const blob = await res.blob();
+        if (request.signal.aborted) return;
         url = URL.createObjectURL(blob);
         blobUrlCacheRef.current.set(voice.id, url);
       }
@@ -338,24 +359,28 @@ export function SillVoiceModal({
         audioEngine.setMuted(true);
       }
       audio.onended = () => {
+        if (request.signal.aborted) return;
         setPlayingId(null);
         restoreBackgroundAudio();
       };
       audio.onerror = () => {
+        if (request.signal.aborted) return;
         setPlayingId(null);
         restoreBackgroundAudio();
         setError(t(lang, '这段留声暂时无法播放，请稍后重试', 'Could not play this voice note right now'));
       };
       await audio.play();
+      if (request.signal.aborted) return;
       setPlayingId(voice.id);
       if (!voice.listenedBy.includes(selfId)) {
         onMarkListened(voice.id);
       }
     } catch {
+      if (request.signal.aborted) return;
       restoreBackgroundAudio();
       setError(t(lang, '加载这段留声失败，请检查网络后再试', 'Failed to load voice vinyl, please retry'));
     } finally {
-      setLoadingPlayId(null);
+      if (!request.signal.aborted) setLoadingPlayId(null);
     }
   };
 
@@ -366,12 +391,18 @@ export function SillVoiceModal({
       recordTimerRef.current = null;
     }
     if (recorderRef.current && recorderRef.current.state !== 'inactive') {
-      recorderRef.current.stop();
+      try {
+        recorderRef.current.stop();
+      } catch {
+        cancelRecording();
+        setError(t(lang, '录音中断，请重试。', 'Recording interrupted. Please try again.'));
+      }
     }
     setRecording(false);
   };
 
   const startRecording = async () => {
+    if (session.current || draftBlob || loadingPlayId) return;
     setError(null);
     setMicErrorReason(null);
     stopPlayback();
@@ -390,14 +421,24 @@ export function SillVoiceModal({
 
     // Switch iOS Safari AudioSession from output-only 'playback' to 'play-and-record'
     // before invoking getUserMedia, otherwise iOS 17+ can reject or mute mic capture.
+    const request = new AbortController();
+    session.current = request;
+    setWaiting(true);
     audioEngine.setRecordingMode(true);
 
     let stream: MediaStream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const acquired = await requestRecordingStream(request.signal);
+      if (!acquired) return;
+      if (request.signal.aborted) {
+        releaseRecorder(null, acquired);
+        return;
+      }
+      setWaiting(false);
+      stream = acquired;
     } catch (err) {
-      audioEngine.setRecordingMode(false);
-      restoreBackgroundAudio();
+      if (request.signal.aborted) return;
+      cancelRecording();
       const reason = classifyMicError(err);
       const errName = err && typeof err === 'object' && 'name' in err ? String(err.name) : '';
       const diagTag = errName ? ` (${errName})` : '';
@@ -455,11 +496,13 @@ export function SillVoiceModal({
       recorder.ondataavailable = (ev) => {
         if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
       };
+      recorder.onerror = () => {
+        cancelRecording();
+        setError(t(lang, '录音中断，请重试。', 'Recording interrupted. Please try again.'));
+      };
       recorder.onstop = () => {
-        stopWaveMeter();
-        stream.getTracks().forEach((tr) => tr.stop());
-        streamRef.current = null;
-        audioEngine.setRecordingMode(false);
+        if (request.signal.aborted) return;
+        cancelRecording();
         const durationSec = Math.max(
           1,
           Math.min(MAX_RECORD_SEC, Math.round((Date.now() - recordStartRef.current) / 1000))
@@ -495,10 +538,7 @@ export function SillVoiceModal({
         }
       }, 250);
     } catch (err) {
-      stream.getTracks().forEach((tr) => tr.stop());
-      streamRef.current = null;
-      audioEngine.setRecordingMode(false);
-      restoreBackgroundAudio();
+      cancelRecording();
       const errName = err && typeof err === 'object' && 'name' in err ? String(err.name) : '';
       const diagTag = errName ? ` (${errName})` : '';
       setShowPermGuide(true);
@@ -649,6 +689,7 @@ export function SillVoiceModal({
         'Leave a 15-second real voice note: a soft goodnight, rain outside, or a warm hello (keeps latest 3 vinyls).'
       )}
       onClose={() => {
+        releaseSession();
         stopPlayback();
         onClose();
       }}
@@ -753,7 +794,7 @@ export function SillVoiceModal({
                 <div className="flex items-center gap-2 pt-0.5">
                   <button
                     type="button"
-                    disabled={loadingPlayId === activeVoice.id}
+                    disabled={loadingPlayId === activeVoice.id || waiting || recording}
                     onClick={() => void handleTogglePlay(activeVoice)}
                     className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-full text-xs font-semibold cursor-pointer transition-transform active:scale-95"
                     style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
@@ -814,6 +855,7 @@ export function SillVoiceModal({
                   >
                     <button
                       type="button"
+                      disabled={waiting || recording}
                       onClick={() => void handleTogglePlay(v)}
                       className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer min-h-[36px]"
                     >
@@ -958,14 +1000,15 @@ export function SillVoiceModal({
 
               <button
                 type="button"
-                onClick={() => (recording ? stopRecording() : void startRecording())}
+                disabled={Boolean(loadingPlayId)}
+                onClick={() => waiting ? cancelRecording() : recording ? stopRecording() : void startRecording()}
                 className="w-full min-h-[48px] rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-[0.99]"
                 style={{
                   backgroundColor: recording ? 'var(--terracotta-fill)' : 'var(--sage-soft)',
                   color: recording ? 'var(--on-terracotta)' : 'var(--sage)',
                 }}
               >
-                {recording ? (
+                {waiting ? t(lang, '等待麦克风授权 · 取消', 'Waiting for permission · Cancel') : recording ? (
                   <>
                     <Square className="w-4 h-4 fill-current" />
                     <span>
@@ -985,7 +1028,7 @@ export function SillVoiceModal({
                 )}
               </button>
 
-              {!recording && (
+              {!recording && !waiting && (
                 <div className="flex items-center justify-between gap-2 text-xs px-0.5">
                   <button
                     type="button"
@@ -1070,6 +1113,7 @@ export function SillVoiceModal({
                   }}
                 />
               </div>
+              {voices.length >= 3 && <p role="status" className="text-xs">{t(lang, '保存后，最早的一段留声将被替换。', 'Saving will replace the oldest voice note.')}</p>}
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -1108,7 +1152,7 @@ export function SillVoiceModal({
             </p>
           )}
 
-          {showPermGuide && (
+          {showPermGuide && !waiting && !recording && !draftBlob && (
             <div
               data-testid="mic-permission-guide"
               className="rounded-xl p-3 space-y-2 text-xs leading-relaxed"

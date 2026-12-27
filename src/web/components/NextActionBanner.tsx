@@ -8,13 +8,12 @@ import type {
   QuizRoundState,
   RoomMember,
   TimeCapsule,
-  WorkoutSessionState,
 } from '@shared/protocol';
 import { triggerHaptic } from '@web/lib/storage';
 import { ArrowRight, Brush, Grid3x3, MailOpen, Sparkles, Zap } from 'lucide-react';
 
 export interface NextActionTarget {
-  tab: 'play' | 'memories';
+  tab: 'home' | 'play' | 'memories';
   playMode?: 'quiz' | 'single' | 'pictionary' | 'gomoku' | 'free';
   scrollToId?: string;
 }
@@ -27,7 +26,7 @@ interface NextActionBannerProps {
   promptRound: PromptRoundState | null;
   pictionary: PictionaryState | null;
   gomoku: GomokuState | null;
-  workoutSession: WorkoutSessionState | null;
+  fortuneInvite: boolean;
   timeCapsules?: TimeCapsule[];
   onNavigate: (target: NextActionTarget) => void;
 }
@@ -40,6 +39,7 @@ export function NextActionBanner({
   promptRound,
   pictionary,
   gomoku,
+  fortuneInvite,
   timeCapsules,
   onNavigate,
 }: NextActionBannerProps) {
@@ -47,6 +47,15 @@ export function NextActionBanner({
 
   // Determine the single most relevant live action (Priority ordered, zero clutter!)
   const suggestion = (() => {
+    if (fortuneInvite) {
+      return {
+        icon: Sparkles,
+        tone: 'sage',
+        text: t(lang, `${partnerName} 喊你一起开今日签`, `${partnerName} invited you to open today’s fortune`),
+        cta: t(lang, '去开签', 'View fortune'),
+        target: { tab: 'home' as const, scrollToId: 'nook-fortune-section' },
+      };
+    }
     // 1. Partner already finished 5-round quiz & waiting for you
     if (
       quizRound &&

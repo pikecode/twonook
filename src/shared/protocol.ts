@@ -114,6 +114,14 @@ export type FeatureMetricKey =
   | 'doodle'
   | 'capsule'
   | 'wellness'
+  | 'focus'
+  | 'workout'
+  | 'meal'
+  | 'bucket'
+  | 'reconnect'
+  | 'exchange_revealed'
+  | 'fortune_invite'
+  | 'fortune_both'
   | 'care'
   | 'sill_echo'
   | 'chime'
@@ -144,6 +152,8 @@ export interface VibeMetricSummary {
   secondJoined: number;
   nextDayReturn: number;
   day7Return: number;
+  nextDayEligible: number;
+  day7Eligible: number;
 }
 
 export interface FeedbackItem {
@@ -717,7 +727,7 @@ export interface RoomSnapshot {
   sillPhotos?: SillPhotoMeta[];
   /** Daily low-pressure honest check-in exchanges (masked server-side before both submit) */
   dailyExchanges?: DailyExchangeDay[];
-  /** Whether the current viewer has at least one active Web Push subscription for this nook */
+  /** Only in a push mutation response, for the requesting browser */
   pushSubscribed?: boolean;
 }
 

@@ -31,7 +31,9 @@ export function ChangelogModal({ lang, onClose }: ChangelogModalProps) {
       setStatusText(t(lang, `发现新版本 ${res.latestVersion}，点右侧立即刷新`, `New version ${res.latestVersion} available`));
     } else {
       setFoundNew(null);
-      setStatusText(t(lang, `当前已是最新版（${APP_VERSION}）✓`, `You are up to date (${APP_VERSION}) ✓`));
+      setStatusText(!res.latestVersion
+        ? t(lang, '暂时无法核实版本，请稍后重试。', 'Could not verify the version. Please retry.')
+        : t(lang, `当前已是最新版（${APP_VERSION}）✓`, `You are up to date (${APP_VERSION}) ✓`));
     }
   };
 
@@ -46,8 +48,8 @@ export function ChangelogModal({ lang, onClose }: ChangelogModalProps) {
       }
       subtitle={t(
         lang,
-        `当前线上版本 ${APP_VERSION} · 持续打磨温柔又好玩的小细节`,
-        `Live version ${APP_VERSION} · continuously refined with care`
+        `本机版本 ${APP_VERSION} · 持续打磨温柔又好玩的小细节`,
+        `Installed version ${APP_VERSION} · continuously refined with care`
       )}
       maxWidthClass="max-w-md"
       onClose={onClose}

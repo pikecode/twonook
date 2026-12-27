@@ -10,6 +10,8 @@ export interface StoredPushSubscription extends PushSubscriptionPayload {
   id: string;
   createdAt: number;
   deviceHint?: string;
+  owner?: string;
+  lang?: 'zh' | 'en';
 }
 
 export interface VapidConfig {

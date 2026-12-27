@@ -447,7 +447,7 @@ export function useNookSocket({
         }
         case 'workout_action': {
           if (msg.action === 'start') {
-            const dur = Math.min(Math.max(Number(msg.durationSec) || 900, 300), 5400);
+            const dur = Math.min(Math.max(Number(msg.durationSec) || 900, 300), 10800);
             const now = Date.now();
             return {
               ...prev,

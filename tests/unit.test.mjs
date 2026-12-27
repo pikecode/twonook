@@ -641,3 +641,41 @@ test('webPush: RFC 8291 aes128gcm encrypt/decrypt roundtrip, RFC 8292 VAPID ES25
   const recovered = new TextDecoder().decode(decryptedPadded.slice(0, -1));
   assert.equal(recovered, original);
 });
+
+import { requestRecordingStream } from '../src/web/lib/recordingSession.ts';
+import { activeSubscriptions, lockScreenMessage, pushOwner, withoutSubscription } from '../src/worker/roomPush.ts';
+import { summarizeVibes } from '../src/worker/roomMetrics.ts';
+
+test('late microphone permission stops every track without starting recording', async () => {
+  const request = new AbortController();
+  let stopped = 0;
+  const stream = { getTracks: () => Array.from({ length: 2 }, () => ({ stop() { stopped++; } })) };
+  const pending = requestRecordingStream(request.signal, async () => stream);
+  request.abort();
+  assert.equal(await pending, null);
+  assert.equal(stopped, 2);
+  assert.equal(await requestRecordingStream(new AbortController().signal, async () => stream), stream);
+});
+
+test('push targets exclude legacy and revoked devices, local opt-out only removes this endpoint', () => {
+  const devices = { first: 'a', second: 'b' };
+  const all = [{ endpoint: 'old' }, { endpoint: 'x', owner: pushOwner(devices,'a') },
+    { endpoint: 'y', owner: pushOwner(devices,'b') }];
+  assert.equal(activeSubscriptions(all, devices).length, 2);
+  assert.deepEqual(withoutSubscription(all, 'device:first', 'y'), all);
+  delete devices.first;
+  assert.deepEqual(activeSubscriptions(all, devices), [all[2]]);
+  assert.equal(pushOwner(devices, 'a'), undefined);
+  assert.deepEqual(Object.keys(lockScreenMessage('en')), ['title','body']);
+  assert.notEqual(lockScreenMessage('zh').body, lockScreenMessage('en').body);
+});
+
+test('vibe cohorts exclude partial days from both numerator and denominator', () => {
+  const rows = ['2026-12-17', '2026-12-23', '2026-12-26'].map(day => ({
+    day, vibe: 'study', created: 5, second_joined: 3, next_day_return: 2, day7_return: 1,
+  }));
+  assert.deepEqual(summarizeVibes(rows, Date.parse('2026-12-27T00:00:00+08:00')), [{
+    vibe: 'study', created: 15, secondJoined: 9, nextDayEligible: 10, nextDayReturn: 4,
+    day7Eligible: 5, day7Return: 1,
+  }]);
+});

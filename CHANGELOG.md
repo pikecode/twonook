@@ -4,6 +4,13 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.27] - 2026-12-27（未发布）
+
+- 等待录音权限时可取消。关闭弹窗后释放迟到的媒体流。按设备和端点核对离屏提醒，撤销设备同步清理，锁屏提示隐藏姓名和正文。
+- 恢复自律与记忆中的开心罐，增加今日在线约数和首屏开签邀请。统一找回入口、保留期限与查版本失败提示。
+- 心跳按复合版本刷新，减少重复快照。按建房氛围和完整观察窗口展示回访样本，单列运动、专注、饮食、清单、和好与双人回应。
+- [改造与验收记录](docs/18-v2.27-implementation.md)。存量提醒需要按设备重新确认，原角落与历史作品保留。
+
 ## [v2.26.5] - 2026-12-26（已上线）
 
 - **黑胶留声机录音交互与归属反馈精修**（`src/web/components/SillVoiceModal.tsx`、`src/web/components/WindowsillStage.tsx`）：

@@ -1,3 +1,4 @@
+import { activeSubscriptions, lockScreenMessage, pushOwner, withoutSubscription } from './roomPush';
 import {advanceTogether, emptyCare, updateCare, type CareState, type TogetherDay} from '../shared/care';
 import {
   countUnlockedCapsuleEntries,
@@ -108,6 +109,7 @@ import {
 import { WARMTH_REWARDS } from '../shared/windowsill';
 
 interface RoomMetaStored {
+  createdVibe?: RelationshipVibe;
   roomId: string;
   vibe: RelationshipVibe;
   createdAt: number;
@@ -280,6 +282,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
   private memberPresence = new Map<string, ExplicitPresence>();
   private lastPushByKey = new Map<string, number>();
   private stateSeq = 0;
+  private lastBroadcastRev?: string;
 
   // Allocate a fresh monotonically ordered epoch once per wake, without a write per stroke.
   private get revision(): number {
@@ -299,7 +302,17 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       Object.values(this.getKV<SeatAccess>(`access:${id}`)?.devices ?? {}).includes(token));
   }
 
+  private prunePush(id: string, devices?: Record<string, string>): void {
+    const subs = this.getPushSubscriptions();
+    if (!subs[id]) return;
+    const keep = devices ? activeSubscriptions(subs[id], devices) : [];
+    if (keep.length) subs[id] = keep;
+    else delete subs[id];
+    this.setKV('push_subs', subs);
+  }
+
   private issueToken(id: string, token: string): void {
+    this.prunePush(id);
     this.sql.exec('DELETE FROM kv WHERE key = ?', `access:${id}`);
     this.sql.exec('DELETE FROM kv WHERE key = ?', `legacy_vault_claim:${id}`);
     this.setKV(`seat:${id}`, token);
@@ -465,6 +478,21 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
     );
   }
 
+  private recordInteraction(memberId: string) {
+    // Presence and typing do not count as completed interactions.
+    const first = this.getKV<string>('first_interaction');
+    if (!first) {
+      this.setKV('first_interaction', memberId);
+      return;
+    }
+    if (first === memberId) return;
+    const current = this.getMeta();
+    if (!current || current.mBothInteracted || !this.getMembers().some(m => m.id === first)) return;
+    current.mBothInteracted = true;
+    this.setKV('meta', current);
+    this.recordFunnelHit(current.createdAt, 'both_interacted');
+  }
+
   private recordFeatureUse(feature: FeatureMetricKey, now: number): void {
     const ns = this.env?.NOOK_ROOMS;
     if (!ns) return;
@@ -483,64 +511,6 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         })
         .catch(() => {})
     );
-  }
-
-  private featureKeyForAction(msg: ClientMessage): FeatureMetricKey | null {
-    switch (msg.type) {
-      case 'send_nudge':
-        return 'nudge';
-      case 'send_whisper':
-      case 'toggle_whisper_like':
-        return 'whisper';
-      case 'set_soundscape':
-        return msg.active ? 'soundscape' : null;
-      case 'start_quiz':
-      case 'submit_quiz':
-        return 'quiz';
-      case 'draw_prompt':
-      case 'submit_prompt':
-      case 'react_prompt':
-        return 'prompt';
-      case 'pictionary_start':
-      case 'pictionary_guess':
-        return 'pictionary';
-      case 'gomoku_move':
-        return 'gomoku';
-      case 'pin_note':
-      case 'stroke_commit':
-        return msg.type === 'stroke_commit' && msg.board === 'pictionary' ? 'pictionary' : 'doodle';
-      case 'create_capsule':
-      case 'seal_capsule':
-      case 'reply_capsule':
-        return 'capsule';
-      case 'set_focus':
-      case 'workout_action':
-      case 'meal_add':
-        return 'wellness';
-      case 'care_action':
-      case 'bucket_add':
-      case 'bucket_toggle':
-        return 'care';
-      case 'poke_sill':
-        return msg.target === 'chime_note' || msg.target === 'chime' ? 'chime' : 'sill_echo';
-      case 'gift_add':
-      case 'gift_draw_for_bucket':
-      case 'gift_mark_exchanged':
-      case 'gift_exchange_ready':
-      case 'gift_exchange_complete':
-      case 'anniversary_add':
-        return 'gifts';
-      case 'love36_answer':
-        return 'love36';
-      case 'daily_exchange_submit':
-        return 'daily_exchange';
-      case 'sill_voice_listened':
-        return 'sill_voice';
-      case 'sill_photo_like':
-        return 'sill_photo';
-      default:
-        return null;
-    }
   }
 
   private getKV<T>(key: string): T | null {
@@ -1025,9 +995,10 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       .map((m) => `${m.id}:${m.presence ?? 'active'}`)
       .sort()
       .join(',');
-    const holdKey = Array.from(this.syncHolders.keys()).sort().join(',');
+    const holdKey = this.getSyncHoldState().holderIds.sort().join(',');
+    const workout = this.getWorkoutSession()?.active ? 1 : 0;
     const today = this.todayTogether(members, Date.now());
-    return `${this.revision}:${onlineKey}:${focus.active ? 1 : 0}:${unlockedCapsules}:${holdKey}:${today.dateKey}:${Math.floor(today.seconds/60)}`;
+    return `${this.revision}:${onlineKey}:${focus.active ? 1 : 0}:${unlockedCapsules}:${holdKey}:${workout}:${today.dateKey}:${Math.floor(today.seconds/60)}`;
   }
 
   private buildSnapshotFor(viewerId: string): RoomSnapshot | null {
@@ -1211,7 +1182,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       sillVoices: this.getSillVoices(),
       sillPhotos: this.getSillPhotos(),
       dailyExchanges: maskDailyExchangesForViewer(this.getDailyExchanges(), viewerId),
-      pushSubscribed: (this.getPushSubscriptions()[viewerId]?.length ?? 0) > 0,
+
     };
   }
 
@@ -1238,8 +1209,6 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
   private notifyPartnerPush(
     meta: RoomMetaStored,
     senderId: string,
-    title: string,
-    body: string,
     tag: string
   ): void {
     const vapid = this.getVapidConfig();
@@ -1255,7 +1224,9 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
     for (const partner of partners) {
       // Never disturb a partner actively looking at the windowsill right now
       if (partner.online && partner.presence === 'active') continue;
-      const memberSubs = allSubs[partner.id] ?? [];
+      const memberSubs = activeSubscriptions(
+        allSubs[partner.id] ?? [], this.getKV<SeatAccess>(`access:${partner.id}`)?.devices
+      );
       if (memberSubs.length === 0) continue;
       const throttleKey = `${partner.id}:${tag}`;
       if (now - (this.lastPushByKey.get(throttleKey) ?? 0) < 25_000) continue;
@@ -1270,10 +1241,10 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
     this.ctx.waitUntil(
       Promise.all(
         targets.map(async ({ memberId, sub }) => {
-          const res = await sendWebPush(sub, { title, body, url, tag, badge: 1 }, vapid);
+          const res = await sendWebPush(sub, { ...lockScreenMessage(sub.lang), url, tag: meta.roomId + '-' + tag, badge: 1 }, vapid);
           if (res.gone) {
             const latest = this.getPushSubscriptions();
-            const remaining = (latest[memberId] ?? []).filter((s) => s.endpoint !== sub.endpoint);
+            const remaining = (latest[memberId] ?? []).filter((s) => s.id !== sub.id);
             if (remaining.length === 0) delete latest[memberId];
             else latest[memberId] = remaining;
             this.setKV('push_subs', latest);
@@ -1333,11 +1304,14 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
   }
 
   private broadcastSnapshots(): void {
+    const snapshots = new Map<string, RoomSnapshot>();
     for (const ws of this.ctx.getWebSockets()) {
       const att = ws.deserializeAttachment() as WsAttachment | null;
       if (!att?.verified || !att.memberId) continue;
-      const snapshot = this.buildSnapshotFor(att.memberId);
+      const snapshot = snapshots.get(att.memberId) ?? this.buildSnapshotFor(att.memberId);
       if (snapshot) {
+        snapshots.set(att.memberId, snapshot);
+        this.lastBroadcastRev = snapshot.rev;
         this.sendTo(ws, { type: 'snapshot', snapshot, selfId: att.memberId });
       }
     }
@@ -1455,6 +1429,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         delete access.devices[device];
         this.setKV(key, access);
       }
+      this.prunePush(memberId, op === 'remove' ? undefined : access.devices);
       for (const ws of this.ctx.getWebSockets()) {
         const att = ws.deserializeAttachment() as WsAttachment | null;
         if (att?.memberId === memberId && (!att.seatToken || lost.includes(att.seatToken))) {
@@ -1474,6 +1449,8 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       if (access && access.devices[device] !== token) return reject();
       if (!access) {
         access = { grant, devices: { [device]: token } };
+        // An old standalone seat could have been used by several browsers.
+        this.prunePush(memberId);
         this.sql.exec('DELETE FROM kv WHERE key = ?', `legacy_vault_claim:${memberId}`);
         this.setKV(`seat:${memberId}`, 'linked');
         this.setKV(key, access);
@@ -1848,6 +1825,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         lastNudgePointAt: 0,
         lastSoundPointAt: 0,
       };
+      meta.createdVibe = meta.vibe;
       this.setKV('meta', meta);
       await this.ctx.storage.setAlarm(now + NINETY_DAYS_MS);
       this.recordFunnelHit(now, 'created', meta.vibe);
@@ -2218,14 +2196,14 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
 
     // Authenticated Web Push subscribe / unsubscribe per member seat
     if (
-      (url.pathname === '/internal/push/subscribe' || url.pathname === '/internal/push/unsubscribe') &&
+      (url.pathname === '/internal/push/subscribe' || url.pathname === '/internal/push/unsubscribe' || url.pathname === '/internal/push/status') &&
       request.method === 'POST'
     ) {
       const meta = this.getMeta();
       if (!meta || meta.closed) {
         return Response.json({ ok: false, code: 'ROOM_NOT_FOUND', message: 'Room not found' }, { status: 404 });
       }
-      let body: { memberId?: string; subscription?: unknown; endpoint?: string; deviceHint?: string };
+      let body: { memberId?: string; subscription?: unknown; endpoint?: string; scope?: string; lang?: string };
       try {
         body = (await request.json()) as typeof body;
       } catch {
@@ -2240,7 +2218,20 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         return Response.json({ ok: false, code: 'SEAT_REQUIRED', message: 'Not a member' }, { status: 403 });
       }
       const subs = this.getPushSubscriptions();
-      const existing = subs[memberId] ?? [];
+      const devices = this.getKV<SeatAccess>(`access:${memberId}`)?.devices;
+      const owner = pushOwner(devices, request.headers.get('X-Seat-Token')!);
+      if (!owner) return Response.json({ ok: false }, { status: 403 });
+      const previous = subs[memberId] ?? [];
+      const existing = activeSubscriptions(previous, devices);
+      const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
+      const matches = (sub: StoredPushSubscription) => sub.endpoint === endpoint && sub.owner === owner;
+      if (url.pathname === '/internal/push/status') {
+        return Response.json({
+          ok: true, subscribed: existing.some(matches),
+          needsRenewal: previous.some(s => s.endpoint === endpoint) && !existing.some(matches),
+          hasAny: previous.length > 0,
+        });
+      }
 
       if (url.pathname === '/internal/push/subscribe') {
         if (!isValidPushSubscription(body.subscription)) {
@@ -2254,22 +2245,27 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
             auth: body.subscription.keys.auth,
           },
           createdAt: Date.now(),
-          deviceHint: clampText(body.deviceHint, 48) || undefined,
+          owner,
+          lang: body.lang === 'en' ? 'en' : 'zh',
         };
         subs[memberId] = [entry, ...existing.filter((s) => s.endpoint !== entry.endpoint)].slice(0, 3);
       } else {
-        const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
-        const remaining = endpoint ? existing.filter((s) => s.endpoint !== endpoint) : [];
+        if (body.scope !== 'all' && !endpoint) {
+          return Response.json({ ok: false, code: 'ENDPOINT_REQUIRED' }, { status: 400 });
+        }
+        const remaining = body.scope === 'all' ? [] : withoutSubscription(previous, owner, endpoint);
         if (remaining.length === 0) delete subs[memberId];
         else subs[memberId] = remaining;
       }
 
       this.setKV('push_subs', subs);
       this.stateSeq++;
+      const subscribed = url.pathname === '/internal/push/subscribe';
       const snapshot = this.buildSnapshotFor(memberId);
+      if (snapshot) snapshot.pushSubscribed = subscribed;
       return Response.json({
         ok: true,
-        subscribed: (subs[memberId]?.length ?? 0) > 0,
+        subscribed,
         snapshot,
         selfId: memberId,
       });
@@ -2371,18 +2367,12 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
 
       this.stateSeq++;
       this.recordMemberActive(member.id, now);
+      if (!meta.mBothInteracted) this.recordInteraction(member.id);
+      this.setKV('allow_seat_correction', false);
       this.addWarmth(WARMTH_REWARDS.note);
       void this.touchActivityAndScheduleCleanup();
       this.broadcastSnapshots();
-      this.notifyPartnerPush(
-        meta,
-        member.id,
-        'TwoNook · 窗台新留痕',
-        isVoice
-          ? `${member.nickname} 在窗台留了一段 ${durationSec} 秒黑胶留声`
-          : `${member.nickname} 在窗台贴了一张「此刻的窗外」实景拍立得`,
-        isVoice ? 'sill_voice' : 'sill_photo'
-      );
+      this.notifyPartnerPush(meta, member.id, isVoice ? 'sill_voice' : 'sill_photo');
       const snapshot = this.buildSnapshotFor(member.id);
       return Response.json({ ok: true, id, snapshot, selfId: member.id });
     }
@@ -2502,7 +2492,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         this.getTimeCapsulesFor(memberId, now)
       );
       const currentRev = this.computeRev(members, focus, unlockedCount);
-      const since = clampText(url.searchParams.get('since'), 120);
+      const since = clampText(url.searchParams.get('since'), 512);
       if (since && since === currentRev) {
         return Response.json({ ok: true, unchanged: true, rev: currentRev, serverNow: now });
       }
@@ -2574,8 +2564,10 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
     if (msg.type === 'ping') {
       const attachment = ws.deserializeAttachment() as WsAttachment | null;
       if (attachment?.verified && attachment.memberId && this.verifies(attachment.memberId, attachment.seatToken)) {
-        this.todayTogether(this.getMembers(), Date.now());
-        this.broadcastSnapshots();
+        // Unlock counts are viewer-independent. Never reuse the actual masked contents across members.
+        const unlocked = countUnlockedCapsuleEntries(this.getTimeCapsulesFor(attachment.memberId, Date.now()));
+        const rev = this.computeRev(this.getMembers(), this.getFocus(), unlocked);
+        if (rev !== this.lastBroadcastRev) this.broadcastSnapshots();
       }
       this.sendTo(ws, { type: 'pong' });
       return;
@@ -2689,36 +2681,28 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
     this.sql.exec('UPDATE members SET last_seen_at = ? WHERE id = ?', now, memberId);
     if (msg.type !== 'update_room_settings' && msg.type !== 'close_room') {
       this.recordMemberActive(memberId, now);
-      if (!meta.mBothInteracted) {
-        const members = this.getMembers();
-        if (members.length >= 2) {
-          const activeMap = this.getMemberActiveMap();
-          if (members.every((m) => Boolean(activeMap[m.id]))) {
-            meta.mBothInteracted = true;
-            this.setKV('meta', meta);
-            this.recordFunnelHit(meta.createdAt, 'both_interacted');
-          }
-        }
-      }
       const elapsed = now - meta.createdAt;
       if (!meta.mNextDayReturn && isReturnInWindow(elapsed)) {
         meta.mNextDayReturn = true;
         this.setKV('meta', meta);
-        this.recordFunnelHit(meta.createdAt, 'next_day_return', meta.vibe);
+        this.recordFunnelHit(meta.createdAt, 'next_day_return', meta.createdVibe);
       }
       if (!meta.mDay7Return && isDay7ReturnInWindow(elapsed)) {
         meta.mDay7Return = true;
         this.setKV('meta', meta);
-        this.recordFunnelHit(meta.createdAt, 'day7_return', meta.vibe);
+        this.recordFunnelHit(meta.createdAt, 'day7_return', meta.createdVibe);
       }
-      const featKey = this.featureKeyForAction(msg);
-      if (featKey) this.recordFeatureUse(featKey, now);
     }
     if (msg.type !== 'close_room') void this.touchActivityAndScheduleCleanup();
     let nudgeEvent: NudgeEvent | undefined;
     let catPetted: { byId: string; byName: string; at: number } | undefined;
     let sillPoked: SillPokeEvent | undefined;
 
+    let interacted = false;
+    const accepted = (feature: FeatureMetricKey) => {
+      interacted = true;
+      this.recordFeatureUse(feature, now);
+    };
     // Correction is available only for untouched new rooms. Existing rooms default closed.
     if (msg.type !== 'release_partner_seat' && this.getKV<boolean>('allow_seat_correction')) {
       this.setKV('allow_seat_correction', false);
@@ -2771,6 +2755,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         };
         nudgeEvent = event;
         this.setKV('recent_nudge', event);
+        accepted('nudge');
         if (msg.nudgeId === 'apple') {
           const prevApple = this.getKV<ChristmasAppleState>('christmas_apple');
           this.setKV('christmas_apple', {
@@ -2783,13 +2768,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
           this.broadcastSnapshots();
         }
         this.broadcastToAll({ type: 'nudge', event, warmthPoints });
-        this.notifyPartnerPush(
-          meta,
-          sender.id,
-          'TwoNook · 指尖轻碰',
-          `${sender.nickname} 在窗台轻轻碰了碰你`,
-          'nudge'
-        );
+        this.notifyPartnerPush(meta, sender.id, 'nudge');
         break;
       }
 
@@ -2870,6 +2849,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         };
         sillPoked = event;
         this.setKV('recent_sill_poke', event);
+        accepted(msg.target === 'chime_note' || msg.target === 'chime' ? 'chime' : 'sill_echo');
         this.broadcastToAll({ type: 'sill_poked', event });
         if (shouldBroadcastSnapshot) {
           this.broadcastSnapshots();
@@ -2906,6 +2886,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
           startedAt: msg.active ? now : null,
         };
         this.setKV('soundscape', next);
+        if (next.active) accepted('soundscape');
         if (msg.active && now - meta.lastSoundPointAt >= 60_000) {
           meta.lastSoundPointAt = now;
           meta.warmthPoints += WARMTH_REWARDS.soundscape;
@@ -2929,6 +2910,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
             rewarded: false,
           };
           this.setKV('focus', next);
+          accepted('focus');
         } else if (msg.action === 'stop') {
           this.setKV('focus', {
             ...prev,
@@ -2974,6 +2956,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
           reactions: {},
         };
         this.setKV('prompt_round', round);
+        accepted('prompt');
         this.broadcastSnapshots();
         break;
       }
@@ -3039,19 +3022,9 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         }
 
         this.setKV('prompt_round', round);
+        accepted('prompt');
         this.broadcastSnapshots();
-        const promptSender = this.getMembers().find((m) => m.id === memberId);
-        if (promptSender) {
-          this.notifyPartnerPush(
-            meta,
-            memberId,
-            'TwoNook · 盲盒翻牌',
-            round.revealed
-              ? `${promptSender.nickname} 也写好了，两人的盲盒答案已同时揭晓`
-              : `${promptSender.nickname} 锁好了一道盲盒题答案，等你推门翻牌`,
-            'prompt'
-          );
-        }
+        this.notifyPartnerPush(meta, memberId, 'prompt');
         break;
       }
 
@@ -3085,6 +3058,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
               round.roundId
             );
           }
+          accepted('prompt');
           this.broadcastSnapshots();
         }
         break;
@@ -3143,6 +3117,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
             }
           } else {
             this.persistStroke(stroke);
+            accepted('doodle');
           }
           this.activeStrokes.delete(msg.strokeId);
           this.broadcastToAll({ type: 'stroke_end', board, strokeId: stroke.id }, ws);
@@ -3171,6 +3146,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
             this.persistPictionaryStroke(stroke);
           } else {
             this.persistStroke(stroke);
+            accepted('doodle');
           }
           this.broadcastSnapshots();
         }
@@ -3268,6 +3244,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         );
         this.markWallChanged();
         this.addWarmth(WARMTH_REWARDS.note);
+        accepted('doodle');
         this.broadcastSnapshots();
         break;
       }
@@ -3313,14 +3290,9 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
           this.setKV('meta', meta);
           this.addWarmth(WARMTH_REWARDS.nudge);
         }
+        accepted('whisper');
         this.broadcastSnapshots();
-        this.notifyPartnerPush(
-          meta,
-          sender.id,
-          'TwoNook · 窗台小纸船',
-          `${sender.nickname} 给窗台留了一张新纸条`,
-          'whisper'
-        );
+        this.notifyPartnerPush(meta, sender.id, 'whisper');
         break;
       }
 
@@ -3367,6 +3339,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
               JSON.stringify(updated),
               msg.whisperId
             );
+            accepted('whisper');
             this.broadcastSnapshots();
           } catch {
             // ignore corrupted row
@@ -3413,18 +3386,11 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
           'DELETE FROM time_capsules WHERE id NOT IN (SELECT id FROM time_capsules ORDER BY created_at DESC LIMIT 12)'
         );
         this.addWarmth(WARMTH_REWARDS.note);
+        accepted('capsule');
         this.broadcastSnapshots();
         const capSender = members.find((m) => m.id === memberId);
         if (capSender) {
-          this.notifyPartnerPush(
-            meta,
-            memberId,
-            'TwoNook · 窗台书信',
-            isImmediate
-              ? `${capSender.nickname} 给你寄来一封新书信，点开即可拆阅`
-              : `${capSender.nickname} 封好了一封窗台慢递信，等你也塞一封进去`,
-            'capsule'
-          );
+          this.notifyPartnerPush(meta, memberId, 'capsule');
         }
         break;
       }
@@ -3462,6 +3428,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
           if (wasUnsealed) {
             this.addWarmth(WARMTH_REWARDS.prompt);
           }
+          accepted('capsule');
           this.broadcastSnapshots();
         } catch {
           // ignore corrupted row
@@ -3519,15 +3486,10 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
             capsule.id
           );
           this.addWarmth(WARMTH_REWARDS.note);
+          accepted('capsule');
           this.broadcastSnapshots();
           if (sender && isImmediate) {
-            this.notifyPartnerPush(
-              meta,
-              memberId,
-              'TwoNook · 收到回信',
-              `${sender.nickname} 给你回了一封窗台书信`,
-              'capsule'
-            );
+            this.notifyPartnerPush(meta, memberId, 'capsule');
           }
         } catch {
           // ignore corrupted row
@@ -3682,6 +3644,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
             revealedAt: null,
           };
           this.setKV('quiz_round', nextQuiz);
+          accepted('quiz');
           this.broadcastSnapshots();
           break;
         }
@@ -3698,6 +3661,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
           revealedAt: null,
         };
         this.setKV('quiz_round', nextQuiz);
+        accepted('quiz');
         this.broadcastSnapshots();
         break;
       }
@@ -3727,18 +3691,11 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
           this.archiveQuizRoundIfRevealed(quiz, members, now);
         }
         this.setKV('quiz_round', quiz);
+        accepted('quiz');
         this.broadcastSnapshots();
         const quizSender = members.find((m) => m.id === memberId);
         if (quizSender) {
-          this.notifyPartnerPush(
-            meta,
-            memberId,
-            'TwoNook · 默契 5 连测',
-            quiz.revealed
-              ? `${quizSender.nickname} 也答完 5 题啦，快来看合拍战报`
-              : `${quizSender.nickname} 刚答完 30 秒默契 5 连测，等你揭晓分数`,
-            'quiz'
-          );
+          this.notifyPartnerPush(meta, memberId, 'quiz');
         }
         break;
       }
@@ -3773,6 +3730,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
           createdAt: now,
         };
         this.setKV('pictionary', nextPic);
+        accepted('pictionary');
         this.broadcastSnapshots();
         break;
       }
@@ -3825,6 +3783,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
           this.addWarmth(WARMTH_REWARDS.note);
         }
         this.setKV('pictionary', pic);
+        accepted('pictionary');
         this.broadcastSnapshots();
         break;
       }
@@ -3943,6 +3902,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
           game.turn = myStone === 1 ? 2 : 1;
         }
         this.setKV('gomoku', game);
+        accepted('gomoku');
         this.broadcastSnapshots();
         break;
       }
@@ -4012,7 +3972,12 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         if (!validToken(msg.requestId)) break;
         const current = this.getKV<CareState>('care') ?? emptyCare();
         const next = updateCare(current, memberId, msg.action, clampText(msg.text,240), msg.requestId, now);
+        if (next === current) break;
+        const changed = next.joined.length !== current.joined.length ||
+          [next.ideas, next.happy, next.praise, next.wishes].some(list => list.some(entry => entry.id === msg.requestId));
+        if (!changed) break;
         this.setKV('care',next);
+        accepted('reconnect');
         this.broadcastSnapshots();
         break;
       }
@@ -4021,8 +3986,11 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         const todayKey = getTodayKey(now);
         const old = this.getKV<DailyFortuneState>('daily_fortune');
         const cur = old?.dateKey===todayKey ? old : {dateKey:todayKey,drawnByIds:[]};
+        const partner = this.getMembers().find(m => m.id !== memberId);
+        if (!partner || cur.drawnByIds.includes(partner.id)) break;
         if (cur.invitedAt && now-cur.invitedAt < 30000) break;
         this.setKV('daily_fortune',{...cur,invitedBy:memberId,invitedAt:now});
+        accepted('fortune_invite');
         this.broadcastSnapshots();
         break;
       }
@@ -4036,6 +4004,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
             : { dateKey: todayKey, drawnByIds: [] };
         if (!cur.drawnByIds.includes(memberId)) {
           cur.drawnByIds.push(memberId);
+          if (cur.drawnByIds.length === 2) accepted('fortune_both');
           this.setKV('daily_fortune', cur);
           this.broadcastSnapshots();
         }
@@ -4116,6 +4085,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
           done: false,
         };
         this.setKV('bucket_list', [item, ...list]);
+        accepted('bucket');
         this.broadcastSnapshots();
         break;
       }
@@ -4146,6 +4116,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
           delete target.memoryNote;
         }
         this.setKV('bucket_list', list);
+        accepted('bucket');
         this.broadcastSnapshots();
         break;
       }
@@ -4181,6 +4152,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
             startedByName: sender.nickname,
           };
           this.setKV('workout_session', session);
+          accepted('workout');
           this.broadcastSnapshots();
         } else if (msg.action === 'stop') {
           const prev = this.getWorkoutSession(now);
@@ -4193,6 +4165,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
           let durMin = Math.round((Number(msg.durationSec) || 900) / 60);
           let finalAct: WorkoutActivityId = activity;
           let finalCustomLabel = customLabel;
+          if (msg.action === 'complete' && !prev?.active) break;
           if (msg.action === 'complete' && prev) {
             finalAct = prev.activity;
             finalCustomLabel = prev.customLabel;
@@ -4228,6 +4201,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
           };
           this.setKV('workout_logs', [logItem, ...logs].slice(0, 18));
           this.addWarmth(WARMTH_REWARDS.focus);
+          accepted('workout');
           this.broadcastSnapshots();
         }
         break;
@@ -4277,6 +4251,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         };
         this.setKV('meal_logs', [item, ...logs].slice(0, 24));
         this.addWarmth(WARMTH_REWARDS.note);
+        accepted('meal');
         this.broadcastSnapshots();
         break;
       }
@@ -4343,6 +4318,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
           createdAt: now,
         };
         this.setKV('gift_wishlist', [item, ...list]);
+        accepted('gifts');
         this.broadcastSnapshots();
         break;
       }
@@ -4365,6 +4341,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         target.exchangedAt = now;
         this.setKV('gift_wishlist', list);
         this.addWarmth(WARMTH_REWARDS.note);
+        accepted('gifts');
         this.broadcastSnapshots();
         break;
       }
@@ -4396,6 +4373,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         this.setKV('gift_wishlist', gifts);
         this.setKV('bucket_list', bucketList);
         this.addWarmth(WARMTH_REWARDS.prompt);
+        accepted('gifts');
         this.broadcastSnapshots();
         break;
       }
@@ -4447,6 +4425,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
           this.addWarmth(WARMTH_REWARDS.prompt);
         }
         this.setKV('gift_exchange', nextExchange);
+        accepted('gifts');
         this.broadcastSnapshots();
         break;
       }
@@ -4471,6 +4450,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
           exchangedAt: now,
         });
         this.addWarmth(WARMTH_REWARDS.note);
+        accepted('gifts');
         this.broadcastSnapshots();
         break;
       }
@@ -4505,6 +4485,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         if (kind === 'met' && !this.getKV<string>('met_date')) {
           this.setKV('met_date', msg.date);
         }
+        accepted('gifts');
         this.broadcastSnapshots();
         break;
       }
@@ -4552,6 +4533,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
           this.addWarmth(WARMTH_REWARDS.prompt);
         }
         this.setKV('love36', state);
+        accepted('love36');
         this.broadcastSnapshots();
         break;
       }
@@ -4569,6 +4551,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         });
         if (changed) {
           this.setKV('sill_voices_meta', next);
+          accepted('sill_voice');
           this.broadcastSnapshots();
         }
         break;
@@ -4594,6 +4577,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         });
         if (changed) {
           this.setKV('sill_photos_meta', next);
+          accepted('sill_photo');
           this.broadcastSnapshots();
         }
         break;
@@ -4654,16 +4638,10 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
           this.addWarmth(WARMTH_REWARDS.prompt);
         }
         this.setKV('daily_exchanges', merged);
+        if (justRevealed) accepted('exchange_revealed');
+        accepted('daily_exchange');
         this.broadcastSnapshots();
-        this.notifyPartnerPush(
-          meta,
-          memberId,
-          'TwoNook · 今晚的小事',
-          justRevealed
-            ? `${author.nickname} 也写好啦，今天交换的两件小事已同时拆封`
-            : `${author.nickname} 封好了今晚的一件小事，写下你的就能一起拆开`,
-          'daily_exchange'
-        );
+        this.notifyPartnerPush(meta, memberId, 'daily_exchange');
         break;
       }
 
@@ -4688,12 +4666,14 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         });
         if (changed) {
           this.setKV('daily_exchanges', next);
+          accepted('daily_exchange');
           this.broadcastSnapshots();
         }
         break;
       }
     }
 
+    if (interacted && !meta.mBothInteracted) this.recordInteraction(memberId);
     return { nudgeEvent, catPetted, sillPoked };
   }
 
@@ -4824,12 +4804,12 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       if (!meta.mNextDayReturn && isReturnInWindow(elapsed)) {
         meta.mNextDayReturn = true;
         this.setKV('meta', meta);
-        this.recordFunnelHit(meta.createdAt, 'next_day_return', meta.vibe);
+        this.recordFunnelHit(meta.createdAt, 'next_day_return', meta.createdVibe);
       }
       if (!meta.mDay7Return && isDay7ReturnInWindow(elapsed)) {
         meta.mDay7Return = true;
         this.setKV('meta', meta);
-        this.recordFunnelHit(meta.createdAt, 'day7_return', meta.vibe);
+        this.recordFunnelHit(meta.createdAt, 'day7_return', meta.createdVibe);
       }
       if (msg.reclaim) {
         this.sql.exec('UPDATE members SET last_seen_at = ? WHERE id = ?', now, memberId);
@@ -4862,7 +4842,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       if (existingMembers.length === 1 && !meta.mSecondJoined) {
         meta.mSecondJoined = true;
         this.setKV('meta', meta);
-        this.recordFunnelHit(meta.createdAt, 'second_joined', meta.vibe);
+        this.recordFunnelHit(meta.createdAt, 'second_joined', meta.createdVibe);
       }
       // As soon as the 2nd person steps in, atomically unlist from the public Hallway!
       if (meta.isPublicHallway) {
