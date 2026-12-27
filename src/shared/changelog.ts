@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.27';
+export const APP_VERSION = 'v2.27.1';
 
 export interface ChangelogRelease {
   version: string;
@@ -10,6 +10,20 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.27.1',
+    date: '2026-12-27',
+    titleZh: '一起点亮新年的窗台',
+    titleEn: 'A window for the new year',
+    itemsZh: [
+      '12 月 26 日到 1 月 3 日，窗台挂上新年彩旗。可以邀对方来，或一起按住放烟花。在「窗景」里可以关掉装扮。',
+      '一起玩里多了新年默契 5 连测、新年小纸条和猜画词。1 月 4 日回到日常，以前的答案和画都还在。',
+    ],
+    itemsEn: [
+      'From Dec 26 to Jan 3 (UTC+8), invite someone to your New Year window or hold together for fireworks. Turn off the decorations under View.',
+      'Try New Year in Five, New Year notes and seasonal drawing words. On Jan 4 the regular selection returns. Your answers and drawings stay.',
+    ],
+  },
   {
     version: 'v2.27',
     date: '2026-12-27',

@@ -1,21 +1,29 @@
+import type { FestiveThemeId } from './protocol';
+import { seasonFor } from './season';
+
 export interface PictionaryWord {
   id: string;
   zh: string;
   en: string;
   categoryZh: string;
   categoryEn: string;
+  season?: FestiveThemeId;
   /** Acceptable loose aliases when guessing */
   aliases?: string[];
 }
 
 export const PICTIONARY_WORDS: PictionaryWord[] = [
+  { id: 'ny01', zh: '烟花', en: 'Fireworks', season: 'newyear', categoryZh: '迎新年', categoryEn: 'New Year', aliases: ['焰火', 'firework'] },
+  { id: 'ny02', zh: '日历', en: 'Calendar', season: 'newyear', categoryZh: '迎新年', categoryEn: 'New Year', aliases: ['台历', '挂历'] },
+  { id: 'ny03', zh: '倒计时', en: 'Countdown', season: 'newyear', categoryZh: '迎新年', categoryEn: 'New Year', aliases: ['倒数'] },
+  { id: 'ny04', zh: '日出', en: 'Sunrise', season: 'newyear', categoryZh: '迎新年', categoryEn: 'New Year', aliases: ['朝阳'] },
   // Holiday / Cozy Winter
-  { id: 'w01', zh: '圣诞树', en: 'Christmas tree', categoryZh: '圣诞限定', categoryEn: 'Holiday', aliases: ['christmas', 'tree'] },
-  { id: 'w02', zh: '雪人', en: 'Snowman', categoryZh: '圣诞限定', categoryEn: 'Holiday', aliases: ['堆雪人'] },
-  { id: 'w03', zh: '圣诞袜', en: 'Stocking', categoryZh: '圣诞限定', categoryEn: 'Holiday', aliases: ['袜子'] },
-  { id: 'w04', zh: '姜饼人', en: 'Gingerbread', categoryZh: '圣诞限定', categoryEn: 'Holiday', aliases: ['姜饼'] },
-  { id: 'w05', zh: '麋鹿', en: 'Reindeer', categoryZh: '圣诞限定', categoryEn: 'Holiday', aliases: ['驯鹿', '小鹿'] },
-  { id: 'w06', zh: '圣诞老人', en: 'Santa Claus', categoryZh: '圣诞限定', categoryEn: 'Holiday', aliases: ['santa', '圣诞爷爷'] },
+  { id: 'w01', zh: '圣诞树', en: 'Christmas tree', season: 'christmas', categoryZh: '圣诞限定', categoryEn: 'Holiday', aliases: ['christmas', 'tree'] },
+  { id: 'w02', zh: '雪人', en: 'Snowman', categoryZh: '冬日', categoryEn: 'Winter', aliases: ['堆雪人'] },
+  { id: 'w03', zh: '圣诞袜', en: 'Stocking', season: 'christmas', categoryZh: '圣诞限定', categoryEn: 'Holiday', aliases: ['袜子'] },
+  { id: 'w04', zh: '姜饼人', en: 'Gingerbread', season: 'christmas', categoryZh: '圣诞限定', categoryEn: 'Holiday', aliases: ['姜饼'] },
+  { id: 'w05', zh: '麋鹿', en: 'Reindeer', season: 'christmas', categoryZh: '圣诞限定', categoryEn: 'Holiday', aliases: ['驯鹿', '小鹿'] },
+  { id: 'w06', zh: '圣诞老人', en: 'Santa Claus', season: 'christmas', categoryZh: '圣诞限定', categoryEn: 'Holiday', aliases: ['santa', '圣诞爷爷'] },
   { id: 'w07', zh: '热可可', en: 'Hot cocoa', categoryZh: '冬日热饮', categoryEn: 'Drink', aliases: ['热巧克力', 'cocoa'] },
   { id: 'w08', zh: '围巾', en: 'Scarf', categoryZh: '冬日穿搭', categoryEn: 'Winter' },
 
@@ -64,10 +72,14 @@ export const PICTIONARY_WORDS: PictionaryWord[] = [
   { id: 'w44', zh: '宇航员', en: 'Astronaut', categoryZh: '宇宙', categoryEn: 'Space', aliases: ['太空人'] },
 ];
 
-export function pickRandomPictionaryWord(excludeId?: string): PictionaryWord {
-  const pool = PICTIONARY_WORDS.filter((w) => w.id !== excludeId);
+export function availableWords(season: FestiveThemeId) {
+  return PICTIONARY_WORDS.filter((w) => !w.season || w.season === season);
+}
+
+export function pickRandomPictionaryWord(excludeId?: string, season = seasonFor().season): PictionaryWord {
+  const pool = availableWords(season).filter((w) => w.id !== excludeId);
   const idx = Math.floor(Math.random() * pool.length);
-  return pool[idx] ?? PICTIONARY_WORDS[0];
+  return pool[idx]!;
 }
 
 export function getPictionaryWordById(id: string): PictionaryWord | undefined {

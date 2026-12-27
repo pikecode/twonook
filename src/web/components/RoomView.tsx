@@ -1,3 +1,4 @@
+import { seasonFor } from '@shared/season';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { NUDGES, t } from '@shared/i18n';
 import type {
@@ -1511,6 +1512,7 @@ export function RoomView({
   );
   const selfMember = snapshot.members.find((m) => m.id === selfId);
   const partnerMember = snapshot.members.find((m) => m.id !== selfId);
+  const { season, newYear } = seasonFor(snapshot.serverNow);
   const unlockedStageCount = getUnlockedStageIndex(snapshot.warmthPoints) + 1;
 
   const love36State = snapshot.love36 ?? {
@@ -1971,6 +1973,14 @@ export function RoomView({
         {/* Left Stage Column: Sticky Full Windowsill on Desktop, Collapsible Strip on Non-Home Mobile Tabs */}
         <div className="lg:col-span-5 lg:sticky lg:top-20 space-y-3.5">
           <WindowsillStage
+            season={season}
+            newYear={newYear}
+            onCelebrate={() => {
+              if (activeTab !== 'home') handleSwitchTab('home');
+              window.requestAnimationFrame(() => {
+                document.getElementById('nook-sync-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              });
+            }}
             lang={lang}
             warmthPoints={snapshot.warmthPoints}
             members={snapshot.members}
@@ -2378,6 +2388,7 @@ export function RoomView({
 
           <div id="nook-whisper-section">
             <QuietPresencePanel
+            season={season}
             lang={lang}
             roomVibe={snapshot.vibe}
             festiveTheme={snapshot.festiveTheme ?? 'none'}
@@ -2508,7 +2519,7 @@ export function RoomView({
 
           {/* Prominent Shared Spectacle (Fireworks / Meteor Shower / First Snow) — Always discoverable on Home! */}
           {snapshot.members.length >= 2 && (
-            <div className="nook-card rounded-[20px] p-3.5 sm:p-4">
+            <div id="nook-sync-section" className="nook-card rounded-[20px] p-3.5 sm:p-4">
               <SyncHoldOrb
                 lang={lang}
                 selfId={selfId}
@@ -2604,6 +2615,7 @@ export function RoomView({
             {visitedPromptGroup && (
               <div className={playActivity === 'quiz' || playActivity === 'single' ? '' : 'hidden'}>
                 <BlindPromptPanel
+                  season={season}
                   lang={lang}
                   roomId={snapshot.roomId}
                   roomVibe={snapshot.vibe}
@@ -3012,6 +3024,7 @@ export function RoomView({
 
         {showCatModal && (
           <CatCompanionModal
+            allowSanta={snapshot.festiveTheme === 'christmas'}
             lang={lang}
             cat={
               snapshot.catCompanion ?? {

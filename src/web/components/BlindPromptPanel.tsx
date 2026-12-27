@@ -1,8 +1,10 @@
+import { inSeason } from '@shared/season';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { REACTIONS, t } from '@shared/i18n';
 import { getPromptById, getPromptsByPack, pickIcebreakerPromptByDepth, PROMPT_PACKS } from '@shared/prompts';
 import type {
   AvatarId,
+  FestiveThemeId,
   Lang,
   PromptHistoryItem,
   PromptPackId,
@@ -22,6 +24,7 @@ export type PromptSubMode = 'quiz' | 'single';
 
 interface BlindPromptPanelProps {
   lang: Lang;
+  season: FestiveThemeId;
   roomId: string;
   roomVibe: RelationshipVibe;
   subMode?: PromptSubMode;
@@ -57,6 +60,7 @@ function defaultPackForVibe(vibe: RelationshipVibe): Exclude<PromptPackId, 'cust
 
 export function BlindPromptPanel({
   lang,
+  season,
   roomId,
   roomVibe,
   subMode,
@@ -94,11 +98,12 @@ export function BlindPromptPanel({
   const singleNeedsMe = Boolean(
     promptRound && !promptRound.revealed && !promptRound.submittedIds.includes(selfId)
   );
-  const [selectedPack, setSelectedPack] = useState<Exclude<PromptPackId, 'custom'>>(() =>
+  const [preferredPack, setSelectedPack] = useState<Exclude<PromptPackId, 'custom'>>(() =>
     promptRound?.packId && promptRound.packId !== 'custom'
       ? promptRound.packId
       : defaultPackForVibe(roomVibe)
   );
+  const selectedPack = inSeason(preferredPack, season) ? preferredPack : defaultPackForVibe(roomVibe);
   const [draft, setDraft] = useState('');
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
   const [optionNote, setOptionNote] = useState('');
@@ -413,6 +418,7 @@ export function BlindPromptPanel({
 
       {activeMode === 'quiz' ? (
         <SyncQuizPanel
+          season={season}
           lang={lang}
           roomId={roomId}
           roomVibe={roomVibe}
@@ -480,10 +486,10 @@ export function BlindPromptPanel({
             {showPackDrawer && (
               <div className="nook-card rounded-[20px] p-3.5 space-y-2.5">
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {PROMPT_PACKS.map((pack) => {
+                  {PROMPT_PACKS.filter((pack) => inSeason(pack.id, season)).map((pack) => {
                     const active = selectedPack === pack.id && !showCustomInput;
                     const isQuick = pack.id === 'quickpick';
-                    const isHoliday = pack.id === 'christmas';
+                    const isHoliday = pack.id === 'christmas' || pack.id === 'newyear';
                     const packCards = getPromptsByPack(pack.id);
                     const doneInPack = packCards.filter((c) => permanentSeenPromptSet.has(c.id)).length;
                     const packAllDone = packCards.length > 0 && doneInPack >= packCards.length;

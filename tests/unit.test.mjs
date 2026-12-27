@@ -46,7 +46,9 @@ import {
 } from '../src/shared/capsule.ts';
 import { IDLE_PRESENCE_MS, resolvePresenceState } from '../src/shared/presence.ts';
 import { getPromptsByPack } from '../src/shared/prompts.ts';
-import { getQuizPackById } from '../src/shared/quizzes.ts';
+import { availableQuizQuestions, getQuizPackById, resolveQuizPack } from '../src/shared/quizzes.ts';
+import { availableWords, getPictionaryWordById } from '../src/shared/pictionaryWords.ts';
+import { inSeason, roomTheme, seasonalSound, seasonFor } from '../src/shared/season.ts';
 import {
   computeCompanionMilestones,
   computeDaysTogether,
@@ -678,4 +680,49 @@ test('vibe cohorts exclude partial days from both numerator and denominator', ()
     vibe: 'study', created: 15, secondJoined: 9, nextDayEligible: 10, nextDayReturn: 4,
     day7Eligible: 5, day7Return: 1,
   }]);
+});
+
+test('seasonal calendar uses UTC+8, rolls years and keeps the room opt-out', () => {
+  for (const year of [2026, 2027, 2028]) {
+    const start = Date.UTC(year, 11, 25, 16);
+    const end = Date.UTC(year + 1, 0, 3, 16);
+    assert.equal(seasonFor(Date.UTC(year, 10, 30, 15, 59)).season, 'none');
+    assert.equal(seasonFor(Date.UTC(year, 10, 30, 16)).season, 'christmas');
+    assert.equal(seasonFor(start - 1).season, 'christmas');
+    assert.deepEqual(seasonFor(start), { season: 'newyear', newYear: year + 1 });
+    assert.deepEqual(seasonFor(end - 1), seasonFor(start));
+    assert.equal(seasonFor(end).season, 'none');
+  }
+  assert.equal(roomTheme('newyear', 'christmas'), 'newyear');
+  assert.equal(roomTheme('newyear', 'none'), 'none');
+  assert.equal(roomTheme('none', 'newyear'), 'none');
+});
+
+test('seasonal draws exclude expired packs without changing archive IDs', () => {
+  for (const season of ['none', 'newyear', 'christmas']) {
+    const pool = availableQuizQuestions(season);
+    const words = availableWords(season);
+    assert.equal(pool.some(q => q.id === 'cq1'), season === 'christmas');
+    assert.equal(pool.some(q => q.id === 'nyq1'), season === 'newyear');
+    assert.equal(words.some(w => w.id === 'w01'), season === 'christmas');
+    assert.equal(words.some(w => w.id === 'ny01'), season === 'newyear');
+    assert.equal(inSeason('christmas', season), season === 'christmas');
+    assert.equal(inSeason('newyear', season), season === 'newyear');
+  }
+  assert.equal(getPictionaryWordById('w01').zh, '圣诞树');
+  assert.equal(resolveQuizPack('random_mix', ['cq1']).questions[0].id, 'cq1');
+  assert.equal(getQuizPackById('newyear_quiz').questions.length, 5);
+  assert.equal(getPromptsByPack('newyear').length, 5);
+  assert.ok(getNudgesForVibe('couple', 'newyear').every(n => n.id !== 'apple'));
+});
+
+test('an expired seasonal track stops without interrupting an ordinary ambient layer', () => {
+  const now = Date.UTC(2026, 11, 25, 16);
+  const track = { track: 'christmas', active: true, startedBy: 'a', startedAt: now - 1000 };
+  assert.equal(seasonalSound(track, now - 1).track, 'christmas');
+  assert.equal(seasonalSound(track, now).active, false);
+  assert.equal(seasonalSound(track, Date.UTC(2027, 11, 22)).active, false);
+  const rain = { ...track, track: 'rain', secondaryTrack: null };
+  assert.deepEqual(seasonalSound({ ...track, secondaryTrack: 'rain' }, now), rain);
+  assert.deepEqual(seasonalSound({ ...rain, secondaryTrack: 'christmas' }, now), rain);
 });

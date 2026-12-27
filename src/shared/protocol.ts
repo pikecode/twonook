@@ -59,6 +59,7 @@ export type MealTagId = 'healthy' | 'balanced' | 'treat';
 export type MealCheerId = 'healthy_praise' | 'drink_water';
 
 export type PromptPackId =
+  | 'newyear'
   | 'christmas'
   | 'quickpick'
   | 'couple'
@@ -73,7 +74,7 @@ export type DoodleTemplateId = 'blank' | 'tictactoe' | 'comic4' | 'split';
 
 export type WindowSceneId = 'hills' | 'sunset' | 'moonlake' | 'meteors' | 'city' | 'coast';
 
-export type FestiveThemeId = 'none' | 'christmas';
+export type FestiveThemeId = 'none' | 'christmas' | 'newyear';
 
 export type SillPokeTarget =
   | 'lamp'

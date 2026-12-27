@@ -2,6 +2,7 @@ import { useEffect, useRef, useMemo, useState } from 'react';
 import { t } from '@shared/i18n';
 import type {
   AvatarId,
+  FestiveThemeId,
   Lang,
   QuizHistoryItem,
   QuizRoundState,
@@ -9,9 +10,8 @@ import type {
   RoomMember,
 } from '@shared/protocol';
 import {
-  getAllQuizQuestions,
+  availableQuizPacks,
   getQuizVerdict,
-  QUIZ_PACKS,
   RANDOM_QUIZ_PACK_ID,
   resolveQuizPack,
 } from '@shared/quizzes';
@@ -38,6 +38,7 @@ import { AvatarIcon } from './AvatarIcon';
 
 interface SyncQuizPanelProps {
   lang: Lang;
+  season: FestiveThemeId;
   roomId: string;
   roomVibe?: RelationshipVibe;
   quizRound: QuizRoundState | null;
@@ -63,6 +64,7 @@ function getRecommendedQuizPackId(vibe?: RelationshipVibe): string {
 
 export function SyncQuizPanel({
   lang,
+  season,
   roomId,
   roomVibe,
   quizRound,
@@ -95,11 +97,13 @@ export function SyncQuizPanel({
   const partnerSubmitted = Boolean(partner && quizRound?.submittedIds.includes(partner.id));
   const hasActiveProgress = Boolean(quizRound && !quizRound.revealed && quizRound.submittedIds.length > 0);
 
-  const totalQuestionPool = useMemo(() => getAllQuizQuestions().length, []);
+  const packs = useMemo(() => availableQuizPacks(season), [season]);
+  const pool = useMemo(() => packs.flatMap((p) => p.questions), [packs]);
+  const totalQuestionPool = pool.length;
   const unseenCount = useMemo(() => {
     const seenSet = new Set(seenQuizQuestionIds);
-    return getAllQuizQuestions().filter((q) => !seenSet.has(q.id)).length;
-  }, [seenQuizQuestionIds]);
+    return pool.filter((q) => !seenSet.has(q.id)).length;
+  }, [pool, seenQuizQuestionIds]);
 
   // Latest completed history report per themed packId
   const latestByPackId = useMemo(() => {
@@ -113,17 +117,17 @@ export function SyncQuizPanel({
   }, [quizHistory]);
 
   const completedThemedCount = useMemo(
-    () => QUIZ_PACKS.filter((p) => latestByPackId.has(p.id)).length,
-    [latestByPackId]
+    () => packs.filter((p) => latestByPackId.has(p.id)).length,
+    [latestByPackId, packs]
   );
 
   const recommendedPack = useMemo(() => {
-    const preferredId = getRecommendedQuizPackId(roomVibe);
-    const preferred = QUIZ_PACKS.find((p) => p.id === preferredId && !latestByPackId.has(p.id));
+    const preferredId = season === 'newyear' && roomVibe === 'justus' ? 'newyear_quiz' : getRecommendedQuizPackId(roomVibe);
+    const preferred = packs.find((p) => p.id === preferredId && !latestByPackId.has(p.id));
     if (preferred) return preferred;
-    const anyUnplayed = QUIZ_PACKS.find((p) => !latestByPackId.has(p.id));
-    return anyUnplayed ?? QUIZ_PACKS[0];
-  }, [roomVibe, latestByPackId]);
+    const anyUnplayed = packs.find((p) => !latestByPackId.has(p.id));
+    return anyUnplayed ?? packs[0];
+  }, [roomVibe, latestByPackId, packs, season]);
 
   const viewingHistoryIndex = useMemo(
     () => (viewingHistoryId ? quizHistory.findIndex((h) => h.roundId === viewingHistoryId) : -1),
@@ -169,7 +173,7 @@ export function SyncQuizPanel({
   };
 
   const handleLaunchNextUnplayed = () => {
-    const unplayed = QUIZ_PACKS.find(
+    const unplayed = packs.find(
       (p) => !latestByPackId.has(p.id) && p.id !== quizRound?.quizId
     );
     if (unplayed) {
@@ -565,14 +569,14 @@ export function SyncQuizPanel({
             style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
           >
             <Shuffle className="w-3.5 h-3.5" />
-            {completedThemedCount < QUIZ_PACKS.length
+            {completedThemedCount < packs.length
               ? t(lang, '测下一套全新主题', 'Play Next Unplayed Pack')
               : t(lang, '随机盲抽 5 道新题', 'Draw 5 Fresh Questions')}
           </button>
         </div>
 
         {/* Intentional secondary retake option ONLY inside historical review */}
-        {isHistorical && packId !== RANDOM_QUIZ_PACK_ID && (
+        {isHistorical && packs.some((p) => p.id === packId) && (
           <div className="text-center pt-1">
             <button
               type="button"
@@ -976,7 +980,7 @@ export function SyncQuizPanel({
           <div className="min-w-0">
             <h3 className="font-serif-editorial text-base font-semibold flex items-center gap-1.5">
               <Zap className="w-4 h-4 shrink-0" style={{ color: 'var(--terracotta)' }} />
-              <span>{t(lang, `切换其他主题题库（${QUIZ_PACKS.length} 套）`, `Browse all ${QUIZ_PACKS.length} themed packs`)}</span>
+              <span>{t(lang, `切换其他主题题库（${packs.length} 套）`, `Browse all ${packs.length} themed packs`)}</span>
             </h3>
             <p className="text-xs mt-0.5" style={{ color: 'var(--ink-soft)' }}>
               {t(
@@ -1046,10 +1050,10 @@ export function SyncQuizPanel({
 
             {/* Themed Packs */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {QUIZ_PACKS.map((pack) => {
+              {packs.map((pack) => {
                 const isCurrent = quizRound?.quizId === pack.id && !quizRound.revealed;
                 const past = latestByPackId.get(pack.id);
-                const isHoliday = pack.id === 'christmas_quiz';
+                const isHoliday = pack.id === 'christmas_quiz' || pack.id === 'newyear_quiz';
                 const confirmingOverwrite = pendingOverwriteId === pack.id;
 
                 return (

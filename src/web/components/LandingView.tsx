@@ -488,8 +488,8 @@ export function LandingView({
                 <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
                   {t(
                     lang,
-                    '8 条立体声治愈白噪音（细雨/海浪/暖炉/颂钵/山泉），支持手机锁屏播放与安静专注。',
-                    '8 stereo cozy soundscapes (rain, ocean, hearth, singing bowl) with lock-screen play & quiet focus.'
+                    '一起听细雨、海浪、暖炉或山泉，锁屏也能继续听。',
+                    'Share rain, waves, a crackling fire or a stream, even with your screen locked.'
                   )}
                 </dd>
               </div>
@@ -1023,8 +1023,8 @@ export function LandingView({
             <dd className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
               {t(
                 lang,
-                '8 条立体声治愈白噪音（细雨/海浪/暖炉/颂钵/山泉），支持手机锁屏播放与安静专注。',
-                '8 stereo cozy soundscapes (rain, ocean, hearth, singing bowl) with lock-screen play & quiet focus.'
+                '一起听细雨、海浪、暖炉或山泉，锁屏也能继续听。',
+                'Share rain, waves, a crackling fire or a stream, even with your screen locked.'
               )}
             </dd>
           </div>

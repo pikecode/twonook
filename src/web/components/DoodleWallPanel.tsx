@@ -637,8 +637,8 @@ export function DoodleWallPanel({
                   <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
                     {t(
                       lang,
-                      '系统随机出有趣词条（含圣诞限定、美食与日常），一方画、另一方看着实时笔触抢答！',
-                      'Random fun words (holiday, food, cute animals) — one sketches live, the other guesses!'
+                      '随机抽一个词，一人画，另一人看着笔画慢慢猜。',
+                      'Draw a random word while the other person guesses live.'
                     )}
                   </p>
                   <button

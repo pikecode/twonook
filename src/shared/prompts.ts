@@ -26,6 +26,12 @@ export interface PromptPackMeta {
 
 export const PROMPT_PACKS: PromptPackMeta[] = [
   {
+    id: 'newyear',
+    label: { zh: '新年小纸条', en: 'New Year notes' },
+    tagline: { zh: '把想一起做的小事写进新的一年', en: 'Little things to share in the year ahead' },
+    badgeColor: '#A3643D',
+  },
+  {
     id: 'christmas',
     label: { zh: '🎄 圣诞限定', en: '🎄 Christmas' },
     tagline: { zh: '圣诞礼物、冬夜愿望与岁末温暖告白', en: 'Holiday gifts, snow-night wishes & winter warmth' },
@@ -76,6 +82,16 @@ export const PROMPT_PACKS: PromptPackMeta[] = [
 ];
 
 export const PROMPTS: PromptCard[] = [
+  { id: 'ny-p1', packId: 'newyear', zh: '如果给过去一年留一张合照，你想定格哪一刻？',
+    en: 'Which moment from the past year would you frame?', hintZh: '很平常的一天也算', hintEn: 'An ordinary day counts, too' },
+  { id: 'ny-p2', packId: 'newyear', zh: '新的一年，想和对方一起做哪件没试过的小事？',
+    en: 'What little first would you like to share this year?', hintZh: '比如坐一趟没坐过的公交', hintEn: 'Maybe taking a new bus route' },
+  { id: 'ny-p3', packId: 'newyear', zh: '新年第一顿一起吃的饭，你想点什么？',
+    en: 'What would you order for our first meal together this year?', hintZh: '隔着屏幕也可以一起吃', hintEn: 'Even if we eat together over a call' },
+  { id: 'ny-p4', packId: 'newyear', zh: '给一年后的我们写一句话，你会写什么？',
+    en: 'What would you write to the two of us a year from now?', hintZh: '一句祝福或一个问题', hintEn: 'A wish or a question' },
+  { id: 'ny-p5', packId: 'newyear', zh: '过去一年里，有哪句谢谢一直想说？',
+    en: 'What have you been meaning to say thank you for?', hintZh: '哪怕只是某天的一句晚安', hintEn: 'Even a simple goodnight' },
   // === CHRISTMAS SPECIAL (12) ===
   {
     id: 'x01',

@@ -2,6 +2,7 @@ import { createPrivateId } from '@web/lib/storage';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { getNudgesForVibe, NUDGES, SOUND_TRACKS, t, VIBES } from '@shared/i18n';
 import type {
+  FestiveThemeId,
   Lang,
   NudgeEvent,
   NudgeId,
@@ -40,7 +41,8 @@ import { NudgeButtonIcon } from './NudgeAnimations';
 interface QuietPresencePanelProps {
   lang: Lang;
   roomVibe: RelationshipVibe;
-  festiveTheme?: 'christmas' | 'none';
+  season: FestiveThemeId;
+  festiveTheme?: FestiveThemeId;
   /** True when the room only has 1 member — hides empty-room nudges & notes for a calm Solo Waiting Room! */
   soloMode?: boolean;
   soundscape: SoundscapeState;
@@ -104,6 +106,7 @@ function formatRelativeAgo(lang: Lang, createdAt: number): string {
 export function QuietPresencePanel({
   lang,
   roomVibe,
+  season,
   festiveTheme = 'none',
   soloMode = false,
   soundscape,
@@ -184,6 +187,7 @@ export function QuietPresencePanel({
   const visibleWhispers = showAllWhispers ? whispers : whispers.slice(0, 2);
   const partner = members.find((m) => m.id !== selfId) ?? null;
   const latestIsOwn = Boolean(whispers[0] && whispers[0].authorId === selfId);
+  const tracks = AMBIENT_SOUND_TRACKS.filter((track) => track.id !== 'christmas' || season === 'christmas');
   const vibeNudges = getNudgesForVibe(roomVibe, festiveTheme);
   const vibeLabel = VIBES.find((v) => v.id === roomVibe);
 
@@ -271,7 +275,7 @@ export function QuietPresencePanel({
                   ? t(lang, '收起', 'Hide')
                   : soundscape.active
                   ? t(lang, '换声音', 'Change')
-                  : t(lang, '全部 8 首', 'All 8')}
+                  : t(lang, `全部 ${tracks.length} 首`, `All ${tracks.length}`)}
               </span>
               {soundExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             </button>
@@ -282,7 +286,7 @@ export function QuietPresencePanel({
         {!soundExpanded && !soundscape.active && (
           <div className="grid grid-cols-3 gap-2">
             {QUICK_TRACK_IDS.map((tid) => {
-              const tr = AMBIENT_SOUND_TRACKS.find((item) => item.id === tid);
+              const tr = tracks.find((item) => item.id === tid);
               if (!tr) return null;
               const Icon = TRACK_ICONS[tid];
               return (
@@ -304,10 +308,10 @@ export function QuietPresencePanel({
           </div>
         )}
 
-        {/* Full 2x4 Ambient Soundscape Picker (Only when expanded!) */}
+        {/* Full Ambient Soundscape Picker (Only when expanded!) */}
         {soundExpanded && (
           <div className="grid grid-cols-2 gap-2">
-            {AMBIENT_SOUND_TRACKS.map((track) => {
+            {tracks.map((track) => {
               const Icon = TRACK_ICONS[track.id];
               const isCurrent = soundscape.active && soundscape.track === track.id;
               const isHoliday = track.id === 'christmas';

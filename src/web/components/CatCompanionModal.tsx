@@ -8,6 +8,7 @@ import { ModalDialog } from './ModalDialog';
 
 interface CatCompanionModalProps {
   lang: Lang;
+  allowSanta: boolean;
   cat: CatCompanionState;
   selfId: string;
   onInteract: (
@@ -39,6 +40,7 @@ const PET_REACTIONS_ZH = ['呼噜呼噜…这个力道刚好，别停 🐾', '�
 
 export function CatCompanionModal({
   lang,
+  allowSanta,
   cat,
   selfId,
   onInteract,
@@ -354,7 +356,7 @@ export function CatCompanionModal({
             <span>{t(lang, '同步换装（对方窗台也会立刻同步）', 'Synced wardrobe (updates for both)')}</span>
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {ACCESSORIES.map((item) => {
+            {ACCESSORIES.filter((item) => item.id !== 'santa' || allowSanta).map((item) => {
               const active = cat.accessory === item.id;
               return (
                 <button

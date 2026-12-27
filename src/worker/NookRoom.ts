@@ -1,3 +1,4 @@
+import { inSeason, roomTheme, seasonalSound, seasonFor } from '../shared/season';
 import { activeSubscriptions, lockScreenMessage, pushOwner, withoutSubscription } from './roomPush';
 import {advanceTogether, emptyCare, updateCare, type CareState, type TogetherDay} from '../shared/care';
 import {
@@ -199,6 +200,7 @@ const VALID_MEAL_TYPES = new Set<MealTypeId>(['breakfast', 'lunch', 'dinner', 's
 const VALID_MEAL_TAGS = new Set<MealTagId>(['healthy', 'balanced', 'treat']);
 const VALID_MEAL_CHEERS = new Set<MealCheerId>(['healthy_praise', 'drink_water']);
 const VALID_PACKS = new Set<PromptPackId>([
+  'newyear',
   'christmas',
   'quickpick',
   'couple',
@@ -211,7 +213,7 @@ const VALID_PACKS = new Set<PromptPackId>([
 ]);
 const VALID_DOODLE_TEMPLATES = new Set<DoodleTemplateId>(['blank', 'tictactoe', 'comic4', 'split']);
 const VALID_SCENES = new Set<WindowSceneId>(['hills', 'sunset', 'moonlake', 'meteors', 'city', 'coast']);
-const VALID_FESTIVE = new Set<FestiveThemeId>(['none', 'christmas']);
+const VALID_FESTIVE = new Set<FestiveThemeId>(['none', 'christmas', 'newyear']);
 const VALID_SILL_TARGETS = new Set<SillPokeTarget>([
   'lamp',
   'tea',
@@ -545,14 +547,15 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
     return this.getKV<RoomMetaStored>('meta');
   }
 
-  private getSoundscape(): SoundscapeState {
-    return (
+  private getSoundscape(now = Date.now()): SoundscapeState {
+    return seasonalSound(
       this.getKV<SoundscapeState>('soundscape') ?? {
         active: false,
         track: 'rain',
         startedBy: null,
         startedAt: null,
-      }
+      },
+      now
     );
   }
 
@@ -580,8 +583,9 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
     return this.getKV<PromptRoundState>('prompt_round');
   }
 
-  private getRecentNudge(): NudgeEvent | null {
-    return this.getKV<NudgeEvent>('recent_nudge');
+  private getRecentNudge(now: number): NudgeEvent | null {
+    const event = this.getKV<NudgeEvent>('recent_nudge');
+    return event?.nudgeId === 'apple' && seasonFor(now).season !== 'christmas' ? null : event;
   }
 
   private getRecentCatPet(): CatPetEvent | null {
@@ -1068,12 +1072,15 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
     const gomoku = this.getKV<GomokuState>('gomoku');
 
     const storedCat = this.getKV<CatCompanionState>('cat_companion');
-    const defaultCatAccessory: CatAccessoryId = new Date(now).getUTCMonth() === 11 ? 'santa' : 'none';
+    const festiveTheme = roomTheme(seasonFor(now).season, meta.festiveTheme);
     const catCompanion: CatCompanionState = storedCat ?? {
       name: '年糕',
-      accessory: defaultCatAccessory,
+      accessory: festiveTheme === 'christmas' ? 'santa' : 'none',
       treatCount: 0,
     };
+    if (festiveTheme !== 'christmas' && catCompanion.accessory === 'santa') {
+      catCompanion.accessory = 'none';
+    }
 
     const todayKey = getTodayKey(now);
     const storedFortune = this.getKV<DailyFortuneState>('daily_fortune');
@@ -1127,7 +1134,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       revision: this.revision,
       canReleaseSeat: members.length === 2 && members[0].id === viewerId &&
         this.getKV<boolean>('allow_seat_correction') === true,
-      serverNow: Date.now(),
+      serverNow: now,
       hasPasscode: Boolean(meta.passcodeHash),
       locked: meta.locked,
       closed: Boolean(meta.closed),
@@ -1135,7 +1142,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       isPublicHallway: Boolean(meta.isPublicHallway),
       warmthPoints: meta.warmthPoints,
       members,
-      soundscape: this.getSoundscape(),
+      soundscape: this.getSoundscape(now),
       focus,
       promptRound,
       promptHistory,
@@ -1150,16 +1157,11 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       timeCapsules,
       lampOn: meta.lampOn ?? true,
       windowScene: meta.windowScene && VALID_SCENES.has(meta.windowScene) ? meta.windowScene : 'hills',
-      festiveTheme:
-        meta.festiveTheme && VALID_FESTIVE.has(meta.festiveTheme)
-          ? meta.festiveTheme
-          : new Date(now).getUTCMonth() === 11
-          ? 'christmas'
-          : 'none',
-      recentNudge: this.getRecentNudge(),
+      festiveTheme,
+      recentNudge: this.getRecentNudge(now),
       recentCatPet: this.getRecentCatPet(),
       recentSillPoke: this.getRecentSillPoke(),
-      christmasApple: this.getKV<ChristmasAppleState>('christmas_apple'),
+      christmasApple: festiveTheme === 'christmas' ? this.getKV<ChristmasAppleState>('christmas_apple') : null,
       quizRound,
       quizHistory: this.getQuizHistory(),
       seenQuizQuestionIds: this.getSeenQuizQuestionIds(),
@@ -1847,7 +1849,8 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         creatorSeatCode
       );
 
-      if (body.initialSoundTrack && VALID_TRACKS.has(body.initialSoundTrack)) {
+      const { season } = seasonFor(now);
+      if (body.initialSoundTrack && VALID_TRACKS.has(body.initialSoundTrack) && inSeason(body.initialSoundTrack, season)) {
         this.setKV('soundscape', {
           active: true,
           track: body.initialSoundTrack,
@@ -1856,7 +1859,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         } satisfies SoundscapeState);
       }
 
-      if (body.initialPrompt?.promptId && clampText(body.initialPrompt.answer, 400)) {
+      if (body.initialPrompt?.promptId && inSeason(body.initialPrompt.packId, season) && clampText(body.initialPrompt.answer, 400)) {
         const packId = VALID_PACKS.has(body.initialPrompt.packId)
           ? body.initialPrompt.packId
           : 'icebreaker';
@@ -1906,7 +1909,9 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
             ? 'bestie_quiz'
             : meta.vibe === 'couple'
             ? 'heart_quiz'
-            : new Date(now).getUTCMonth() === 11
+            : season === 'newyear'
+            ? 'newyear_quiz'
+            : season === 'christmas'
             ? 'christmas_quiz'
             : 'lifestyle_quiz';
         const qr: QuizRoundState = {
@@ -1921,7 +1926,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         };
         this.setKV('quiz_round', qr);
       } else if (body.initialMode === 'pictionary') {
-        const picked = pickRandomPictionaryWord();
+        const picked = pickRandomPictionaryWord(undefined, season);
         const pic: PictionaryState = {
           roundId: crypto.randomUUID().slice(0, 10),
           active: true,
@@ -2010,9 +2015,9 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       const capsuleNeedsAttention = Boolean(
         isMemberViewer && hasCapsuleNeedingAttention(capsules, viewerId)
       );
-      const soundscape = this.getSoundscape();
+      const soundscape = this.getSoundscape(now);
       const latestW = isMemberViewer ? this.getWhispers()[0] ?? null : null;
-      const recentNudge = isMemberViewer ? this.getRecentNudge() : null;
+      const recentNudge = isMemberViewer ? this.getRecentNudge(now) : null;
       const isPrivateSealed = !isMemberViewer && (members.length >= 2 || meta.locked);
       const res: RoomMetaResponse = {
         exists: true,
@@ -2698,6 +2703,8 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
     let catPetted: { byId: string; byName: string; at: number } | undefined;
     let sillPoked: SillPokeEvent | undefined;
 
+    const { season } = seasonFor(now);
+    const festive = roomTheme(season, meta.festiveTheme);
     let interacted = false;
     const accepted = (feature: FeatureMetricKey) => {
       interacted = true;
@@ -2732,7 +2739,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       }
 
       case 'send_nudge': {
-        if (!VALID_NUDGES.has(msg.nudgeId)) break;
+        if (!VALID_NUDGES.has(msg.nudgeId) || (msg.nudgeId === 'apple' && festive !== 'christmas')) break;
         const members = this.getMembers();
         const sender = members.find((m) => m.id === memberId);
         if (!sender) break;
@@ -2791,6 +2798,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
 
       case 'poke_sill': {
         if (!VALID_SILL_TARGETS.has(msg.target)) break;
+        if ((msg.target === 'tree' || msg.target === 'apple') && festive !== 'christmas') break;
         const members = this.getMembers();
         const sender = members.find((m) => m.id === memberId);
         if (!sender) break;
@@ -2866,7 +2874,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       }
 
       case 'set_festive_theme': {
-        if (!VALID_FESTIVE.has(msg.festiveTheme)) break;
+        if (!VALID_FESTIVE.has(msg.festiveTheme) || !inSeason(msg.festiveTheme, season)) break;
         meta.festiveTheme = msg.festiveTheme;
         this.setKV('meta', meta);
         this.broadcastSnapshots();
@@ -2874,10 +2882,11 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       }
 
       case 'set_soundscape': {
+        if (msg.active && !inSeason(msg.track, season)) break;
         const track: SoundTrackId = VALID_TRACKS.has(msg.track) ? msg.track : 'rain';
         const rawSec = msg.secondaryTrack;
         const secondaryTrack: SoundTrackId | null =
-          rawSec && VALID_TRACKS.has(rawSec) && rawSec !== track ? rawSec : null;
+          rawSec && VALID_TRACKS.has(rawSec) && inSeason(rawSec, season) && rawSec !== track ? rawSec : null;
         const next: SoundscapeState = {
           active: Boolean(msg.active),
           track,
@@ -2933,6 +2942,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       }
 
       case 'draw_prompt': {
+        if (!inSeason(msg.packId, season)) break;
         const packId = VALID_PACKS.has(msg.packId) ? msg.packId : 'couple';
         const customQuestion =
           packId === 'custom' ? clampText(msg.customQuestion, 140) : undefined;
@@ -3623,6 +3633,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       }
 
       case 'start_quiz': {
+        if (!inSeason(msg.quizId, season)) break;
         // Safety net: archive any previously revealed round before switching packs so no past answers are ever lost!
         const prevQuiz = this.getKV<QuizRoundState>('quiz_round');
         if (prevQuiz?.revealed) {
@@ -3631,7 +3642,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
 
         if (msg.quizId === RANDOM_QUIZ_PACK_ID) {
           const seenIds = this.getSeenQuizQuestionIds();
-          const drawnIds = pickRandomUnseenQuizQuestionIds(seenIds, 5);
+          const drawnIds = pickRandomUnseenQuizQuestionIds(seenIds, 5, season);
           const nextQuiz: QuizRoundState = {
             roundId: crypto.randomUUID().slice(0, 10),
             quizId: RANDOM_QUIZ_PACK_ID,
@@ -3702,9 +3713,10 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
 
       case 'pictionary_start': {
         const prev = this.getKV<PictionaryState>('pictionary');
-        const picked =
-          (msg.wordId && getPictionaryWordById(msg.wordId)) ||
-          pickRandomPictionaryWord(prev?.wordId);
+        const requested = msg.wordId ? getPictionaryWordById(msg.wordId) : undefined;
+        const picked = requested && (!requested.season || requested.season === season)
+          ? requested
+          : pickRandomPictionaryWord(prev?.wordId, season);
         if (msg.clearCanvas !== false) {
           for (const [id, entry] of this.activeStrokes.entries()) {
             if (entry.board === 'pictionary') this.activeStrokes.delete(id);
@@ -3937,10 +3949,10 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
 
       case 'cat_interact': {
         const sender = this.getMembers().find((m) => m.id === memberId);
-        const defaultAcc: CatAccessoryId = new Date(now).getUTCMonth() === 11 ? 'santa' : 'none';
+        if (msg.action === 'dress' && msg.accessory === 'santa' && festive !== 'christmas') break;
         const cur: CatCompanionState = this.getKV<CatCompanionState>('cat_companion') ?? {
           name: '年糕',
-          accessory: defaultAcc,
+          accessory: 'none',
           treatCount: 0,
         };
         if (msg.action === 'feed') {

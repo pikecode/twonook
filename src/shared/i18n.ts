@@ -1,4 +1,4 @@
-import type { AvatarId, Lang, MoodId, NudgeId, ReactionId, RelationshipVibe, SoundTrackId } from './protocol';
+import type { AvatarId, FestiveThemeId, Lang, MoodId, NudgeId, ReactionId, RelationshipVibe, SoundTrackId } from './protocol';
 
 export const AVATARS: { id: AvatarId; zh: string; en: string }[] = [
   { id: 'cat', zh: '小猫', en: 'Cat' },
@@ -160,7 +160,7 @@ const VIBE_NUDGE_ORDER: Record<RelationshipVibe, NudgeId[]> = {
   icebreaker: ['wave', 'coffee', 'milktea', 'highfive', 'cheer', 'breath'],
 };
 
-export function getNudgesForVibe(vibe: RelationshipVibe, festiveTheme?: 'christmas' | 'none') {
+export function getNudgesForVibe(vibe: RelationshipVibe, festiveTheme?: FestiveThemeId) {
   const baseIds = VIBE_NUDGE_ORDER[vibe] ?? VIBE_NUDGE_ORDER.justus;
   const ids: NudgeId[] =
     festiveTheme === 'christmas' ? ['apple', ...baseIds.slice(0, 5)] : baseIds;

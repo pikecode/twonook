@@ -1,4 +1,5 @@
-import type { Lang } from './protocol';
+import type { FestiveThemeId, Lang } from './protocol';
+import { inSeason, seasonFor } from './season';
 
 export interface QuizQuestion {
   id: string;
@@ -78,6 +79,63 @@ export const QUIZ_PACKS: QuizPack[] = [
           { id: 'a', zh: '能听懂我的冷笑话、顺手接住奇怪脑洞', en: 'Catches my dry humor & weird tangents' },
           { id: 'b', zh: '说话真诚温和、不端着也没有压迫感', en: 'Genuine, warm, zero pretension' },
           { id: 'c', zh: '愿意分享自己真正热爱的小众爱好或歌单', en: 'Lights up sharing a favorite song or hobby' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'newyear_quiz',
+    emoji: '🎇',
+    titleZh: '新年默契 5 连测',
+    titleEn: 'New Year in Five',
+    subtitleZh: '零点、第一顿早饭、第一次出门，看看你们会怎么选',
+    subtitleEn: 'From midnight to breakfast, see where you agree.',
+    badgeZh: '元旦限定',
+    badgeEn: 'New Year',
+    questions: [
+      {
+        id: 'nyq1', zh: '跨年的最后十秒，你最想听到什么？', en: 'What would you love to hear as the year turns?',
+        options: [
+          { id: 'a', zh: '大家一起倒数', en: 'A crowd counting down' },
+          { id: 'b', zh: '窗外的烟花声', en: 'Fireworks outside' },
+          { id: 'c', zh: '对方的一句新年快乐', en: 'A happy New Year from you' },
+          { id: 'd', zh: '被子里的呼吸声', en: 'Quiet breathing under the covers' },
+        ],
+      },
+      {
+        id: 'nyq2', zh: '新年第一顿早饭，你选哪一份？', en: 'Pick a first breakfast of the year.',
+        options: [
+          { id: 'a', zh: '热汤面', en: 'Noodle soup' },
+          { id: 'b', zh: '豆浆和油条', en: 'Soy milk and fried dough' },
+          { id: 'c', zh: '烤面包和咖啡', en: 'Toast and coffee' },
+          { id: 'd', zh: '睡到午饭再说', en: 'Sleep until lunch' },
+        ],
+      },
+      {
+        id: 'nyq3', zh: '如果能一起出门，新年第一站去哪儿？', en: 'Where would we go on our first outing?',
+        options: [
+          { id: 'a', zh: '海边看日出', en: 'Sunrise by the sea' },
+          { id: 'b', zh: '逛热闹的菜市场', en: 'A busy market' },
+          { id: 'c', zh: '找一家旧书店', en: 'A used bookstore' },
+          { id: 'd', zh: '沿熟悉的小路散步', en: 'A familiar path' },
+        ],
+      },
+      {
+        id: 'nyq4', zh: '想把哪一样东西留给一年后的我们？', en: 'What would you save for us to find next year?',
+        options: [
+          { id: 'a', zh: '一张没摆好的合照', en: 'A candid photo' },
+          { id: 'b', zh: '一段笑声', en: 'A recording of us laughing' },
+          { id: 'c', zh: '一封手写信', en: 'A handwritten letter' },
+          { id: 'd', zh: '一幅一起画的画', en: 'A shared sketch' },
+        ],
+      },
+      {
+        id: 'nyq5', zh: '给新的一年挑一个关键词吧。', en: 'Choose one word for the new year.',
+        options: [
+          { id: 'a', zh: '松弛', en: 'Ease' },
+          { id: 'b', zh: '勇气', en: 'Courage' },
+          { id: 'c', zh: '好奇', en: 'Curiosity' },
+          { id: 'd', zh: '陪伴', en: 'Togetherness' },
         ],
       },
     ],
@@ -636,8 +694,12 @@ export const QUIZ_PACKS: QuizPack[] = [
 
 export const RANDOM_QUIZ_PACK_ID = 'random_mix';
 
-export function getAllQuizQuestions(): QuizQuestion[] {
-  return QUIZ_PACKS.flatMap((p) => p.questions);
+export function availableQuizPacks(season: FestiveThemeId) {
+  return QUIZ_PACKS.filter((pack) => inSeason(pack.id, season));
+}
+
+export function availableQuizQuestions(season: FestiveThemeId): QuizQuestion[] {
+  return availableQuizPacks(season).flatMap((p) => p.questions);
 }
 
 export function getQuizQuestionById(qId: string): QuizQuestion | undefined {
@@ -652,8 +714,8 @@ export function getQuizQuestionById(qId: string): QuizQuestion | undefined {
  * Picks `count` random questions prioritizing unseen question IDs so users never hit duplicates
  * until they have explored the entire 40-question pool!
  */
-export function pickRandomUnseenQuizQuestionIds(seenIds: string[], count = 5): string[] {
-  const all = getAllQuizQuestions();
+export function pickRandomUnseenQuizQuestionIds(seenIds: string[], count = 5, season = seasonFor().season): string[] {
+  const all = availableQuizQuestions(season);
   const seenSet = new Set(seenIds);
   const unseen = all.filter((q) => !seenSet.has(q.id));
   const shuffle = <T,>(arr: T[]): T[] => {

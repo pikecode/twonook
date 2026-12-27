@@ -109,6 +109,41 @@ export async function verifyIdleSnapshots(root, post) {
       await ping(a, noon + 86400000);
       assert.notEqual(a.last.todayTogether.dateKey, day);
       assert.equal(a.last.todayTogether.seconds, 0);
+      if (tabs === 3) {
+        // A room left open across both cutovers should update on the next heartbeat.
+        const year = new Date(noon).getUTCFullYear() + 1;
+        const start = Date.UTC(year, 11, 25, 16);
+        const end = Date.UTC(year + 1, 0, 3, 16);
+        await ping(a, start - 1000);
+        await action({ type: 'set_festive_theme', festiveTheme: 'christmas' });
+        await action({ type: 'cat_interact', action: 'dress', accessory: 'santa' });
+        await action({ type: 'set_soundscape', active: true, track: 'christmas' });
+        await action({ type: 'start_quiz', quizId: 'christmas_quiz' });
+        await ping(a, start - 500);
+        assert.equal(a.last.festiveTheme, 'christmas');
+        assert.equal(a.last.catCompanion.accessory, 'santa');
+        assert.equal(a.last.soundscape.active, true);
+        await ping(a, start);
+        await ping(b, start);
+        for (const c of [a, b]) {
+          assert.equal(c.last.festiveTheme, 'newyear');
+          assert.equal(c.last.catCompanion.accessory, 'none');
+          assert.equal(c.last.soundscape.active, false);
+          assert.equal(c.last.quizRound.quizId, 'christmas_quiz');
+        }
+        await action({ type: 'start_quiz', quizId: 'newyear_quiz' });
+        await action({ type: 'set_festive_theme', festiveTheme: 'christmas' });
+        await action({ type: 'start_quiz', quizId: 'christmas_quiz' });
+        await ping(a, start + 1000);
+        assert.equal(a.last.festiveTheme, 'newyear');
+        assert.equal(a.last.quizRound.quizId, 'newyear_quiz');
+        await ping(a, end);
+        await ping(b, end);
+        assert.equal(a.last.festiveTheme, 'none');
+        assert.equal(b.last.festiveTheme, 'none');
+        assert.equal(b.last.quizRound.quizId, 'newyear_quiz');
+        console.log('✓ shared seasonal cutovers, saved decor, sound and in-progress quiz');
+      }
     } finally {
       for (const c of clients) c.socket.close();
     }

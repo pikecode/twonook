@@ -73,6 +73,9 @@ interface WindowsillStageProps {
   compact?: boolean;
   lampOn?: boolean;
   windowScene?: WindowSceneId;
+  season: FestiveThemeId;
+  newYear: number;
+  onCelebrate: () => void;
   festiveTheme?: FestiveThemeId;
   christmasApple?: ChristmasAppleState | null;
   serverClockOffset?: number;
@@ -198,6 +201,9 @@ export function WindowsillStage({
   compact = false,
   lampOn = true,
   windowScene = 'hills',
+  season,
+  newYear,
+  onCelebrate,
   festiveTheme = 'none',
   christmasApple = null,
   serverClockOffset = 0,
@@ -260,6 +266,9 @@ export function WindowsillStage({
   });
   const [nowTick, setNowTick] = useState(() => Date.now());
   const isChristmas = festiveTheme === 'christmas';
+  const isNewYear = festiveTheme === 'newyear';
+  const decorated = isChristmas || isNewYear;
+  const DecorIcon = season === 'christmas' ? TreePine : Sparkles;
 
   const markSillTipSeen = () => {
     if (hasPokedSill) return;
@@ -1314,6 +1323,34 @@ export function WindowsillStage({
             <line x1="122" y1="124" x2="518" y2="124" stroke={isDark ? '#4B524D' : '#CBBFAD'} strokeWidth="6" />
           </g>
 
+          {isNewYear && (
+            <g pointerEvents="none" aria-hidden="true" transform="translate(0 43)">
+              {/* A paper garland and two small, still fireworks leave the glass interactive. */}
+              {[[193, 102, 0.92], [447, 98, 0.8]].map(([x, y, scale], i) => (
+                <g key={x} transform={`translate(${x} ${y}) scale(${scale})`}>
+                  {Array.from({ length: 12 }, (_, j) => (
+                    <g key={j} transform={`rotate(${j * 30 + i * 14})`}>
+                      <path d={j % 2 ? 'M0 -9 Q-1 -16 1 -20' : 'M0 -13 Q-2 -21 0 -30'}
+                        fill="none" stroke={j % 2 ? '#FFE4A1' : isNightSky ? '#F7AE80' : '#BD684B'}
+                        strokeWidth="3.2" strokeLinecap="round" />
+                      <circle cy={j % 2 ? -28 : -38} r="2.2" fill="#FFF0BE" />
+                    </g>
+                  ))}
+                  <path d="M0 -9 Q1 -1 8 0 Q1 1 0 9 Q-1 1 -8 0 Q-1 -1 0 -9" fill="#FFF0BE" />
+                </g>
+              ))}
+              <path d="M194 36 Q320 99 446 36" stroke="#93633D" strokeWidth="2.2" fill="none" />
+              {String(newYear).split('').map((digit, i) => (
+                <g key={i} transform={`translate(${260 + i * 40} ${i === 0 || i === 3 ? 60 : 67}) rotate(${[12, 4, -4, -12][i]})`}>
+                  <path d="M-18 -2 H18 V46 L0 39 L-18 46 Z" stroke="#FFEBBF" strokeWidth="1.5"
+                    strokeLinejoin="round" fill={i % 2 ? '#426458' : '#AF573D'} />
+                  <path d="M-14 4 H14" stroke="#F7CD89" strokeDasharray="3 2" />
+                  <text y="33" fontSize="32" fontFamily="Fraunces Variable, Georgia, serif" fontWeight="700" textAnchor="middle" fill="#FFF3D5">{digit}</text>
+                </g>
+              ))}
+            </g>
+          )}
+
           {/* Christmas Arch Pine Garland & Warm Twinkling Fairy Lights */}
           {isChristmas && (
             <g>
@@ -2082,123 +2119,125 @@ export function WindowsillStage({
         )}
 
         {/* Minimal Canvas Overlays: 1 Quiet Keepsake Emblem + 1 Scene/Decor Toggle (>=36px tap targets) */}
-        <button
-          type="button"
-          onClick={onOpenKeepsakes}
-          className="absolute top-2.5 left-2.5 flex items-center gap-1.5 min-h-[36px] max-w-[54%] px-3 rounded-full text-xs font-medium backdrop-blur-md transition-transform active:scale-95 cursor-pointer"
-          style={{
-            backgroundColor: isDark ? 'rgba(25,28,26,0.72)' : 'rgba(253,251,247,0.82)',
-            color: 'var(--ink)',
-            border: '1px solid var(--border-warm)',
-          }}
-        >
-          <Sparkles className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--terracotta)' }} />
-          <span className="truncate">{t(lang, currentMilestone.title.zh, currentMilestone.title.en)}</span>
-        </button>
+        <div className="absolute top-2.5 inset-x-2.5 flex justify-between gap-1.5 items-center pointer-events-none [&>button]:pointer-events-auto [&>div]:pointer-events-auto">
+          <button
+            type="button"
+            onClick={onOpenKeepsakes}
+            className="min-w-0 flex items-center gap-1.5 min-h-[36px] max-w-[54%] px-3 rounded-full text-xs font-medium backdrop-blur-md transition-transform active:scale-95 cursor-pointer"
+            style={{
+              backgroundColor: isDark ? 'rgba(25,28,26,0.72)' : 'rgba(253,251,247,0.82)',
+              color: 'var(--ink)',
+              border: '1px solid var(--border-warm)',
+            }}
+          >
+            <Sparkles className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--terracotta)' }} />
+            <span className="truncate">{t(lang, currentMilestone.title.zh, currentMilestone.title.en)}</span>
+          </button>
 
-        <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
-          {soundscape.active && (
+          <div className="shrink-0 flex items-center gap-1.5">
+            {soundscape.active && (
+              <button
+                type="button"
+                onClick={onToggleMute}
+                aria-label={localMuted ? t(lang, '取消本地静音', 'Unmute local sound') : t(lang, '本地静音', 'Mute local sound')}
+                className="flex min-h-[36px] px-2.5 rounded-full text-xs font-medium backdrop-blur-md items-center gap-1 cursor-pointer transition-transform active:scale-95"
+                style={{
+                  backgroundColor: isDark ? 'rgba(25,28,26,0.72)' : 'rgba(253,251,247,0.82)',
+                  color: localMuted ? 'var(--ink-faint)' : 'var(--sage)',
+                  border: '1px solid var(--border-warm)',
+                }}
+              >
+                {localMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                <span className="hidden sm:inline">
+                  {soundscape.track === 'rain' && t(lang, '细雨', 'Rain')}
+                  {soundscape.track === 'ocean' && t(lang, '海浪', 'Ocean')}
+                  {soundscape.track === 'fireplace' && t(lang, '暖炉', 'Hearth')}
+                  {soundscape.track === 'christmas' && t(lang, '圣诞歌', 'Jingle')}
+                  {soundscape.track === 'stream' && t(lang, '泉水', 'Brook')}
+                  {soundscape.track === 'bowl' && t(lang, '颂钵', 'Bowl')}
+                  {soundscape.track === 'wind' && t(lang, '晚风', 'Breeze')}
+                  {soundscape.track === 'pink' && t(lang, '粉噪', 'Pink')}
+                  {soundscape.track === 'jog_beat' && t(lang, '轻跑', 'Jog')}
+                  {soundscape.track === 'cardio_rhythm' && t(lang, '跳操', 'Cardio')}
+                </span>
+              </button>
+            )}
+
+            {onFogStroke && (
+              <button
+                type="button"
+                onClick={() => {
+                  markSillTipSeen();
+                  setFogOpen((v) => !v);
+                }}
+                aria-pressed={fogOpen}
+                aria-label={t(lang, '开启或关闭雾窗哈气画字', 'Toggle fogged window fingertip drawing')}
+                className="inline-flex items-center gap-1 min-h-[36px] px-2.5 rounded-full text-xs font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95"
+                style={{
+                  backgroundColor: fogOpen
+                    ? 'var(--terracotta-fill)'
+                    : partnerFogActive
+                    ? 'var(--sage-fill)'
+                    : isDark
+                    ? 'rgba(25,28,26,0.72)'
+                    : 'rgba(253,251,247,0.82)',
+                  color: fogOpen
+                    ? 'var(--on-terracotta)'
+                    : partnerFogActive
+                    ? 'var(--on-sage)'
+                    : 'var(--ink-soft)',
+                  border: `1px solid ${fogOpen ? 'var(--terracotta-fill)' : 'var(--border-warm)'}`,
+                }}
+              >
+                <Droplets className="w-3.5 h-3.5 shrink-0" />
+                <span>{fogOpen ? t(lang, '雾窗中', 'Fogged') : t(lang, '雾窗', 'Fog')}</span>
+              </button>
+            )}
+
+            {onPlayChimeNote && (
+              <button
+                type="button"
+                onClick={() => {
+                  markSillTipSeen();
+                  setChimeOpen((v) => !v);
+                }}
+                aria-expanded={chimeOpen}
+                aria-label={t(lang, '展开五声风铃合奏', 'Toggle 5-note pentatonic wind chimes')}
+                className="inline-flex items-center justify-center min-h-[36px] min-w-[36px] px-2.5 rounded-full text-xs font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95"
+                style={{
+                  backgroundColor: chimeOpen
+                    ? 'var(--terracotta-fill)'
+                    : isDark
+                    ? 'rgba(25,28,26,0.72)'
+                    : 'rgba(253,251,247,0.82)',
+                  color: chimeOpen ? 'var(--on-terracotta)' : 'var(--ink-soft)',
+                  border: `1px solid ${chimeOpen ? 'var(--terracotta-fill)' : 'var(--border-warm)'}`,
+                }}
+              >
+                <Music className="w-3.5 h-3.5 shrink-0" />
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={onToggleMute}
-              aria-label={localMuted ? t(lang, '取消本地静音', 'Unmute local sound') : t(lang, '本地静音', 'Mute local sound')}
-              className="flex min-h-[36px] px-2.5 rounded-full text-xs font-medium backdrop-blur-md items-center gap-1 cursor-pointer transition-transform active:scale-95"
+              onClick={() => setDecorOpen((v) => !v)}
+              aria-expanded={decorOpen}
+              aria-label={t(lang, '装扮窗台与切换窗景', 'Customize window sky, scene and decor')}
+              className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-full text-xs font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95"
               style={{
-                backgroundColor: isDark ? 'rgba(25,28,26,0.72)' : 'rgba(253,251,247,0.82)',
-                color: localMuted ? 'var(--ink-faint)' : 'var(--sage)',
-                border: '1px solid var(--border-warm)',
-              }}
-            >
-              {localMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-              <span>
-                {soundscape.track === 'rain' && t(lang, '细雨', 'Rain')}
-                {soundscape.track === 'ocean' && t(lang, '海浪', 'Ocean')}
-                {soundscape.track === 'fireplace' && t(lang, '暖炉', 'Hearth')}
-                {soundscape.track === 'christmas' && t(lang, '圣诞歌', 'Jingle')}
-                {soundscape.track === 'stream' && t(lang, '泉水', 'Brook')}
-                {soundscape.track === 'bowl' && t(lang, '颂钵', 'Bowl')}
-                {soundscape.track === 'wind' && t(lang, '晚风', 'Breeze')}
-                {soundscape.track === 'pink' && t(lang, '粉噪', 'Pink')}
-                {soundscape.track === 'jog_beat' && t(lang, '轻跑', 'Jog')}
-                {soundscape.track === 'cardio_rhythm' && t(lang, '跳操', 'Cardio')}
-              </span>
-            </button>
-          )}
-
-          {onFogStroke && (
-            <button
-              type="button"
-              onClick={() => {
-                markSillTipSeen();
-                setFogOpen((v) => !v);
-              }}
-              aria-pressed={fogOpen}
-              aria-label={t(lang, '开启或关闭雾窗哈气画字', 'Toggle fogged window fingertip drawing')}
-              className="inline-flex items-center gap-1 min-h-[36px] px-2.5 rounded-full text-xs font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95"
-              style={{
-                backgroundColor: fogOpen
-                  ? 'var(--terracotta-fill)'
-                  : partnerFogActive
+                backgroundColor: decorOpen
                   ? 'var(--sage-fill)'
                   : isDark
                   ? 'rgba(25,28,26,0.72)'
                   : 'rgba(253,251,247,0.82)',
-                color: fogOpen
-                  ? 'var(--on-terracotta)'
-                  : partnerFogActive
-                  ? 'var(--on-sage)'
-                  : 'var(--ink-soft)',
-                border: `1px solid ${fogOpen ? 'var(--terracotta-fill)' : 'var(--border-warm)'}`,
+                color: decorOpen ? 'var(--on-sage)' : 'var(--ink-soft)',
+                border: `1px solid ${decorOpen ? 'var(--sage-fill)' : 'var(--border-warm)'}`,
               }}
             >
-              <Droplets className="w-3.5 h-3.5 shrink-0" />
-              <span>{fogOpen ? t(lang, '雾窗中', 'Fogged') : t(lang, '雾窗', 'Fog')}</span>
+              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+              <span>{t(lang, '窗景', 'View')}</span>
             </button>
-          )}
-
-          {onPlayChimeNote && (
-            <button
-              type="button"
-              onClick={() => {
-                markSillTipSeen();
-                setChimeOpen((v) => !v);
-              }}
-              aria-expanded={chimeOpen}
-              aria-label={t(lang, '展开五声风铃合奏', 'Toggle 5-note pentatonic wind chimes')}
-              className="inline-flex items-center justify-center min-h-[36px] min-w-[36px] px-2.5 rounded-full text-xs font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95"
-              style={{
-                backgroundColor: chimeOpen
-                  ? 'var(--terracotta-fill)'
-                  : isDark
-                  ? 'rgba(25,28,26,0.72)'
-                  : 'rgba(253,251,247,0.82)',
-                color: chimeOpen ? 'var(--on-terracotta)' : 'var(--ink-soft)',
-                border: `1px solid ${chimeOpen ? 'var(--terracotta-fill)' : 'var(--border-warm)'}`,
-              }}
-            >
-              <Music className="w-3.5 h-3.5 shrink-0" />
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setDecorOpen((v) => !v)}
-            aria-expanded={decorOpen}
-            aria-label={t(lang, '装扮窗台与切换窗景', 'Customize window sky, scene and decor')}
-            className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-full text-xs font-medium backdrop-blur-md cursor-pointer transition-transform active:scale-95"
-            style={{
-              backgroundColor: decorOpen
-                ? 'var(--sage-fill)'
-                : isDark
-                ? 'rgba(25,28,26,0.72)'
-                : 'rgba(253,251,247,0.82)',
-              color: decorOpen ? 'var(--on-sage)' : 'var(--ink-soft)',
-              border: `1px solid ${decorOpen ? 'var(--sage-fill)' : 'var(--border-warm)'}`,
-            }}
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-            <span>{t(lang, '窗景', 'View')}</span>
-          </button>
+          </div>
         </div>
       </div>
 
@@ -2314,23 +2353,28 @@ export function WindowsillStage({
                 <span>{t(lang, `天色：${SKY_LABELS[skyOverride].zh}`, `Sky: ${SKY_LABELS[skyOverride].en}`)}</span>
               </button>
 
-              <button
-                type="button"
-                aria-pressed={isChristmas}
-                onClick={() => {
-                  triggerHaptic(10);
-                  onToggleFestive(isChristmas ? 'none' : 'christmas');
-                }}
-                className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-full text-xs font-medium cursor-pointer transition-transform active:scale-95"
-                style={{
-                  backgroundColor: isChristmas ? 'var(--terracotta-soft)' : 'var(--bg-card)',
-                  color: isChristmas ? 'var(--terracotta)' : 'var(--ink-soft)',
-                  border: isChristmas ? '1px solid var(--terracotta)' : '1px solid transparent',
-                }}
-              >
-                <TreePine className="w-3.5 h-3.5 shrink-0" />
-                <span>{isChristmas ? t(lang, '圣诞装扮 · 开', 'Xmas · On') : t(lang, '圣诞装扮', 'Xmas')}</span>
-              </button>
+              {season !== 'none' && (
+                <button
+                  type="button"
+                  aria-pressed={decorated}
+                  onClick={() => {
+                    triggerHaptic(10);
+                    onToggleFestive(decorated ? 'none' : season);
+                  }}
+                  className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-full text-xs font-medium cursor-pointer transition-transform active:scale-95"
+                  style={{
+                    backgroundColor: decorated ? 'var(--terracotta-soft)' : 'var(--bg-card)',
+                    color: decorated ? 'var(--terracotta)' : 'var(--ink-soft)',
+                    border: decorated ? '1px solid var(--terracotta)' : '1px solid transparent',
+                  }}
+                >
+                  <DecorIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {season === 'newyear' ? t(lang, '新年装扮', 'New Year') : t(lang, '圣诞装扮', 'Xmas')}
+                    {decorated && t(lang, ' · 开', ' · On')}
+                  </span>
+                </button>
+              )}
             </div>
 
             <span
@@ -2628,7 +2672,17 @@ export function WindowsillStage({
         )}
 
         {/* First-run sill discoverability cue (auto-hides once user taps any sill prop!) */}
-        {!hasPokedSill && (isChristmas || unlockedStage >= 2) && (
+        {isNewYear && (
+          <button type="button" onClick={partnerMember ? onCelebrate : onInvitePartner}
+            className="w-full min-h-[44px] rounded-2xl inline-flex justify-center items-center gap-2 text-sm font-medium cursor-pointer active:scale-[0.98]"
+            style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}>
+            <Sparkles className="w-4 h-4 shrink-0" />
+            {partnerMember
+              ? t(lang, `一起点亮 ${newYear} · 烟花与流星`, `Light up ${newYear} together`)
+              : t(lang, `邀请对方一起迎接 ${newYear}`, `Invite someone to celebrate ${newYear}`)}
+          </button>
+        )}
+        {!isNewYear && !hasPokedSill && (isChristmas || unlockedStage >= 2) && (
           <p className="text-xs text-center" style={{ color: 'var(--ink-faint)' }}>
             {isChristmas
               ? t(lang, '轻点窗台上的小猫或圣诞树，双端都会亮灯发声', 'Tap the cat or mini tree on the sill — both windows respond')

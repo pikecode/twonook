@@ -1475,12 +1475,12 @@ async function sharedRituals() {
   assert.equal((await snap(guest)).dailyFortune.invitedBy,host.memberId);
   await action(guest,{type:'draw_daily_fortune'});
   assert.ok((await snap(host)).dailyFortune.drawnByIds.includes(guest.memberId));
-  await action(host,{type:'pictionary_start',wordId:'w01'});
+  await action(host,{type:'pictionary_start',wordId:'w08'});
   let drawing=await snap(host), hidden=await snap(guest);
   assert.equal(hidden.pictionary.wordZh,undefined);
   await action(guest,{type:'pictionary_stop',roundId:drawing.pictionary.roundId});
   hidden=await snap(guest);
-  assert.equal(hidden.pictionary.wordZh,'圣诞树');
+  assert.equal(hidden.pictionary.wordZh,'围巾');
   assert.equal(hidden.pictionary.solved,false);
   assert.equal(hidden.wallNoteTotalCount,0);
   await action(host,{type:'pictionary_start',wordId:'w02'});
