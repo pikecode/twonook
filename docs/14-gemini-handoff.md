@@ -2,7 +2,7 @@
 
 ## v2.27 开发交接 · 2026-12-27
 
-当前本地工作见 [实施与验收](18-v2.27-implementation.md)，生产基线为 v2.26.5。四栏已恢复。设备授权与提醒、录音、找回、同步和指标变更见 [架构补充](03-system-architecture.md)。下方是各版本历史快照，不用于判断当前生产版本。
+线上版本为 v2.27，业务提交 `8aabbdd`，见 [实施与验收](18-v2.27-implementation.md) 和 [生产发布记录](04-deployment-and-ops.md#v227-生产发布记录)。四栏已恢复。设备授权与提醒、录音、找回、同步和指标变更见 [架构补充](03-system-architecture.md)。下方是各版本历史快照，不用于判断当前生产版本。
 
 交接整理于 2026-12-23。工作目录为 `/Users/ompeak/work/cloudflare/twonook`，远端为 `pikecode/twonook`，分支为 `main`。整理前已执行 `git fetch origin`，本地与远端一致，工作区干净。以下线上状态来自 12 月 18 日发布验收，本次未重新检查 Cloudflare。
 

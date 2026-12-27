@@ -1,6 +1,6 @@
 # TwoNook 本地开发、发布上线与运维手册
 
-> 适用版本为 `v2.15.2`｜最后更新 2026-12-18
+> 当前线上版本为 `v2.27`｜发布记录更新于 2026-12-27
 > 本文档覆盖新机器环境搭建、本地联调、Cloudflare 部署与域名绑定、线上管理后台使用以及常见排障步骤。
 
 ---
@@ -84,6 +84,14 @@ npm run build && npx wrangler deploy
 ---
 
 ## 3. 日常迭代发布标准流水线（Checklist）
+
+### v2.27 生产发布记录
+
+2026-12-27 18:37（北京时间），业务提交 `8aabbdd` 已推送至 main。Worker `twonook` 从 v2.26.5 的 `8129587d-c95f-46c8-8730-2e0de82badc5` 切换至 `037b4b68-2337-4701-ab8b-c57d8deeeeef`，部署列表确认新版本承接 100% 流量。Durable Object 绑定与迁移不变。
+
+- 发布前通过 `npm run test:upgrade`（含构建、双端类型检查、22 项单测及升级回归）与 `npx wrangler deploy --dry-run`。
+- 发布后 `twonook.com` 和 `www.twonook.com` 的 `/api/health` 均返回 `v2.27`，邮箱与推送配置均已启用。每个域名的首页、`sw.js`、`index-BrwFYnxP.js`、样式、LandingView、RoomView、SillVoiceModal、WellnessCompanionCard 与 CareCorner 共 9 个文件与本地构建的 SHA-256 一致。
+- 无法确认设备归属的旧订阅需在本机重新开启。线上未发送测试邮件或推送，真机验收项及回退注意事项见 [改造与验收](18-v2.27-implementation.md)。
 
 ### v2.26.5 生产发布记录
 
