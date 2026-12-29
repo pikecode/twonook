@@ -11,6 +11,22 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: 'v2.27.3',
+    date: '2026-12-29',
+    titleZh: '打开更轻快，窗台同步更省心',
+    titleEn: 'Faster first load & smoother windowsill sync',
+    itemsZh: [
+      '大幅精简首屏与进房脚本体积（入口脚本减小约 61%，出图与全屏微碰动画按需加载），弱网进房更快。',
+      '实景拍立得弱网加载失败时新增「点击重试」按钮，同时优化语音与照片的二进制存储与服务端响应速度。',
+      '补齐全局安全响应头、接口请求体上限及推送/邮件超时保护，旧数据与所有角落 100% 兼容。',
+    ],
+    itemsEn: [
+      'Trimmed initial entry and room bundles (entry JS ~61% smaller gzip, with Polaroid export and full-stage nudge animations loaded on demand) for faster opening on slow networks.',
+      'Added one-tap retry when live windowsill photos fail to load on flaky connections, and switched new voice/photo media to compact binary storage.',
+      'Added HTTP security headers, API payload limits, and outbound timeouts for Web Push and OTP email delivery with full backwards compatibility.',
+    ],
+  },
+  {
     version: 'v2.27.2',
     date: '2026-12-27',
     titleZh: '慢网下也可以等窗台打开',
