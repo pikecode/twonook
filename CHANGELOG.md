@@ -4,6 +4,13 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.27.6] - 2026-12-29（已上线）
+
+- **带 TA 回座 · 15 分钟一次性回座链接**（`src/shared/protocol.ts`、`src/worker/index.ts`、`src/worker/NookRoom.ts`、`src/web/components/PartnerRejoinInviteCard.tsx`、`src/web/components/InviteShareModal.tsx`、`src/web/components/RoomModals.tsx`、`src/web/components/RoomView.tsx`、`src/web/components/JoinRoomView.tsx`）：
+  - 满 2 人角落中，房内已验证的任一方可在「分享」或「设置 → 本角落与分享」一键为对方生成 128-bit 一次性回座链接（`#rejoin=...` 不走服务端日志、仅存 SHA-256 哈希于房内 KV、15 分钟有效、单次消费、随时可撤销、零表迁移）；
+  - 对方点开链接后自动抹除地址栏 hash 并展示双向认可确认页，确认后无需 4 位座位码或口令即可回到原 `memberId`，旧设备/误占会话自动通过 `issueToken` 断开失效，房内发起方同步收到风铃与到访提示，发起方自己误点链接自动防自顶；
+  - 满员与自主验证页同步补充「让房内 TA 点分享发 15 分钟回座链接」温柔引导。
+
 ## [v2.27.5] - 2026-12-29（已上线）
 
 - **角落关系升级仪式与时光里程碑**（`src/shared/protocol.ts`、`src/worker/NookRoom.ts`、`src/web/components/RoomView.tsx`、`src/web/components/MemoryTimeline.tsx`）：

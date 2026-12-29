@@ -725,6 +725,31 @@ export default {
       });
     }
 
+    // Partner Seat-Return Invite (15-min one-time mutual-trust link to bring partner back to their original seat)
+    const rejoinMatch = url.pathname.match(
+      /^\/api\/rooms\/([a-z0-9]{6,12})\/rejoin-(create|revoke|preview|accept)$/i
+    );
+    if (rejoinMatch && request.method === 'POST') {
+      const rawBody = await readTextLimited(request, MAX_JSON_BODY_BYTES);
+      if (rawBody === null) return payloadTooLarge();
+      const roomId = rejoinMatch[1].toLowerCase();
+      const op = rejoinMatch[2].toLowerCase();
+      const id = env.NOOK_ROOMS.idFromName(roomId);
+      const stub = env.NOOK_ROOMS.get(id);
+      const res = await stub.fetch(`https://nook.internal/internal/rejoin-${op}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Seat-Token': request.headers.get('X-Seat-Token') ?? '',
+        },
+        body: rawBody,
+      });
+      return new Response(res.body, {
+        status: res.status,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      });
+    }
+
     // HTTPS Fallback: Join room over HTTP/2 (works cleanly in WeChat even if wss:// stalls!)
     const joinMatch = url.pathname.match(/^\/api\/rooms\/([a-z0-9]{6,12})\/join$/i);
     if (joinMatch && request.method === 'POST') {

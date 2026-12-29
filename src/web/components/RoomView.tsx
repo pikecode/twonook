@@ -187,6 +187,14 @@ interface RoomViewProps {
   onSwitchRoom: (roomId: string) => void;
 }
 
+function extractRejoinToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  const fromHash = new URLSearchParams(window.location.hash.slice(1)).get('rejoin');
+  const fromSearch = new URLSearchParams(window.location.search).get('rejoin');
+  const raw = (fromHash || fromSearch || '').trim();
+  return /^[a-f0-9]{24,64}$/i.test(raw) ? raw : null;
+}
+
 function resolveInitialIdentity(roomId: string) {
   if (new URLSearchParams(location.search).has('reclaim') || location.hash.startsWith('#reclaim=')) return null;
   return loadRoomProfile(roomId);
@@ -229,6 +237,7 @@ export function RoomView({
   onSwitchRoom,
 }: RoomViewProps) {
   const [identity, setIdentity] = useState<JoinIdentity | null>(() => resolveInitialIdentity(roomId));
+  const [pendingRejoinToken, setPendingRejoinToken] = useState<string | null>(() => extractRejoinToken());
 
   const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
     initialGoMode === 'quiz' || initialGoMode === 'pictionary' ? 'play' : 'home'
@@ -317,6 +326,7 @@ export function RoomView({
   const prevLatestWhisperIdRef = useRef<string | null | undefined>(undefined);
   const prevLatestWallNoteIdRef = useRef<string | null | undefined>(undefined);
   const prevLatestVibeChangeIdRef = useRef<string | null | undefined>(undefined);
+  const prevLastRejoinIdRef = useRef<string | null | undefined>(undefined);
   const seenWhisperBaselineRef = useRef<number>(loadRoomSeenState(roomId).lastWhisperAt ?? 0);
   const seenWallNoteBaselineRef = useRef<number>(loadRoomSeenState(roomId).lastWallNoteAt ?? 0);
   const [seenPhotoBaseline, setSeenPhotoBaseline] = useState<number>(
@@ -348,9 +358,23 @@ export function RoomView({
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.has('reclaim') || location.hash.startsWith('#reclaim=')) {
+    if (
+      params.has('reclaim') ||
+      params.has('rejoin') ||
+      location.hash.startsWith('#reclaim=') ||
+      location.hash.startsWith('#rejoin=')
+    ) {
       window.history.replaceState({}, '', window.location.pathname);
     }
+    const onHashChange = () => {
+      const nextToken = extractRejoinToken();
+      if (nextToken) {
+        setPendingRejoinToken(nextToken);
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
   }, [roomId]);
 
   // Keep all tabs of the same room in the same browser locked to the same seat.
@@ -1050,6 +1074,30 @@ export function RoomView({
     }
   }, [snapshot?.vibeHistory, selfId, lang]);
 
+  // Gentle live toast when partner returns via one-time seat-return link
+  useEffect(() => {
+    if (!snapshot || !selfId) return;
+    const ev = snapshot.lastRejoinEvent ?? null;
+    if (prevLastRejoinIdRef.current === undefined) {
+      prevLastRejoinIdRef.current = ev?.id ?? null;
+      return;
+    }
+    if (ev && ev.id !== prevLastRejoinIdRef.current) {
+      prevLastRejoinIdRef.current = ev.id;
+      if (Date.now() - ev.at < 60_000 && ev.memberId !== selfId) {
+        const msg = t(
+          lang,
+          `✨ ${ev.nickname} 已通过回座链接回到角落啦`,
+          `✨ ${ev.nickname} returned to their seat via the return link`
+        );
+        audioEngine.playGentleChime('reveal');
+        triggerHaptic([12, 24, 14]);
+        setArrivalToast(msg);
+        window.setTimeout(() => setArrivalToast((cur) => (cur === msg ? null : cur)), 4600);
+      }
+    }
+  }, [snapshot?.lastRejoinEvent, selfId, lang]);
+
   useEffect(() => {
     if (!snapshot) return;
     const stage = getUnlockedStageIndex(snapshot.warmthPoints);
@@ -1421,7 +1469,7 @@ export function RoomView({
     );
   }
 
-  if (!identity || (status === 'error' && error)) {
+  if (pendingRejoinToken || !identity || (status === 'error' && error)) {
     const errorMsg =
       error?.code === 'SEAT_REQUIRED'
         ? identity?.recovery?.via === 'book'
@@ -1456,6 +1504,8 @@ export function RoomView({
           lang={lang}
           isDark={isDark}
           initialError={errorMsg}
+          rejoinToken={pendingRejoinToken}
+          onDismissRejoin={() => setPendingRejoinToken(null)}
           manualSeatCode={autoOpenReclaim && manualSeatCode}
           skipAutomaticCheck={identity?.recovery?.via === 'book'}
           initialShowReclaim={autoOpenReclaim || error?.code === 'SEAT_REQUIRED'}
@@ -1463,6 +1513,7 @@ export function RoomView({
           onToggleTheme={onToggleTheme}
           onBackHome={onBackHome}
           onConfirmJoin={(nextId) => {
+            setPendingRejoinToken(null);
             setAutoOpenReclaim(false);
             // Store a new seat only after the server confirms the join.
             lastSavedProfileKeyRef.current = null;
@@ -3206,6 +3257,7 @@ export function RoomView({
               setShowInviteModal(false);
               setShowShareSite(true);
             }}
+            onSnapshotUpdated={(nextSnap, viewerId) => applyExternalSnapshot(nextSnap, viewerId)}
             onClose={() => setShowInviteModal(false)}
           />
         )}

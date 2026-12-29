@@ -674,6 +674,36 @@ export interface FogStrokeEvent {
   at: number;
 }
 
+export interface PartnerRejoinInviteInfo {
+  targetMemberId: string;
+  targetNickname: string;
+  issuedById: string;
+  issuedByName: string;
+  expiresAt: number;
+}
+
+export interface PartnerRejoinEvent {
+  id: string;
+  memberId: string;
+  nickname: string;
+  byId: string;
+  byName: string;
+  at: number;
+}
+
+export interface PartnerRejoinPreviewResponse {
+  ok: boolean;
+  code?: string;
+  roomId?: string;
+  vibe?: RelationshipVibe;
+  targetMemberId?: string;
+  targetNickname?: string;
+  targetAvatar?: AvatarId;
+  issuedById?: string;
+  issuedByName?: string;
+  expiresAt?: number;
+}
+
 export interface RoomSnapshot {
   roomId: string;
   vibe: RelationshipVibe;
@@ -739,6 +769,10 @@ export interface RoomSnapshot {
   dailyExchanges?: DailyExchangeDay[];
   /** Recent relationship vibe transitions (e.g. graduating from Icebreaker -> Couple/Besties) */
   vibeHistory?: VibeChangeEvent[];
+  /** Active 15-minute one-time partner seat-return invite (non-secret metadata only) */
+  partnerRejoinInvite?: PartnerRejoinInviteInfo | null;
+  /** Most recent partner seat-return completion event for live arrival feedback */
+  lastRejoinEvent?: PartnerRejoinEvent | null;
   /** Only in a push mutation response, for the requesting browser */
   pushSubscribed?: boolean;
 }

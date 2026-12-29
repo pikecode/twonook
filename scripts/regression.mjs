@@ -2720,6 +2720,125 @@ async function verifyVibeUpgradeCeremony() {
   console.log('✓ relationship vibe upgrade ceremony (history, idempotency, live toast & MemoryTimeline) verified');
 }
 
+async function verifyPartnerRejoinInviteFlow() {
+  // 1. Create a 2-person locked + passcode-protected room
+  const host = await (
+    await post('rooms', { nickname: '阿青', avatar: 'cat', vibe: 'couple', passcode: '5280' })
+  ).json();
+  const guest = {
+    roomId: host.roomId,
+    memberId: 'ret' + crypto.randomUUID().replace(/-/g, '').slice(0, 13),
+    seatToken: crypto.randomUUID(),
+  };
+  const joinRes = await post(`rooms/${host.roomId}/join`, {
+    type: 'join',
+    memberId: guest.memberId,
+    seatToken: guest.seatToken,
+    newSeat: true,
+    nickname: '小橘',
+    avatar: 'rabbit',
+    passcode: '5280',
+  });
+  assert.equal(joinRes.status, 200);
+
+  // Lock the room so no stranger can join
+  const lockRes = await fetch(`${root}/api/rooms/${host.roomId}/action`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Seat-Token': host.seatToken },
+    body: JSON.stringify({ memberId: host.memberId, message: { type: 'update_room_settings', locked: true } }),
+  });
+  assert.equal(lockRes.status, 200);
+
+  // Unauthenticated create attempt must be rejected with 403
+  const unauthCreate = await fetch(`${root}/api/rooms/${host.roomId}/rejoin-create`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Seat-Token': '00000000-0000-0000-0000-000000000000' },
+    body: JSON.stringify({ memberId: host.memberId }),
+  });
+  assert.equal(unauthCreate.status, 403);
+
+  // Host creates a 15-min one-time rejoin link for partner 小橘
+  const createRes = await fetch(`${root}/api/rooms/${host.roomId}/rejoin-create`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Seat-Token': host.seatToken },
+    body: JSON.stringify({ memberId: host.memberId }),
+  });
+  assert.equal(createRes.status, 200);
+  const created = await createRes.json();
+  assert.equal(created.ok, true);
+  assert.match(created.token, /^[a-f0-9]{32}$/);
+  assert.equal(created.targetMemberId, guest.memberId);
+  assert.equal(created.targetNickname, '小橘');
+  // Snapshot exposes non-secret metadata only (never raw token)
+  assert.equal(created.snapshot.partnerRejoinInvite?.targetMemberId, guest.memberId);
+  assert.equal(JSON.stringify(created.snapshot).includes(created.token), false);
+
+  // Issuer opening their own link on their own browser is protected from self-hijack
+  const pHost = await page();
+  await pHost.setViewportSize({ width: 390, height: 844 });
+  await pHost.goto(root);
+  await pHost.evaluate(({ host }) => {
+    localStorage.setItem(
+      'twonook:room-profile:v1:' + host.roomId,
+      JSON.stringify({ roomId: host.roomId, memberId: host.memberId, seatToken: host.seatToken, nickname: '阿青', avatar: 'cat' })
+    );
+  }, { host });
+  await pHost.goto(`${root}/r/${host.roomId}#rejoin=${created.token}`);
+  await pHost.getByText(/这是你发给「小橘」的回座链接/).waitFor();
+  await pHost.getByRole('button', { name: '回到我的角落' }).click();
+  await pHost.getByRole('button', { name: /分享/ }).waitFor();
+
+  // Guest opens the link on a brand-new device (zero localStorage) on a locked + passcode room!
+  const pGuest = await page();
+  await pGuest.setViewportSize({ width: 390, height: 844 });
+  await pGuest.goto(`${root}/r/${host.roomId}#rejoin=${created.token}`);
+  // Hash must be scrubbed immediately from the address bar
+  await pGuest.getByTestId('partner-rejoin-confirm').waitFor();
+  assert.equal(await pGuest.evaluate(() => location.hash), '');
+  await pGuest.getByText(/阿青 邀你回到原来的座位/).waitFor();
+  await pGuest.getByRole('button', { name: /确认回到我的座位（小橘）/ }).click();
+  await pGuest.getByTestId('partner-rejoin-confirm').waitFor({ state: 'hidden' });
+  await pGuest.getByRole('button', { name: /分享/ }).waitFor();
+  assert.equal(await pGuest.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  // Verify guest recovered the exact original memberId with a brand-new seatToken
+  const savedGuest = await pGuest.evaluate((rid) => JSON.parse(localStorage.getItem('twonook:room-profile:v1:' + rid) || 'null'), host.roomId);
+  assert.equal(savedGuest?.memberId, guest.memberId);
+  assert.ok(savedGuest?.seatToken && savedGuest.seatToken !== guest.seatToken);
+
+  // Old guest seatToken must now be revoked (403)
+  const oldSnapRes = await fetch(`${root}/api/rooms/${host.roomId}/snapshot?memberId=${guest.memberId}`, {
+    headers: { 'X-Seat-Token': guest.seatToken },
+  });
+  assert.equal(oldSnapRes.status, 403);
+
+  // Replaying the same single-use token must fail with 410 REJOIN_EXPIRED
+  const replayRes = await post(`rooms/${host.roomId}/rejoin-accept`, { token: created.token });
+  assert.equal(replayRes.status, 410);
+
+  // Host receives live arrival toast
+  await pHost.getByText(/小橘 已通过回座链接回到角落啦/).waitFor();
+
+  // Revoke flow: create a fresh link, then revoke it -> preview returns 410
+  const created2 = await (await fetch(`${root}/api/rooms/${host.roomId}/rejoin-create`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Seat-Token': host.seatToken },
+    body: JSON.stringify({ memberId: host.memberId }),
+  })).json();
+  const revokeRes = await fetch(`${root}/api/rooms/${host.roomId}/rejoin-revoke`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Seat-Token': host.seatToken },
+    body: JSON.stringify({ memberId: host.memberId }),
+  });
+  assert.equal(revokeRes.status, 200);
+  const revokedPreview = await post(`rooms/${host.roomId}/rejoin-preview`, { token: created2.token });
+  assert.equal(revokedPreview.status, 410);
+
+  await pHost.context().close();
+  await pGuest.context().close();
+  console.log('✓ partner one-time seat-return invite (create, self-guard, accept, token rotation, replay block & revoke) verified');
+}
+
 try {
   browser = await chromium.launch(
     process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }
@@ -2757,6 +2876,7 @@ try {
   await verifyLetterCorrespondenceReply();
   await verifyV225DeepPresence();
   await verifyVibeUpgradeCeremony();
+  await verifyPartnerRejoinInviteFlow();
   if (process.argv.includes('--upgrade')) await acceleratedCleanup();
   assert.deepEqual(errors, []);
 } finally {

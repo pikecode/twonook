@@ -66,6 +66,8 @@ import type {
   MoodId,
   NudgeEvent,
   NudgeId,
+  PartnerRejoinEvent,
+  PartnerRejoinInviteInfo,
   PictionaryState,
   PromptHistoryItem,
   PromptPackId,
@@ -239,6 +241,19 @@ async function hashPasscode(code: string): Promise<string> {
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 }
+
+interface StoredPartnerRejoinInvite {
+  tokenHash: string;
+  targetMemberId: string;
+  targetNickname: string;
+  targetAvatar: AvatarId;
+  issuedById: string;
+  issuedByName: string;
+  createdAt: number;
+  expiresAt: number;
+}
+
+const PARTNER_REJOIN_TTL_MS = 15 * 60 * 1000;
 
 interface NookRoomEnv {
   NOOK_ROOMS?: DurableObjectNamespace<NookRoom>;
@@ -1081,6 +1096,8 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       sillPhotos: this.getSillPhotos(),
       rawDailyExchanges: this.getDailyExchanges(),
       vibeHistory: this.getVibeHistory(),
+      partnerRejoinInvite: this.getPartnerRejoinInvite(now),
+      lastRejoinEvent: this.getLastRejoinEvent(),
     };
   }
 
@@ -1137,6 +1154,8 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       sillPhotos,
       rawDailyExchanges,
       vibeHistory,
+      partnerRejoinInvite,
+      lastRejoinEvent,
     } = base;
 
     const members: RoomMember[] = memberRows.map(({ member, seatCode }) =>
@@ -1282,6 +1301,8 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       sillPhotos,
       dailyExchanges: maskDailyExchangesForViewer(rawDailyExchanges, viewerId),
       vibeHistory,
+      partnerRejoinInvite,
+      lastRejoinEvent,
     };
   }
 
@@ -1373,6 +1394,23 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
   private getVibeHistory(): VibeChangeEvent[] {
     const raw = this.getKV<VibeChangeEvent[]>('vibe_history');
     return Array.isArray(raw) ? raw : [];
+  }
+
+  private getPartnerRejoinInvite(now: number): PartnerRejoinInviteInfo | null {
+    const raw = this.getKV<StoredPartnerRejoinInvite>('partner_rejoin_invite');
+    if (!raw || !raw.tokenHash || raw.expiresAt <= now) return null;
+    return {
+      targetMemberId: raw.targetMemberId,
+      targetNickname: raw.targetNickname,
+      issuedById: raw.issuedById,
+      issuedByName: raw.issuedByName,
+      expiresAt: raw.expiresAt,
+    };
+  }
+
+  private getLastRejoinEvent(): PartnerRejoinEvent | null {
+    const raw = this.getKV<PartnerRejoinEvent>('last_rejoin_event');
+    return raw && raw.id ? raw : null;
   }
 
   private getGiftWishlist(): GiftWishItem[] {
@@ -2089,6 +2127,175 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         memberId: byCode.member.id,
         nickname: byCode.member.nickname,
         avatar: byCode.member.avatar,
+      });
+    }
+
+    // Partner Seat-Return Invite: authenticated room member creates a 15-min one-time link for partner's seat
+    if (url.pathname === '/internal/rejoin-create' && request.method === 'POST') {
+      const meta = this.getMeta();
+      if (!meta || meta.closed) {
+        return Response.json({ ok: false, code: 'ROOM_LOCKED' }, { status: 404 });
+      }
+      let body: { memberId?: string };
+      try {
+        body = (await request.json()) as { memberId?: string };
+      } catch {
+        return Response.json({ ok: false, code: 'BAD_REQUEST' }, { status: 400 });
+      }
+      const memberId = clampText(body.memberId, 48);
+      if (!memberId || !this.verifies(memberId, request.headers.get('X-Seat-Token'))) {
+        return Response.json({ ok: false, code: 'SEAT_REQUIRED' }, { status: 403 });
+      }
+      const members = this.getMembers();
+      const issuer = members.find((m) => m.id === memberId);
+      const partner = members.find((m) => m.id !== memberId);
+      if (!issuer || !partner) {
+        return Response.json({ ok: false, code: 'NO_PARTNER' }, { status: 400 });
+      }
+      const token = crypto.randomUUID().replace(/-/g, '');
+      const tokenHash = await hashPasscode(`rejoin:${token}`);
+      const now = Date.now();
+      const expiresAt = now + PARTNER_REJOIN_TTL_MS;
+      const stored: StoredPartnerRejoinInvite = {
+        tokenHash,
+        targetMemberId: partner.id,
+        targetNickname: partner.nickname,
+        targetAvatar: partner.avatar,
+        issuedById: issuer.id,
+        issuedByName: issuer.nickname,
+        createdAt: now,
+        expiresAt,
+      };
+      this.setKV('partner_rejoin_invite', stored);
+      this.stateSeq++;
+      this.broadcastSnapshots();
+      return Response.json({
+        ok: true,
+        token,
+        expiresAt,
+        targetMemberId: partner.id,
+        targetNickname: partner.nickname,
+        snapshot: this.buildSnapshotFor(memberId),
+      });
+    }
+
+    // Partner Seat-Return Invite: authenticated room member revokes an active link anytime
+    if (url.pathname === '/internal/rejoin-revoke' && request.method === 'POST') {
+      const meta = this.getMeta();
+      if (!meta || meta.closed) {
+        return Response.json({ ok: false, code: 'ROOM_LOCKED' }, { status: 404 });
+      }
+      let body: { memberId?: string };
+      try {
+        body = (await request.json()) as { memberId?: string };
+      } catch {
+        return Response.json({ ok: false, code: 'BAD_REQUEST' }, { status: 400 });
+      }
+      const memberId = clampText(body.memberId, 48);
+      if (!memberId || !this.verifies(memberId, request.headers.get('X-Seat-Token'))) {
+        return Response.json({ ok: false, code: 'SEAT_REQUIRED' }, { status: 403 });
+      }
+      this.deleteKV('partner_rejoin_invite');
+      this.stateSeq++;
+      this.broadcastSnapshots();
+      return Response.json({
+        ok: true,
+        snapshot: this.buildSnapshotFor(memberId),
+      });
+    }
+
+    // Partner Seat-Return Invite: preview or atomically accept a 15-min one-time link
+    if ((url.pathname === '/internal/rejoin-preview' || url.pathname === '/internal/rejoin-accept') && request.method === 'POST') {
+      const accept = url.pathname === '/internal/rejoin-accept';
+      const meta = this.getMeta();
+      if (!meta) {
+        return Response.json({ ok: false, code: 'ROOM_NOT_FOUND' }, { status: 404 });
+      }
+      if (meta.closed) {
+        return Response.json({ ok: false, code: 'ROOM_LOCKED' }, { status: 403 });
+      }
+      let body: { token?: string };
+      try {
+        body = (await request.json()) as { token?: string };
+      } catch {
+        return Response.json({ ok: false, code: 'BAD_REQUEST' }, { status: 400 });
+      }
+      const now = Date.now();
+      const guard = this.getKV<{ failCount: number; lockedUntil: number }>('reclaim_guard') ?? {
+        failCount: 0,
+        lockedUntil: 0,
+      };
+      if (guard.lockedUntil > now) {
+        return Response.json({ ok: false, code: 'RATE_LIMITED' }, { status: 429 });
+      }
+      const token = typeof body.token === 'string' ? body.token.trim() : '';
+      if (!/^[a-f0-9]{24,64}$/i.test(token)) {
+        return Response.json({ ok: false, code: 'REJOIN_INVALID' }, { status: 400 });
+      }
+      const candidateHash = await hashPasscode(`rejoin:${token}`);
+      const currentMeta = this.getMeta();
+      if (!currentMeta || currentMeta.closed) {
+        return Response.json({ ok: false, code: 'ROOM_LOCKED' }, { status: 403 });
+      }
+      const stored = this.getKV<StoredPartnerRejoinInvite>('partner_rejoin_invite');
+      if (!stored || stored.expiresAt <= now) {
+        if (stored) this.deleteKV('partner_rejoin_invite');
+        return Response.json({ ok: false, code: 'REJOIN_EXPIRED' }, { status: 410 });
+      }
+      if (stored.tokenHash !== candidateHash) {
+        const nextFail = (guard.failCount ?? 0) + 1;
+        const locked = nextFail >= 5;
+        this.setKV('reclaim_guard', {
+          failCount: locked ? 0 : nextFail,
+          lockedUntil: locked ? now + 15 * 60 * 1000 : 0,
+        });
+        return Response.json(
+          { ok: false, code: locked ? 'RATE_LIMITED' : 'REJOIN_INVALID' },
+          { status: locked ? 429 : 403 }
+        );
+      }
+      const members = this.getMembers();
+      const target = members.find((m) => m.id === stored.targetMemberId);
+      const issuer = members.find((m) => m.id === stored.issuedById);
+      if (!target) {
+        this.deleteKV('partner_rejoin_invite');
+        return Response.json({ ok: false, code: 'REJOIN_EXPIRED' }, { status: 410 });
+      }
+      if (!accept) {
+        return Response.json({
+          ok: true,
+          roomId: currentMeta.roomId,
+          vibe: currentMeta.vibe,
+          targetMemberId: target.id,
+          targetNickname: target.nickname,
+          targetAvatar: target.avatar,
+          issuedById: stored.issuedById,
+          issuedByName: issuer?.nickname ?? stored.issuedByName,
+          expiresAt: stored.expiresAt,
+        });
+      }
+      // Atomic single-use consumption + issue fresh seatToken (automatically revoking old/stale devices)
+      this.deleteKV('partner_rejoin_invite');
+      const seatToken = crypto.randomUUID();
+      this.issueToken(target.id, seatToken);
+      this.setKV('reclaim_guard', { failCount: 0, lockedUntil: 0 });
+      const ev: PartnerRejoinEvent = {
+        id: crypto.randomUUID().slice(0, 10),
+        memberId: target.id,
+        nickname: target.nickname,
+        byId: stored.issuedById,
+        byName: issuer?.nickname ?? stored.issuedByName,
+        at: now,
+      };
+      this.setKV('last_rejoin_event', ev);
+      this.stateSeq++;
+      this.broadcastSnapshots();
+      return Response.json({
+        ok: true,
+        seatToken,
+        memberId: target.id,
+        nickname: target.nickname,
+        avatar: target.avatar,
       });
     }
 

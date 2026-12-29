@@ -40,6 +40,7 @@ import { AvatarIcon } from './AvatarIcon';
 import { FeedbackModal } from './FeedbackModal';
 import { ModalLoadingFallback } from './ModalLoadingFallback';
 import { ModalDialog } from './ModalDialog';
+import { PartnerRejoinInviteCard } from './PartnerRejoinInviteCard';
 import type { ExportedPolaroid } from '@web/lib/polaroidExport';
 
 const ChangelogModal = lazy(() =>
@@ -1059,6 +1060,15 @@ export function SettingsModal({
               </div>
             )}
           </div>
+
+          {partner && (
+            <PartnerRejoinInviteCard
+              lang={lang}
+              snapshot={snapshot}
+              selfId={selfId}
+              onSnapshotUpdated={onSnapshotUpdated}
+            />
+          )}
 
           {/* Icebreaker -> Long-Term Nook Promotion */}
           {snapshot.vibe === 'icebreaker' && (

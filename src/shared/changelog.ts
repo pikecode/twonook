@@ -11,6 +11,20 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: 'v2.27.6',
+    date: '2026-12-29',
+    titleZh: '带 TA 一键回座：15 分钟一次性回座链接',
+    titleEn: 'One-time partner seat-return links (zero seat code needed)',
+    itemsZh: [
+      '换手机、清缓存或忘了 4 位座位码回不去原座位时，房内任一方只需点右上角「分享」或「设置 → 本角落与分享」，即可生成一条 15 分钟有效、仅限点击一次的专属回座链接发给对方。',
+      '对方点开确认即可 1 秒回到原座位（即使角落已锁定或设有口令），旧设备登录自动失效、所有画作留言与窗台成长完整保留；发起方可随时撤销链接，误点自己发出的链接也会自动保护本机座位不被覆盖。',
+    ],
+    itemsEn: [
+      'When your partner switches phones or forgets their 4-digit seat code, tap Share or Settings inside the nook to generate a 15-minute one-time return link for them.',
+      'Once they tap to confirm, they return straight to their original seat with all memories intact while older sessions sign out automatically. Links can be revoked anytime and protect against self-opening.',
+    ],
+  },
+  {
     version: 'v2.27.5',
     date: '2026-12-29',
     titleZh: '角落关系升级仪式与时光里程碑',

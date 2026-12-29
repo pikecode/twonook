@@ -12,6 +12,7 @@ import { type ExportedPolaroid, generateInviteCard } from '@web/lib/polaroidExpo
 import { triggerHaptic } from '@web/lib/storage';
 import { Check, Copy, Download, Image as ImageIcon, KeyRound, Link2, MessageSquareText, Share2 } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
+import { PartnerRejoinInviteCard } from './PartnerRejoinInviteCard';
 
 interface InviteShareModalProps {
   lang: Lang;
@@ -20,6 +21,7 @@ interface InviteShareModalProps {
   initialTab?: 'text' | 'card';
   onCopied?: () => void;
   onShareSite?: () => void;
+  onSnapshotUpdated?: (snapshot: RoomSnapshot, viewerId: string) => void;
   onClose: () => void;
 }
 
@@ -34,6 +36,7 @@ export function InviteShareModal({
   initialTab,
   onCopied,
   onShareSite,
+  onSnapshotUpdated,
   onClose,
 }: InviteShareModalProps) {
   const self = snapshot.members.find((m) => m.id === selfId);
@@ -268,6 +271,14 @@ export function InviteShareModal({
       }
       onClose={onClose}
     >
+      {isFullRoom && partner && (
+        <PartnerRejoinInviteCard
+          lang={lang}
+          snapshot={snapshot}
+          selfId={selfId}
+          onSnapshotUpdated={onSnapshotUpdated}
+        />
+      )}
       {onShareSite && (
         <button
           type="button"
