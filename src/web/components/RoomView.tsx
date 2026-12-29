@@ -73,8 +73,9 @@ import { NextActionBanner } from './NextActionBanner';
 import { PageLoading } from './PageLoading';
 import { ModalLoadingFallback } from './ModalLoadingFallback';
 import { NookSwitcher } from './NookSwitcher';
-import { NudgeStageOverlay } from './NudgeAnimations';
 import { QuietPresencePanel } from './QuietPresencePanel';
+import { RoomBottomDock } from './RoomBottomDock';
+import { RoomClosedScreen } from './RoomClosedScreen';
 import { SoloConnectCard } from './SoloConnectCard';
 import { SyncHoldOrb } from './SyncHoldOrb';
 import { createPrivateId } from '@web/lib/storage';
@@ -90,6 +91,9 @@ const JoinRoomView = lazy(() =>
 );
 const SyncBurstOverlay = lazy(() =>
   import('./SyncBurstOverlay').then((m) => ({ default: m.SyncBurstOverlay }))
+);
+const NudgeStageOverlay = lazy(() =>
+  import('./NudgeStageOverlay').then((m) => ({ default: m.NudgeStageOverlay }))
 );
 
 const BlindPromptPanel = lazy(() =>
@@ -1649,34 +1653,14 @@ export function RoomView({
 
   if (snapshot.closed) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center px-5 py-8 text-center">
-        <div className="nook-card rounded-[24px] p-6 sm:p-8 max-w-md w-full space-y-4">
-          <img src="/icon.svg" alt="TwoNook" className="w-12 h-12 rounded-2xl mx-auto opacity-85" />
-          <h1 className="font-serif-editorial text-2xl font-semibold">
-            {t(lang, '这次相遇已安静结束', 'This encounter has gently ended')}
-          </h1>
-          <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-            {t(
-              lang,
-              '这个角落已经关闭，不会再收到新的消息或互动。房间记录将在 7 天后自动彻底清理。',
-              'This nook is now closed and will no longer receive messages or interactions. Room data will be cleared automatically after 7 days.'
-            )}
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              removeRecentRoom(roomId);
-              clearRoomProfile(roomId);
-              onBackHome();
-            }}
-            className="inline-flex items-center justify-center gap-1.5 min-h-[48px] px-6 rounded-2xl text-sm font-semibold cursor-pointer"
-            style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
-          >
-            <Home className="w-4 h-4" />
-            {t(lang, '回到首页', 'Back to Home')}
-          </button>
-        </div>
-      </div>
+      <RoomClosedScreen
+        lang={lang}
+        onBackHome={() => {
+          removeRecentRoom(roomId);
+          clearRoomProfile(roomId);
+          onBackHome();
+        }}
+      />
     );
   }
 
@@ -1700,12 +1684,14 @@ export function RoomView({
         {(ripples.length > 0 || unlockToast || arrivalToast || focusToast) && (
           <div className="fixed inset-0 z-40 pointer-events-none flex items-center justify-center overflow-hidden">
             {ripples.length > 0 && (
-              <NudgeStageOverlay
-                key={ripples[ripples.length - 1].id}
-                nudgeId={ripples[ripples.length - 1].nudgeId}
-                color={ripples[ripples.length - 1].color}
-                isDark={isDark}
-              />
+              <Suspense fallback={null}>
+                <NudgeStageOverlay
+                  key={ripples[ripples.length - 1].id}
+                  nudgeId={ripples[ripples.length - 1].nudgeId}
+                  color={ripples[ripples.length - 1].color}
+                  isDark={isDark}
+                />
+              </Suspense>
             )}
 
             <div className="fixed top-16 inset-x-4 flex flex-col items-center gap-2">
@@ -2968,45 +2954,13 @@ export function RoomView({
       </main>
 
       {/* Mobile Fixed One-Handed Bottom Thumb-Dock (with Safe Area Inset!) */}
-      <nav
-        aria-label={t(lang, '底部模块导航', 'Bottom navigation')}
-        className="sm:hidden fixed bottom-0 inset-x-0 z-30 backdrop-blur-md px-3 pt-2 safe-pb-dock"
-        style={{
-          backgroundColor: isDark ? 'rgba(28,31,29,0.92)' : 'rgba(253,251,247,0.92)',
-          borderTop: '1px solid var(--border-warm)',
-        }}
-      >
-        <div className="max-w-md mx-auto grid grid-cols-4 gap-1">
-          {navTabs.map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                aria-current={active ? 'page' : undefined}
-                onClick={() => handleNavTabClick(tab.id)}
-                className="relative flex flex-col items-center justify-center gap-0.5 min-h-[48px] rounded-2xl text-xs font-semibold transition-all cursor-pointer active:scale-95"
-                style={{
-                  backgroundColor: active ? 'var(--sage-soft)' : 'transparent',
-                  color: active ? 'var(--sage)' : 'var(--ink-soft)',
-                }}
-              >
-                <div className="relative">
-                  <Icon className="w-5 h-5" />
-                  {tab.dot && (
-                    <span
-                      className="absolute -top-0.5 -right-1.5 w-2 h-2 rounded-full"
-                      style={{ backgroundColor: 'var(--terracotta-fill)' }}
-                    />
-                  )}
-                </div>
-                <span className="text-[11px]">{t(lang, tab.zh, tab.en)}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      <RoomBottomDock
+        lang={lang}
+        isDark={isDark}
+        tabs={navTabs}
+        activeTab={activeTab}
+        onSelectTab={handleNavTabClick}
+      />
 
       {/* Accessible Modals (Lazy-loaded so initial room bundle stays lean on mobile!) */}
       <Suspense fallback={<ModalLoadingFallback />}>

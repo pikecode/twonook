@@ -18,7 +18,6 @@ import {
 import { isDay7ReturnInWindow, isReturnInWindow } from '../shared/returnWindow';
 import { resolvePresenceState, type ExplicitPresence } from '../shared/presence';
 import { VALID_AVATARS, clampText } from './fields';
-import { hasSeatCredential, reconcileVault, type VaultRecord } from './vault';
 import { nameRequest, challengeRequest, personalAlarm, personalRequest } from './personalKey';
 import { emailOtpRequest } from './emailOtp';
 import {
@@ -30,6 +29,8 @@ import {
 import { validToken } from './seat';
 import { GOMOKU_PRIZES, GOMOKU_SIZE, clampWallNoteStrokes, detectGomokuWin } from './roomGames';
 import { handleHallwayOrFeedbackRequest, type FunnelField } from './hallwayFeedback';
+import { handleRoomMediaRequest } from './roomMedia';
+import { handleRoomVaultRequest } from './roomVault';
 import { DurableObject } from 'cloudflare:workers';
 import type {
   AnniversaryItem,
@@ -86,8 +87,6 @@ import type {
   SyncBurstEffect,
   SyncHoldState,
   TimeCapsule,
-  VaultRoomEntry,
-  VaultSeatStatus,
   WallNote,
   WhisperNote,
   WindowSceneId,
@@ -231,35 +230,6 @@ const HALLWAY_DO_NAME = '__hallway_registry__';
 const FEEDBACK_DO_NAME = '__feedback_inbox__';
 const VALID_REACTIONS = new Set<ReactionId>(['heart', 'leaf', 'sparkle', 'laugh']);
 const VALID_EXCHANGE_MOODS = new Set<DailyExchangeMoodId>(['warm', 'tired', 'grateful', 'miss', 'proud']);
-const VALID_VOICE_MIMES = new Set([
-  'audio/webm',
-  'audio/mp4',
-  'audio/m4a',
-  'audio/mpeg',
-  'audio/ogg',
-  'audio/aac',
-  'audio/x-m4a',
-  'audio/wav',
-]);
-const VALID_PHOTO_MIMES = new Set(['image/webp', 'image/jpeg', 'image/png']);
-const MAX_VOICE_B64_LEN = 260_000;
-const MAX_PHOTO_B64_LEN = 240_000;
-const MAX_SILL_VOICES = 3;
-const MAX_SILL_PHOTOS = 4;
-
-function normalizeMimeType(raw: unknown): string {
-  if (typeof raw !== 'string') return '';
-  return raw.split(';')[0].trim().toLowerCase();
-}
-
-function base64ToUint8Array(b64: string): Uint8Array {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) {
-    out[i] = bin.charCodeAt(i);
-  }
-  return out;
-}
 
 async function hashPasscode(code: string): Promise<string> {
   const data = new TextEncoder().encode(`twonook:v1:${code}`);
@@ -424,6 +394,11 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       }
       try {
         this.sql.exec("ALTER TABLE members ADD COLUMN seat_code TEXT NOT NULL DEFAULT ''");
+      } catch {
+        // Column already exists
+      }
+      try {
+        this.sql.exec('ALTER TABLE sill_media ADD COLUMN data_blob BLOB');
       } catch {
         // Column already exists
       }
@@ -1597,141 +1572,6 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
     } });
   }
 
-  private async vaultAliasRequest(request: Request, url: URL): Promise<Response> {
-    // Cloud Nook Book Memorable Alias + PIN pointer (rate-limited against brute force)
-    if (url.pathname === '/internal/vault-alias/bind' && request.method === 'POST') {
-      let body: { alias?: string; pin?: string; recoveryCode?: string; changeOnly?: boolean };
-      try {
-        body = (await request.json()) as { alias?: string; pin?: string; recoveryCode?: string; changeOnly?: boolean };
-      } catch {
-        return Response.json({ ok: false, error: 'Invalid JSON' }, { status: 400 });
-      }
-      const alias = clampText(body.alias, 24);
-      const pin = clampText(body.pin, 6);
-      const recoveryCode = clampText(body.recoveryCode, 12).toUpperCase();
-      if (alias.length < 2 || !/^\d{4,6}$/.test(pin) || !recoveryCode) {
-        return Response.json({ ok: false, errorCode: 'INVALID_PIN', error: 'Invalid alias or PIN' }, { status: 400 });
-      }
-
-      type AliasRecord = {
-        alias: string;
-        pinSalt: string;
-        pinHash: string;
-        recoveryCode: string;
-        failCount: number;
-        lockedUntil: number;
-        updatedAt: number;
-      };
-      const now = Date.now();
-      const existing = this.getVaultRecord<AliasRecord>('vault_alias');
-      if (body.changeOnly && (!existing || existing.recoveryCode !== recoveryCode)) {
-        return Response.json({ok:false, errorCode:'INVALID_CODE'}, {status:403});
-      }
-      if (existing) {
-        if (existing.recoveryCode === recoveryCode) {
-          if (body.changeOnly && await hashPasscode(`${existing.pinSalt}:${pin}`) === existing.pinHash) {
-            return Response.json({ok:false, errorCode:'PIN_UNCHANGED'}, {status:400});
-          }
-          const pinSalt = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
-          const pinHash = await hashPasscode(`${pinSalt}:${pin}`);
-          this.setKV('vault_alias', {
-            alias,
-            pinSalt,
-            pinHash,
-            recoveryCode,
-            failCount: 0,
-            lockedUntil: 0,
-            updatedAt: now,
-          } satisfies AliasRecord);
-          await this.ctx.storage.setAlarm(now + NINETY_DAYS_MS * 2);
-          if (body.changeOnly) return Response.json({ok:true});
-          return Response.json({ ok: true, alias, recoveryCode, updated: true });
-        }
-        // A different book must go through preview and explicit restore.
-        return Response.json(
-          { ok: false, errorCode: 'ALIAS_TAKEN', error: 'Alias already linked' },
-          { status: 409 }
-        );
-      }
-
-      const pinSalt = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
-      const pinHash = await hashPasscode(`${pinSalt}:${pin}`);
-      this.setKV('vault_alias', {
-        alias,
-        pinSalt,
-        pinHash,
-        recoveryCode,
-        failCount: 0,
-        lockedUntil: 0,
-        updatedAt: now,
-      } satisfies AliasRecord);
-      await this.ctx.storage.setAlarm(now + NINETY_DAYS_MS * 2);
-      return Response.json({ ok: true, alias, recoveryCode, created: true }, { status: 201 });
-    }
-
-    if (url.pathname === '/internal/vault-alias/resolve' && request.method === 'POST') {
-      let body: { pin?: string };
-      try {
-        body = (await request.json()) as { pin?: string };
-      } catch {
-        return Response.json({ ok: false, error: 'Invalid JSON' }, { status: 400 });
-      }
-      const pin = clampText(body.pin, 6);
-      if (!/^\d{4,6}$/.test(pin)) {
-        return Response.json({ ok: false, errorCode: 'INVALID_PIN', error: 'PIN must be 4–6 digits' }, { status: 400 });
-      }
-      type AliasRecord = {
-        alias: string;
-        pinSalt: string;
-        pinHash: string;
-        recoveryCode: string;
-        failCount: number;
-        lockedUntil: number;
-        updatedAt: number;
-      };
-      const now = Date.now();
-      const existing = this.getVaultRecord<AliasRecord>('vault_alias');
-      if (!existing) {
-        return Response.json(
-          { ok: false, errorCode: 'ALIAS_NOT_FOUND', error: 'No Cloud Nook Book found for this name' },
-          { status: 404 }
-        );
-      }
-      if (existing.lockedUntil > now) {
-        return Response.json(
-          { ok: false, errorCode: 'RATE_LIMITED', error: 'Too many wrong attempts, please wait 15 minutes' },
-          { status: 429 }
-        );
-      }
-      const checkHash = await hashPasscode(`${existing.pinSalt}:${pin}`);
-      if (checkHash !== existing.pinHash) {
-        const nextFail = (existing.failCount ?? 0) + 1;
-        this.setKV('vault_alias', {
-          ...existing,
-          failCount: nextFail >= 5 ? 0 : nextFail,
-          lockedUntil: nextFail >= 5 ? now + 15 * 60 * 1000 : 0,
-        });
-        return Response.json(
-          {
-            ok: false,
-            errorCode: nextFail >= 5 ? 'RATE_LIMITED' : 'PIN_INVALID',
-            error: nextFail >= 5 ? 'Too many wrong attempts, locked for 15 minutes' : 'Incorrect PIN',
-          },
-          { status: nextFail >= 5 ? 429 : 403 }
-        );
-      }
-      this.setKV('vault_alias', { ...existing, failCount: 0, lockedUntil: 0, updatedAt: now });
-      await this.ctx.storage.setAlarm(now + NINETY_DAYS_MS * 2);
-      return Response.json({
-        ok: true,
-        alias: existing.alias,
-        recoveryCode: existing.recoveryCode,
-      });
-    }
-
-    return new Response(null, {status:404});
-  }
-
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
 
@@ -1819,102 +1659,21 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       return Response.json({ verified: false, index: -1 });
     }
 
-    // Cloud Nook Book (Zero-signup personal room list + seat credential vault)
-    if (url.pathname === '/internal/vault/sync' && request.method === 'POST') {
-      let body: {
-        rooms?: VaultRoomEntry[];
-        removedRoomIds?: string[];
-        createIfMissing?: boolean;
-        preview?: boolean;
-        targetRoomId?: string;
-        checkSeats?: boolean;
-      };
-      try {
-        body = (await request.json()) as {
-          rooms?: VaultRoomEntry[];
-          removedRoomIds?: string[];
-          createIfMissing?: boolean;
-          preview?: boolean;
-          targetRoomId?: string;
-          checkSeats?: boolean;
-        };
-      } catch {
-        return Response.json({ ok: false, error: 'Invalid JSON' }, { status: 400 });
-      }
-
-      const existing = this.getVaultRecord<VaultRecord>('vault');
-      if (!existing && !body.createIfMissing) {
-        return Response.json(
-          { ok: false, errorCode: 'VAULT_NOT_FOUND', error: 'Recovery code not found' },
-          { status: 404 }
-        );
-      }
-
-      const now = Date.now();
-      if (body.preview) {
-        const rooms = existing?.rooms ?? [];
-        const id = body.targetRoomId;
-        let targetSeat: VaultSeatStatus | undefined;
-        if (typeof id === 'string' && /^[a-z0-9]{6,12}$/i.test(id)) {
-          const target = rooms.find((room) => room.roomId.toLowerCase() === id.toLowerCase());
-          if (!target) targetSeat = 'missing';
-          else if (!hasSeatCredential(target)) targetSeat = 'needs_key';
-          else {
-            targetSeat = 'unchecked';
-            const ns = this.env.NOOK_ROOMS;
-            if (ns) {
-              try {
-                const res = await ns.get(ns.idFromName(id.toLowerCase())).fetch('https://nook.internal/internal/seat/check', {
-                  method: 'POST',
-                  body: JSON.stringify({ memberId: target.memberId, seatToken: target.seatToken }),
-                });
-                if (res.ok) targetSeat = (await res.json<{ verified: boolean }>()).verified ? 'verified' : 'expired';
-              } catch {
-                // Keep the book available even when the selected room cannot be reached.
-              }
-            }
-          }
-        }
-        return Response.json({ ok: true, count: rooms.length, credentialCount: rooms.filter(hasSeatCredential).length, targetSeat });
-      }
-      // Serialize read/check/write so a late merge cannot undo a removal or a newer credential.
-      return this.ctx.blockConcurrencyWhile(async () => {
-        const current = this.getVaultRecord<VaultRecord>('vault');
-        if (!current && !body.createIfMissing) {
-          return Response.json({ ok: false, errorCode: 'VAULT_NOT_FOUND' }, { status: 404 });
-        }
-        const full = body.checkSeats === true;
-        const { record, seatStates, linkedElsewhere } = await reconcileVault(
-          current, body.rooms, body.removedRoomIds, Date.now(), full,
-          async (id, memberId, tokens, options) => {
-            const ns = this.env.NOOK_ROOMS!;
-            const res = await ns.get(ns.idFromName(id)).fetch('https://nook.internal/internal/seat/check', {
-              method: 'POST',
-              body: JSON.stringify({
-                memberId,
-                tokens,
-                resumeClaim: options?.resumeClaim,
-                ...(options?.resumeClaim ? { vaultClaimId: this.ctx.id.toString() } : {}),
-              }),
-              signal: AbortSignal.timeout(8000),
-            });
-            if (!res.ok) throw Error('Seat check unavailable');
-            return res.json<{ index: number; nickname?: string; linked?: boolean; migratedToken?: string }>();
-          }
-        );
-        this.setKV('vault', record);
-        await this.ctx.storage.setAlarm(record.updatedAt + NINETY_DAYS_MS * 2);
-        return Response.json({
-          ok: true, rooms: record.rooms, updatedAt: record.updatedAt,
-          ...(full || Object.keys(seatStates).length ? { seatStates, linkedElsewhere } : {}),
-        });
-      });
-    }
-
-    if (request.method === 'POST' && (url.pathname === '/internal/vault-alias/bind' || url.pathname === '/internal/vault-alias/resolve')) {
-      // An in-flight verification must not restore a superseded PIN hash after a change.
-      return this.ctx.blockConcurrencyWhile(() => this.vaultAliasRequest(request, url));
-    }
+    // Cloud Nook Book (Zero-signup personal room list + seat credential vault & alias pointer)
+    const vaultRes = await handleRoomVaultRequest(
+      {
+        doId: this.ctx.id.toString(),
+        roomsNamespace: this.env.NOOK_ROOMS,
+        blockConcurrencyWhile: (fn) => this.ctx.blockConcurrencyWhile(fn),
+        getVaultRecord: (key) => this.getVaultRecord(key),
+        setKV: (key, value) => this.setKV(key, value),
+        setAlarm: (at) => this.ctx.storage.setAlarm(at),
+        hashPasscode,
+      },
+      url,
+      request
+    );
+    if (vaultRes) return vaultRes;
 
     // Internal init endpoint called by Worker when creating a room
     if (url.pathname === '/internal/init' && request.method === 'POST') {
@@ -2404,175 +2163,37 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       });
     }
 
-    // Authenticated Sill Media: upload voice vinyl / live Polaroid photo
-    if (
-      (url.pathname === '/internal/media/voice' || url.pathname === '/internal/media/photo') &&
-      request.method === 'POST'
-    ) {
-      const meta = this.getMeta();
-      if (!meta || meta.closed) {
-        return Response.json({ ok: false, code: 'ROOM_NOT_FOUND', message: 'Room not found' }, { status: 404 });
-      }
-      let body: {
-        memberId?: string;
-        mimeType?: string;
-        dataBase64?: string;
-        durationSec?: number;
-        caption?: string;
-      };
-      try {
-        body = (await request.json()) as typeof body;
-      } catch {
-        return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Invalid JSON' }, { status: 400 });
-      }
-      const memberId = clampText(body.memberId, 48);
-      const member = this.getMembers().find((m) => m.id === memberId);
-      if (!member || !this.verifies(memberId, request.headers.get('X-Seat-Token'))) {
-        return Response.json({ ok: false, code: 'SEAT_REQUIRED', message: 'Not a member' }, { status: 403 });
-      }
-
-      const isVoice = url.pathname === '/internal/media/voice';
-      const mimeType = normalizeMimeType(body.mimeType);
-      if (isVoice ? !VALID_VOICE_MIMES.has(mimeType) : !VALID_PHOTO_MIMES.has(mimeType)) {
-        return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Unsupported media format' }, { status: 400 });
-      }
-      const rawB64 = typeof body.dataBase64 === 'string' ? body.dataBase64.replace(/^data:[^;]+;base64,/, '').trim() : '';
-      const maxLen = isVoice ? MAX_VOICE_B64_LEN : MAX_PHOTO_B64_LEN;
-      if (!rawB64 || rawB64.length > maxLen || !/^[A-Za-z0-9+/=]+$/.test(rawB64)) {
-        return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Media payload too large or invalid' }, { status: 400 });
-      }
-
-      const now = Date.now();
-      const id = `${isVoice ? 'v' : 'p'}_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
-      const caption = clampText(body.caption, isVoice ? 36 : 48);
-      const durationSec = isVoice ? Math.max(1, Math.min(18, Math.round(Number(body.durationSec) || 5))) : 0;
-
-      this.sql.exec(
-        'INSERT INTO sill_media (id, kind, author_id, mime_type, data_b64, duration_sec, caption, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        id,
-        isVoice ? 'voice' : 'photo',
-        member.id,
-        mimeType,
-        rawB64,
-        durationSec,
-        caption,
-        now
-      );
-
-      if (isVoice) {
-        const nextMeta: SillVoiceMeta = {
-          id,
-          authorId: member.id,
-          authorName: member.nickname,
-          authorAvatar: member.avatar,
-          mimeType,
-          durationSec,
-          caption,
-          createdAt: now,
-          listenedBy: [member.id],
-        };
-        const updated = [nextMeta, ...this.getSillVoices()].slice(0, MAX_SILL_VOICES);
-        const keepIds = new Set(updated.map((x) => x.id));
-        this.setKV('sill_voices_meta', updated);
-        for (const row of this.sql.exec<{ id: string }>("SELECT id FROM sill_media WHERE kind = 'voice'")) {
-          if (!keepIds.has(row.id)) this.sql.exec('DELETE FROM sill_media WHERE id = ?', row.id);
-        }
-        this.recordFeatureUse('sill_voice', now);
-      } else {
-        const nextMeta: SillPhotoMeta = {
-          id,
-          authorId: member.id,
-          authorName: member.nickname,
-          authorAvatar: member.avatar,
-          mimeType,
-          caption,
-          createdAt: now,
-          likedBy: [],
-        };
-        const updated = [nextMeta, ...this.getSillPhotos()].slice(0, MAX_SILL_PHOTOS);
-        const keepIds = new Set(updated.map((x) => x.id));
-        this.setKV('sill_photos_meta', updated);
-        for (const row of this.sql.exec<{ id: string }>("SELECT id FROM sill_media WHERE kind = 'photo'")) {
-          if (!keepIds.has(row.id)) this.sql.exec('DELETE FROM sill_media WHERE id = ?', row.id);
-        }
-        this.recordFeatureUse('sill_photo', now);
-      }
-
-      this.stateSeq++;
-      this.recordMemberActive(member.id, now);
-      if (!meta.mBothInteracted) this.recordInteraction(member.id);
-      this.setKV('allow_seat_correction', false);
-      this.addWarmth(WARMTH_REWARDS.note);
-      void this.touchActivityAndScheduleCleanup();
-      this.broadcastSnapshots();
-      this.notifyPartnerPush(meta, member.id, isVoice ? 'sill_voice' : 'sill_photo');
-      const snapshot = this.buildSnapshotFor(member.id);
-      return Response.json({ ok: true, id, snapshot, selfId: member.id });
-    }
-
-    // Authenticated Sill Media: fetch binary stream or delete own media
-    const mediaMatch = url.pathname.match(/^\/internal\/media\/([a-z0-9_-]{8,64})$/i);
-    if (mediaMatch && (request.method === 'GET' || request.method === 'DELETE')) {
-      const meta = this.getMeta();
-      if (!meta) {
-        return Response.json({ ok: false, code: 'ROOM_NOT_FOUND', message: 'Room not found' }, { status: 404 });
-      }
-      const memberId = clampText(url.searchParams.get('memberId'), 48);
-      if (
-        !memberId ||
-        !this.verifies(memberId, request.headers.get('X-Seat-Token')) ||
-        !this.getMembers().some((m) => m.id === memberId)
-      ) {
-        return Response.json({ ok: false, code: 'SEAT_REQUIRED', message: 'Not a member' }, { status: 403 });
-      }
-      const mediaId = mediaMatch[1];
-      const rows = [
-        ...this.sql.exec<{
-          id: string;
-          kind: string;
-          author_id: string;
-          mime_type: string;
-          data_b64: string;
-        }>('SELECT id, kind, author_id, mime_type, data_b64 FROM sill_media WHERE id = ?', mediaId),
-      ];
-      if (rows.length === 0) {
-        return Response.json({ ok: false, code: 'NOT_FOUND', message: 'Media not found' }, { status: 404 });
-      }
-      const item = rows[0];
-      if (request.method === 'DELETE') {
-        if (item.author_id !== memberId) {
-          return Response.json({ ok: false, code: 'FORBIDDEN', message: 'Can only remove your own item' }, { status: 403 });
-        }
-        this.sql.exec('DELETE FROM sill_media WHERE id = ?', mediaId);
-        if (item.kind === 'voice') {
-          this.setKV(
-            'sill_voices_meta',
-            this.getSillVoices().filter((v) => v.id !== mediaId)
-          );
-        } else {
-          this.setKV(
-            'sill_photos_meta',
-            this.getSillPhotos().filter((p) => p.id !== mediaId)
-          );
-        }
-        this.stateSeq++;
-        this.broadcastSnapshots();
-        const snapshot = this.buildSnapshotFor(memberId);
-        return Response.json({ ok: true, snapshot, selfId: memberId });
-      }
-      try {
-        const bytes = base64ToUint8Array(item.data_b64);
-        return new Response(bytes, {
-          status: 200,
-          headers: {
-            'Content-Type': item.mime_type,
-            'Cache-Control': 'private, max-age=3600',
-          },
-        });
-      } catch {
-        return Response.json({ ok: false, code: 'BAD_REQUEST', message: 'Corrupt media data' }, { status: 500 });
-      }
-    }
+    // Authenticated Sill Media: voice vinyl & live Polaroid photo upload / binary read / delete
+    const mediaRes = await handleRoomMediaRequest(
+      {
+        sql: this.sql,
+        getMeta: () => this.getMeta(),
+        getMembers: () => this.getMembers(),
+        verifies: (memberId, token) => this.verifies(memberId, token),
+        getSillVoices: () => this.getSillVoices(),
+        getSillPhotos: () => this.getSillPhotos(),
+        setKV: (key, value) => this.setKV(key, value),
+        recordFeatureUse: (feature, now) => this.recordFeatureUse(feature, now),
+        recordMemberActive: (memberId, now) => this.recordMemberActive(memberId, now),
+        recordInteraction: (memberId) => this.recordInteraction(memberId),
+        addWarmth: (points) => this.addWarmth(points),
+        touchActivity: () => {
+          void this.touchActivityAndScheduleCleanup();
+        },
+        bumpState: () => {
+          this.stateSeq++;
+        },
+        broadcastSnapshots: () => this.broadcastSnapshots(),
+        notifyPartnerPush: (senderId, tag) => {
+          const meta = this.getMeta();
+          if (meta) this.notifyPartnerPush(meta, senderId, tag);
+        },
+        buildSnapshotFor: (viewerId) => this.buildSnapshotFor(viewerId),
+      },
+      url,
+      request
+    );
+    if (mediaRes) return mediaRes;
 
     // Authenticated paginated Polaroid / Wall Notes history (keeps initial snapshot fast while preserving every saved work!)
     if (url.pathname === '/internal/wall-notes' && request.method === 'GET') {

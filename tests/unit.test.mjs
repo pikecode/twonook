@@ -27,6 +27,7 @@ import {
 import { getPwaInstallSteps } from '../src/web/lib/pwaInstall.ts';
 import { APP_VERSION as VERSION_ONLY } from '../src/shared/version.ts';
 import { APP_VERSION as CHANGELOG_VERSION, CHANGELOG_RELEASES } from '../src/shared/changelog.ts';
+import { base64ToUint8Array, normalizeMimeType } from '../src/worker/roomMedia.ts';
 import {
   base64UrlDecode,
   base64UrlEncode,
@@ -750,4 +751,12 @@ test('webPush subscription validation blocks SSRF, own-origin, IP literals and n
 test('version constant stays aligned between lightweight version module and changelog', () => {
   assert.equal(VERSION_ONLY, CHANGELOG_VERSION);
   assert.equal(CHANGELOG_RELEASES[0].version, VERSION_ONLY);
+});
+
+test('roomMedia helpers normalize MIME types and decode binary payloads cleanly', () => {
+  assert.equal(normalizeMimeType('audio/webm;codecs=opus'), 'audio/webm');
+  assert.equal(normalizeMimeType(' IMAGE/JPEG ; charset=binary '), 'image/jpeg');
+  assert.equal(normalizeMimeType(null), '');
+  const bytes = base64ToUint8Array(Buffer.from('TwoNook-BLOB-2026').toString('base64'));
+  assert.equal(Buffer.from(bytes).toString('utf8'), 'TwoNook-BLOB-2026');
 });

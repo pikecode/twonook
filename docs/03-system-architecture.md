@@ -2,7 +2,8 @@
 
 ## 2026-12-29 性能与安全加固补充
 
-- **首屏与进房分包瘦身**：`APP_VERSION` 独立拆至 `src/shared/version.ts`（`src/shared/changelog.ts` 保留重导出），`RoomModals.tsx` 懒加载 `ChangelogModal`，将 ~60 kB 历史更新日志移出首屏入口（`index-*.js` 从 `99.28 kB / 43.52 kB gzip` 降至 `42.37 kB / 16.87 kB gzip`）；`RoomView.tsx` 改为点击时动态加载 `polaroidExport.ts`，且 `polaroidExport.ts` 解除对 `@shared/prompts` 的静态依赖，进房首屏不再预载 `89 kB` 出图与全量题库。
+- **首屏与进房分包瘦身**：`APP_VERSION` 独立拆至 `src/shared/version.ts`（`src/shared/changelog.ts` 保留重导出），`RoomModals.tsx` 懒加载 `ChangelogModal`，将 ~60 kB 历史更新日志移出首屏入口（`index-*.js` 从 `99.28 kB / 43.52 kB gzip` 降至 `42.37 kB / 16.87 kB gzip`）；`RoomView.tsx` 改为点击时动态加载 `polaroidExport.ts`，且 `polaroidExport.ts` 解除对 `@shared/prompts` 的静态依赖，进房首屏不再预载 `89 kB` 出图与全量题库；`NudgeStageOverlay` 独立拆包并懒加载。
+- **P2 模块化拆分与媒体 BLOB 存储**：后端从 `NookRoom.ts` 拆出 `roomMedia.ts`（新增 `sill_media.data_blob BLOB` 零停机列直接存二进制，省 33% SQLite 空间且免读时 `atob` 循环，兼容旧 `data_b64` 行）与 `roomVault.ts`；前端拆出 `React.memo` 化的 `WindowsillBackdrop.tsx`、`RoomBottomDock.tsx`、`RoomClosedScreen.tsx` 与懒加载的 `NudgeStageOverlay.tsx`。
 - **DO KV 内存缓存与广播共享快照**：`NookRoom` 新增实例级 `kvRawCache`（缓存 JSON 原文保持零别名语义、在 `setKV` / `deleteKV` / `clearExpiredRoom` 同步维护），将稳态 KV 读取降为 0 次 SQLite 查询；`broadcastSnapshots()` 通过 `buildSharedSnapshotBase()` 在双人广播中复用共享状态查询，再按 `viewerId` 独立脱敏。
 - **安全头、请求体上限与外发超时**：`public/_headers` 与 Worker HTML 响应补齐 `X-Content-Type-Options: nosniff`、`Referrer-Policy: strict-origin-when-cross-origin`、`X-Frame-Options: DENY`，媒体下载接口附加 `Content-Security-Policy: default-src 'none'; sandbox`；网关对 `/reclaim`、`/join`、`/push/*`（64 KB）、`/action`（128 KB）与 `/media/*`（320 KB）强制 `413` 请求体上限；`isValidPushSubscription` 拦截自有域、本地/内网主机、裸 IP、URL 凭据与非 443 端口；Web Push（8s）与 Resend OTP（10s）均补齐 `AbortSignal.timeout`。
 - **实景照弱网重试**：`SillPhotoModal.tsx` 在拉图失败时清除已请求标记并展示「点击重试」按钮，避免瞬时网络抖动导致永久占位。
@@ -124,6 +125,8 @@ twonook/
     │   ├── webPush.ts          # RFC 8291 aes128gcm 加密、RFC 8292 VAPID 签发与端点安全校验
     │   ├── roomPush.ts         # 按设备归属筛选推送目标与脱敏锁屏文案
     │   ├── hallwayFeedback.ts  # 亮灯走廊、用户反馈与匿名漏斗统计（__hallway_registry__ / __feedback_inbox__）
+    │   ├── roomMedia.ts        # 窗台留声机/实景照上传与读取（BLOB 二进制存储 + 旧 data_b64 兼容）
+    │   ├── roomVault.ts        # 旧版云端角落簿与专属名 PIN 指针 DO 路由
     │   ├── roomGames.ts        # 五子棋四向判胜与纸条墙笔触裁剪
     │   ├── roomMetrics.ts      # 分氛围成熟队列统计聚合
     │   ├── vault.ts            # 旧版云端角落簿合并与旧座位核验
@@ -151,7 +154,11 @@ twonook/
             ├── LandingView.tsx         # 首页（新/老用户分流、建房/输房号进入、亮灯走廊、多角落）
             ├── JoinRoomView.tsx        # 受邀入房页（已封存挑战剧透、随个代号、严格验证回座）
             ├── RoomView.tsx            # 双人房主容器（顶栏、窗台、4-Tab 懒加载+保活、离线补播、弹窗）
-            ├── WindowsillStage.tsx     # 10 阶窗台 SVG 主舞台、6 套窗景、圣诞/新年装扮、雾窗涂抹与互动小物
+            ├── RoomBottomDock.tsx      # 移动端单手 4-Tab 底部导航 Dock（memo 隔离）
+            ├── RoomClosedScreen.tsx    # 和平关房结束态视图
+            ├── WindowsillStage.tsx     # 10 阶窗台 SVG 主舞台、圣诞/新年装扮、雾窗涂抹与互动小物
+            ├── WindowsillBackdrop.tsx  # 6 套窗外风景与天气粒子 SVG（memo 隔离避免高频重绘）
+            ├── NudgeStageOverlay.tsx   # 按需懒加载的 14 种全屏手绘指尖微碰动画
             ├── SoloConnectCard.tsx     # 1 人房先埋悬念引导 + 带链接 / 无链接房号 / 二维码图 3 路分享
             ├── IcebreakerFlowCard.tsx  # 初见破冰双人房 3 步引导 + 3 阶救场盲盒 + 一键升级熟人氛围
             ├── NextActionBanner.tsx    # 窗台页单行「现在最值得做的一步」上下文引导条
