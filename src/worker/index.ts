@@ -725,9 +725,9 @@ export default {
       });
     }
 
-    // Partner Seat-Return Invite (15-min one-time mutual-trust link to bring partner back to their original seat)
+    // Partner Seat-Return Invite (7-day one-time mutual-trust link with optional issuer approval)
     const rejoinMatch = url.pathname.match(
-      /^\/api\/rooms\/([a-z0-9]{6,12})\/rejoin-(create|revoke|preview|accept)$/i
+      /^\/api\/rooms\/([a-z0-9]{6,12})\/rejoin-(create|revoke|preview|accept|decide)$/i
     );
     if (rejoinMatch && request.method === 'POST') {
       const rawBody = await readTextLimited(request, MAX_JSON_BODY_BYTES);
@@ -741,6 +741,7 @@ export default {
         headers: {
           'Content-Type': 'application/json',
           'X-Seat-Token': request.headers.get('X-Seat-Token') ?? '',
+          'X-Device-Hint': detectDeviceHint(request.headers.get('User-Agent') ?? ''),
         },
         body: rawBody,
       });

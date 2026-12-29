@@ -11,6 +11,20 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: 'v2.27.7',
+    date: '2026-12-29',
+    titleZh: '回座链接升级 7 天有效，新增进房前二次同意把关',
+    titleEn: '7-day seat-return links & optional two-step issuer approval',
+    itemsZh: [
+      '「带 TA 回到原座位」一次性回座链接的有效期从 15 分钟放宽至 7 天（依然单次有效、发起人可随时撤销或重新生成），异地开会、睡觉、跨时区都从容回座。',
+      '新增「进房前需我点同意（加一层把关）」可选项：开启后，对方点开链接不会直接看到历史记录，必须等发起人在房内顶部提醒条亲手点「同意回座」才会自动放行；若发现非本人，可一键「拒绝并撤销」。',
+    ],
+    itemsEn: [
+      'Extended one-time partner seat-return links from 15 minutes to 7 days (still single-use and revocable anytime) so sleep, meetings, and time zones never interrupt returning.',
+      'Added an optional “Require my approval before entering” toggle: applicants wait cleanly without seeing room history until the issuer taps Approve in-room, or Reject & revoke in one tap.',
+    ],
+  },
+  {
     version: 'v2.27.6',
     date: '2026-12-29',
     titleZh: '带 TA 一键回座：15 分钟一次性回座链接',

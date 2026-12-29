@@ -11,6 +11,16 @@ interface PartnerRejoinInviteCardProps {
   onSnapshotUpdated?: (snapshot: RoomSnapshot, viewerId: string) => void;
 }
 
+function formatRemaining(lang: Lang, expiresAt: number): string {
+  const ms = Math.max(0, expiresAt - Date.now());
+  const hours = Math.ceil(ms / 3_600_000);
+  if (hours >= 24) {
+    const days = Math.max(1, Math.ceil(ms / 86_400_000));
+    return t(lang, `约 ${days} 天内有效`, `~${days}d left`);
+  }
+  return t(lang, `约 ${Math.max(1, hours)} 小时内有效`, `~${Math.max(1, hours)}h left`);
+}
+
 export function PartnerRejoinInviteCard({
   lang,
   snapshot,
@@ -18,8 +28,12 @@ export function PartnerRejoinInviteCard({
   onSnapshotUpdated,
 }: PartnerRejoinInviteCardProps) {
   const partner = snapshot.members.find((m) => m.id !== selfId);
+  const [requireApproval, setRequireApproval] = useState<boolean>(
+    () => Boolean(snapshot.partnerRejoinInvite?.requireApproval)
+  );
   const [busy, setBusy] = useState(false);
   const [revoking, setRevoking] = useState(false);
+  const [deciding, setDeciding] = useState<'approve' | 'reject' | null>(null);
   const [generatedText, setGeneratedText] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [manualCopy, setManualCopy] = useState(false);
@@ -32,9 +46,8 @@ export function PartnerRejoinInviteCard({
       ? snapshot.partnerRejoinInvite
       : null;
 
-  const remainingMin = activeInvite
-    ? Math.max(1, Math.ceil((activeInvite.expiresAt - Date.now()) / 60_000))
-    : 0;
+  const pendingReq =
+    activeInvite && activeInvite.issuedById === selfId ? activeInvite.pendingRequest ?? null : null;
 
   const handleGenerate = async () => {
     if (busy) return;
@@ -53,12 +66,13 @@ export function PartnerRejoinInviteCard({
           'Content-Type': 'application/json',
           'X-Seat-Token': seatToken,
         },
-        body: JSON.stringify({ memberId: selfId }),
+        body: JSON.stringify({ memberId: selfId, requireApproval }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         token?: string;
         targetNickname?: string;
+        requireApproval?: boolean;
         snapshot?: RoomSnapshot;
       };
       if (!res.ok || !data.ok || !data.token) {
@@ -70,11 +84,17 @@ export function PartnerRejoinInviteCard({
       }
       const targetName = data.targetNickname || partner.nickname;
       const rejoinUrl = `${window.location.origin}/r/${snapshot.roomId}#rejoin=${encodeURIComponent(data.token)}`;
-      const shareText = t(
-        lang,
-        `我在 TwoNook 给你开了专属回座链接，点开确认一下就能直接回到你原来的座位（${targetName}），画作、留言和窗台都在，15 分钟内有效、仅限点一次：\n${rejoinUrl}`,
-        `Here is a one-time return link for your seat (${targetName}) in our TwoNook — tap to confirm and return with all memories intact (valid 15 min):\n${rejoinUrl}`
-      );
+      const shareText = data.requireApproval
+        ? t(
+            lang,
+            `我在 TwoNook 给你开了专属回座链接（需我点一下同意放行），点开申请就能回到你原来的座位（${targetName}），7 天内有效、仅限用一次：\n${rejoinUrl}`,
+            `Here is a one-time return link for your seat (${targetName}) in our TwoNook — tap to request entry and I will approve right away (valid 7 days):\n${rejoinUrl}`
+          )
+        : t(
+            lang,
+            `我在 TwoNook 给你开了专属回座链接，点开确认一下就能直接回到你原来的座位（${targetName}），画作、留言和窗台都在，7 天内有效、仅限点一次：\n${rejoinUrl}`,
+            `Here is a one-time return link for your seat (${targetName}) in our TwoNook — tap to confirm and return with all memories intact (valid 7 days):\n${rejoinUrl}`
+          );
       setGeneratedText(shareText);
       triggerHaptic(14);
       try {
@@ -136,6 +156,36 @@ export function PartnerRejoinInviteCard({
     }
   };
 
+  const handleDecide = async (decision: 'approve' | 'reject') => {
+    if (deciding) return;
+    const seatToken = loadRoomProfile(snapshot.roomId)?.seatToken;
+    if (!seatToken) return;
+    setDeciding(decision);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`/api/rooms/${encodeURIComponent(snapshot.roomId)}/rejoin-decide`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Seat-Token': seatToken,
+        },
+        body: JSON.stringify({ memberId: selfId, decision }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; snapshot?: RoomSnapshot };
+      if (res.ok && data.ok) {
+        setGeneratedText(null);
+        setManualCopy(false);
+        if (data.snapshot) onSnapshotUpdated?.(data.snapshot, selfId);
+      } else {
+        setErrorMsg(t(lang, '处理回座申请失败，请稍后重试', 'Could not update request — please retry'));
+      }
+    } catch {
+      setErrorMsg(t(lang, '网络有点慢，请稍后再试', 'Network error — please try again'));
+    } finally {
+      setDeciding(null);
+    }
+  };
+
   return (
     <div
       data-testid="partner-rejoin-card"
@@ -160,12 +210,47 @@ export function PartnerRejoinInviteCard({
           <p className="text-[11px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
             {t(
               lang,
-              '对方换手机、清缓存或忘了 4 位座位码时，由你发一条 15 分钟一次性回座链接，TA 点开确认即可直接回座（旧设备会自动退出，所有回忆完整保留）。',
-              'If they switched phones or lost their 4-digit seat code, send a 15-min one-time link. Once they confirm, they return directly and older sessions sign out.'
+              '对方换手机、清缓存或忘了 4 位座位码时，由你发一条 7 天内有效、仅限用一次的回座链接（可随时撤销或重发），所有画作与窗台成长完整保留。',
+              'Send a 7-day one-time return link (revocable anytime) so they can return to their exact seat with all memories intact.'
             )}
           </p>
         </div>
       </div>
+
+      {pendingReq && (
+        <div
+          className="rounded-xl p-3 space-y-2"
+          style={{ backgroundColor: 'var(--terracotta-soft)', border: '1px solid var(--terracotta)' }}
+        >
+          <p className="text-xs font-semibold" style={{ color: 'var(--terracotta)' }}>
+            {t(
+              lang,
+              `有人正在申请回到「${activeInvite?.targetNickname}」的座位${pendingReq.deviceHint ? `（${pendingReq.deviceHint}）` : ''}`,
+              `Someone requested to return as ${activeInvite?.targetNickname}${pendingReq.deviceHint ? ` (${pendingReq.deviceHint})` : ''}`
+            )}
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={deciding !== null}
+              onClick={() => void handleDecide('approve')}
+              className="flex-1 min-h-[38px] px-3 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-55"
+              style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+            >
+              {deciding === 'approve' ? t(lang, '放行中…', 'Approving…') : t(lang, '同意回座', 'Approve')}
+            </button>
+            <button
+              type="button"
+              disabled={deciding !== null}
+              onClick={() => void handleDecide('reject')}
+              className="min-h-[38px] px-3 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-55"
+              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--terracotta)', border: '1px solid var(--border-warm)' }}
+            >
+              {deciding === 'reject' ? t(lang, '处理中…', 'Rejecting…') : t(lang, '拒绝并撤销', 'Reject & revoke')}
+            </button>
+          </div>
+        </div>
+      )}
 
       {activeInvite && (
         <div
@@ -176,8 +261,8 @@ export function PartnerRejoinInviteCard({
             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
             {t(
               lang,
-              `回座链接生效中 · 约 ${remainingMin} 分钟内有效 · 仅限点击一次`,
-              `Return link active · ~${remainingMin}m left · one-time use`
+              `回座链接生效中 · ${formatRemaining(lang, activeInvite.expiresAt)} · 仅限用一次${activeInvite.requireApproval ? ' · 需你同意' : ''}`,
+              `Return link active · ${formatRemaining(lang, activeInvite.expiresAt)} · one-time${activeInvite.requireApproval ? ' · approval required' : ''}`
             )}
           </span>
           <button
@@ -192,6 +277,28 @@ export function PartnerRejoinInviteCard({
           </button>
         </div>
       )}
+
+      <label
+        className="flex items-start gap-2 rounded-xl px-3 py-2 cursor-pointer select-none"
+        style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-warm)' }}
+      >
+        <input
+          type="checkbox"
+          checked={requireApproval}
+          onChange={(e) => setRequireApproval(e.target.checked)}
+          className="mt-0.5 w-4 h-4 accent-[var(--sage)] shrink-0 cursor-pointer"
+        />
+        <span className="text-[11px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+          <strong className="font-semibold" style={{ color: 'var(--ink)' }}>
+            {t(lang, '进房前需我点同意（加一层把关）', 'Require my approval before entering')}
+          </strong>
+          {t(
+            lang,
+            ' — 开启后，对方点开链接还不能直接看历史记录，必须等你在角落里亲手点「同意回座」才会放行。',
+            ' — They cannot see room history until you tap Approve inside the nook.'
+          )}
+        </span>
+      </label>
 
       <div className="flex flex-wrap items-center gap-2">
         <button

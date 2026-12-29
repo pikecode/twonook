@@ -13,6 +13,7 @@ import type {
   Lang,
   NudgeEvent,
   NudgeId,
+  RoomSnapshot,
   SillPokeEvent,
   SoundTrackId,
   SyncBurstEffect,
@@ -327,6 +328,8 @@ export function RoomView({
   const prevLatestWallNoteIdRef = useRef<string | null | undefined>(undefined);
   const prevLatestVibeChangeIdRef = useRef<string | null | undefined>(undefined);
   const prevLastRejoinIdRef = useRef<string | null | undefined>(undefined);
+  const prevPendingRejoinAtRef = useRef<number | null>(null);
+  const [rejoinDeciding, setRejoinDeciding] = useState<'approve' | 'reject' | null>(null);
   const seenWhisperBaselineRef = useRef<number>(loadRoomSeenState(roomId).lastWhisperAt ?? 0);
   const seenWallNoteBaselineRef = useRef<number>(loadRoomSeenState(roomId).lastWallNoteAt ?? 0);
   const [seenPhotoBaseline, setSeenPhotoBaseline] = useState<number>(
@@ -1098,6 +1101,23 @@ export function RoomView({
     }
   }, [snapshot?.lastRejoinEvent, selfId, lang]);
 
+  // Chime gently when a new two-step seat-return approval request arrives for this issuer
+  useEffect(() => {
+    const reqAt =
+      snapshot?.partnerRejoinInvite &&
+      snapshot.partnerRejoinInvite.issuedById === selfId &&
+      snapshot.partnerRejoinInvite.expiresAt > Date.now()
+        ? snapshot.partnerRejoinInvite.pendingRequest?.requestedAt ?? null
+        : null;
+    if (reqAt && reqAt !== prevPendingRejoinAtRef.current) {
+      prevPendingRejoinAtRef.current = reqAt;
+      audioEngine.playGentleChime('nudge');
+      triggerHaptic([14, 24, 14]);
+    } else if (!reqAt) {
+      prevPendingRejoinAtRef.current = null;
+    }
+  }, [snapshot?.partnerRejoinInvite, selfId]);
+
   useEffect(() => {
     if (!snapshot) return;
     const stage = getUnlockedStageIndex(snapshot.warmthPoints);
@@ -1678,6 +1698,40 @@ export function RoomView({
       (snapshot.vibe === 'couple' && companionMilestones.giftsUnlocked)
   );
 
+  const pendingRejoinApproval =
+    snapshot.partnerRejoinInvite &&
+    snapshot.partnerRejoinInvite.issuedById === selfId &&
+    snapshot.partnerRejoinInvite.expiresAt > Date.now() &&
+    snapshot.partnerRejoinInvite.pendingRequest
+      ? snapshot.partnerRejoinInvite
+      : null;
+
+  const handleDecidePartnerRejoin = async (decision: 'approve' | 'reject') => {
+    if (rejoinDeciding) return;
+    const seatToken = loadRoomProfile(roomId)?.seatToken;
+    if (!seatToken) return;
+    setRejoinDeciding(decision);
+    try {
+      const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/rejoin-decide`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Seat-Token': seatToken },
+        body: JSON.stringify({ memberId: selfId, decision }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; snapshot?: RoomSnapshot };
+      if (res.ok && data.ok) {
+        if (data.snapshot) applyExternalSnapshot(data.snapshot, selfId);
+        const msg =
+          decision === 'approve'
+            ? t(lang, `已同意 ${pendingRejoinApproval?.targetNickname ?? '对方'} 回到座位 ✓`, `Approved return for ${pendingRejoinApproval?.targetNickname ?? 'partner'} ✓`)
+            : t(lang, '已拒绝本次回座申请并撤销链接', 'Rejected request and revoked return link');
+        setArrivalToast(msg);
+        window.setTimeout(() => setArrivalToast((cur) => (cur === msg ? null : cur)), 4200);
+      }
+    } finally {
+      setRejoinDeciding(null);
+    }
+  };
+
   const fortuneInvite = Boolean(snapshot.dailyFortune?.invitedBy &&
     snapshot.dailyFortune.invitedBy !== selfId && !snapshot.dailyFortune.drawnByIds.includes(selfId));
   const unheardPartnerVoices = (snapshot.sillVoices ?? []).filter(
@@ -2031,6 +2085,65 @@ export function RoomView({
                   style={{ color: 'var(--ink-soft)' }}
                 >
                   {t(lang, '知道了', 'Dismiss')}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Live Two-Step Partner Seat-Return Approval Banner (Issuer Only) */}
+        {pendingRejoinApproval && (
+          <div
+            data-testid="rejoin-approval-banner"
+            role="alert"
+            className="max-w-2xl lg:max-w-5xl mx-auto px-3.5 sm:px-4 pt-2"
+          >
+            <div
+              className="rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs"
+              style={{
+                backgroundColor: 'var(--terracotta-soft)',
+                color: 'var(--ink)',
+                border: '1px solid var(--terracotta)',
+              }}
+            >
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <p className="font-semibold" style={{ color: 'var(--terracotta)' }}>
+                  {t(
+                    lang,
+                    `有人正在通过你的回座链接申请回到「${pendingRejoinApproval.targetNickname}」的座位`,
+                    `Someone requested to return as “${pendingRejoinApproval.targetNickname}” via your link`
+                  )}
+                </p>
+                <p className="text-[11px]" style={{ color: 'var(--ink-soft)' }}>
+                  {t(
+                    lang,
+                    `${pendingRejoinApproval.pendingRequest?.deviceHint ? `来源设备：${pendingRejoinApproval.pendingRequest.deviceHint} · ` : ''}确认是 TA 本人再点同意，如非本人请直接拒绝并撤销。`,
+                    `${pendingRejoinApproval.pendingRequest?.deviceHint ? `Device: ${pendingRejoinApproval.pendingRequest.deviceHint} · ` : ''}Approve only if this is your partner; otherwise reject & revoke.`
+                  )}
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={rejoinDeciding !== null}
+                  onClick={() => void handleDecidePartnerRejoin('approve')}
+                  className="min-h-[34px] px-3 rounded-xl font-semibold cursor-pointer disabled:opacity-55"
+                  style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                >
+                  {rejoinDeciding === 'approve' ? t(lang, '放行中…', 'Approving…') : t(lang, '同意回座', 'Approve')}
+                </button>
+                <button
+                  type="button"
+                  disabled={rejoinDeciding !== null}
+                  onClick={() => void handleDecidePartnerRejoin('reject')}
+                  className="min-h-[34px] px-3 rounded-xl font-semibold cursor-pointer disabled:opacity-55"
+                  style={{
+                    backgroundColor: 'var(--bg-card)',
+                    color: 'var(--terracotta)',
+                    border: '1px solid var(--border-warm)',
+                  }}
+                >
+                  {rejoinDeciding === 'reject' ? t(lang, '处理中…', 'Rejecting…') : t(lang, '拒绝并撤销', 'Reject & revoke')}
                 </button>
               </div>
             </div>

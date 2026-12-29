@@ -2767,6 +2767,7 @@ async function verifyPartnerRejoinInviteFlow() {
   const created = await createRes.json();
   assert.equal(created.ok, true);
   assert.match(created.token, /^[a-f0-9]{32}$/);
+  assert.ok(created.expiresAt - Date.now() > 6 * 86_400_000, 'Rejoin invite should be valid for ~7 days');
   assert.equal(created.targetMemberId, guest.memberId);
   assert.equal(created.targetNickname, '小橘');
   // Snapshot exposes non-secret metadata only (never raw token)
@@ -2834,9 +2835,51 @@ async function verifyPartnerRejoinInviteFlow() {
   const revokedPreview = await post(`rooms/${host.roomId}/rejoin-preview`, { token: created2.token });
   assert.equal(revokedPreview.status, 410);
 
+  // Two-step issuer approval flow: approve path
+  const createdApprove = await (await fetch(`${root}/api/rooms/${host.roomId}/rejoin-create`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Seat-Token': host.seatToken },
+    body: JSON.stringify({ memberId: host.memberId, requireApproval: true }),
+  })).json();
+  assert.equal(createdApprove.requireApproval, true);
+  const pGuest2 = await page();
+  await pGuest2.setViewportSize({ width: 390, height: 844 });
+  await pGuest2.goto(`${root}/r/${host.roomId}#rejoin=${createdApprove.token}`);
+  await pGuest2.getByRole('button', { name: /向 阿青 申请回到我的座位（小橘）/ }).click();
+  await pGuest2.getByTestId('partner-rejoin-waiting').waitFor();
+
+  // Host sees live approval banner and clicks Approve -> pGuest2 auto-enters!
+  const approveBanner = pHost.getByTestId('rejoin-approval-banner');
+  await approveBanner.waitFor();
+  await approveBanner.getByRole('button', { name: '同意回座' }).click();
+  await pGuest2.getByTestId('partner-rejoin-waiting').waitFor({ state: 'hidden' });
+  await pGuest2.getByRole('button', { name: /分享/ }).waitFor();
+  const savedGuest2 = await pGuest2.evaluate((rid) => JSON.parse(localStorage.getItem('twonook:room-profile:v1:' + rid) || 'null'), host.roomId);
+  assert.equal(savedGuest2?.memberId, guest.memberId);
+  assert.ok(savedGuest2?.seatToken && savedGuest2.seatToken !== savedGuest.seatToken);
+
+  // Two-step issuer approval flow: reject & revoke path
+  const createdReject = await (await fetch(`${root}/api/rooms/${host.roomId}/rejoin-create`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Seat-Token': host.seatToken },
+    body: JSON.stringify({ memberId: host.memberId, requireApproval: true }),
+  })).json();
+  const pGuest3 = await page();
+  await pGuest3.setViewportSize({ width: 390, height: 844 });
+  await pGuest3.goto(`${root}/r/${host.roomId}#rejoin=${createdReject.token}`);
+  await pGuest3.getByRole('button', { name: /向 阿青 申请回到我的座位（小橘）/ }).click();
+  await pGuest3.getByTestId('partner-rejoin-waiting').waitFor();
+  await approveBanner.waitFor();
+  await approveBanner.getByRole('button', { name: '拒绝并撤销' }).click();
+  await pGuest3.getByText(/对方未通过本次回座申请/).waitFor();
+  const afterRejectPreview = await post(`rooms/${host.roomId}/rejoin-preview`, { token: createdReject.token });
+  assert.equal(afterRejectPreview.status, 410);
+
+  await pGuest2.context().close();
+  await pGuest3.context().close();
   await pHost.context().close();
   await pGuest.context().close();
-  console.log('✓ partner one-time seat-return invite (create, self-guard, accept, token rotation, replay block & revoke) verified');
+  console.log('✓ partner 7-day seat-return invite (direct, revoke, replay block & two-step approve/reject) verified');
 }
 
 try {

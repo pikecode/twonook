@@ -680,6 +680,11 @@ export interface PartnerRejoinInviteInfo {
   issuedById: string;
   issuedByName: string;
   expiresAt: number;
+  requireApproval?: boolean;
+  pendingRequest?: {
+    requestedAt: number;
+    deviceHint?: string;
+  } | null;
 }
 
 export interface PartnerRejoinEvent {
@@ -702,6 +707,7 @@ export interface PartnerRejoinPreviewResponse {
   issuedById?: string;
   issuedByName?: string;
   expiresAt?: number;
+  requireApproval?: boolean;
 }
 
 export interface RoomSnapshot {

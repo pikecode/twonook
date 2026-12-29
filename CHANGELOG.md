@@ -4,6 +4,12 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.27.7] - 2026-12-29（已上线）
+
+- **回座链接升级 7 天有效 + 可选发起人进房前二次同意把关**（`src/shared/protocol.ts`、`src/worker/index.ts`、`src/worker/NookRoom.ts`、`src/web/components/PartnerRejoinInviteCard.tsx`、`src/web/components/RoomView.tsx`、`src/web/components/JoinRoomView.tsx`）：
+  - 将一次性回座链接有效期从 15 分钟升级为 **7 天**（依然单次消费、随时可撤销/重发覆盖）；
+  - 新增可选「进房前需我点同意」二次认证模式（新增 `/api/rooms/:id/rejoin-decide` 仅限发起人审批）：开启后申请方提交回座请求进入等待页且无法查看任何房内数据，发起人在房内顶部实时收到含设备提示的审批条，点「同意回座」后申请方自动无刷新进房（同步旋转旧凭据），点「拒绝并撤销」立即拦截并作废链接。
+
 ## [v2.27.6] - 2026-12-29（已上线）
 
 - **带 TA 回座 · 15 分钟一次性回座链接**（`src/shared/protocol.ts`、`src/worker/index.ts`、`src/worker/NookRoom.ts`、`src/web/components/PartnerRejoinInviteCard.tsx`、`src/web/components/InviteShareModal.tsx`、`src/web/components/RoomModals.tsx`、`src/web/components/RoomView.tsx`、`src/web/components/JoinRoomView.tsx`）：

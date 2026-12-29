@@ -97,22 +97,28 @@ export function JoinRoomView({
   const checkId = useRef(0);
   const [showVaultModal, setShowVaultModal] = useState(false);
 
-  // Partner 15-min one-time seat-return invite preview & acceptance state
+  // Partner 7-day one-time seat-return invite preview & acceptance/approval state
   const [rejoinPreview, setRejoinPreview] = useState<PartnerRejoinPreviewResponse | null>(null);
   const [rejoinLoading, setRejoinLoading] = useState<boolean>(Boolean(rejoinToken));
   const [rejoinAccepting, setRejoinAccepting] = useState(false);
   const [rejoinAcceptError, setRejoinAcceptError] = useState<string | null>(null);
+  const [rejoinPendingRequestId, setRejoinPendingRequestId] = useState<string | null>(null);
+  const [rejoinRejected, setRejoinRejected] = useState(false);
 
   useEffect(() => {
     if (!rejoinToken) {
       setRejoinPreview(null);
       setRejoinLoading(false);
       setRejoinAcceptError(null);
+      setRejoinPendingRequestId(null);
+      setRejoinRejected(false);
       return;
     }
     let active = true;
     setRejoinLoading(true);
     setRejoinAcceptError(null);
+    setRejoinPendingRequestId(null);
+    setRejoinRejected(false);
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 12_000);
     fetch(`/api/rooms/${encodeURIComponent(roomId)}/rejoin-preview`, {
@@ -140,10 +146,70 @@ export function JoinRoomView({
     };
   }, [roomId, rejoinToken]);
 
+  // Auto-poll every 2s while waiting for the issuer to approve entry
+  useEffect(() => {
+    if (!rejoinToken || !rejoinPendingRequestId) return;
+    let active = true;
+    let inFlight = false;
+    const poll = async () => {
+      if (!active || inFlight) return;
+      inFlight = true;
+      try {
+        const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/rejoin-accept`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: rejoinToken, requestId: rejoinPendingRequestId }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          status?: 'accepted' | 'pending_approval';
+          code?: string;
+          memberId?: string;
+          seatToken?: string;
+          nickname?: string;
+          avatar?: AvatarId;
+        };
+        if (!active) return;
+        if (res.ok && data.ok && data.status === 'accepted' && data.memberId && data.seatToken && data.nickname) {
+          setRejoinPendingRequestId(null);
+          onConfirmJoin({
+            memberId: data.memberId,
+            seatToken: data.seatToken,
+            nickname: data.nickname,
+            avatar: data.avatar ?? 'rabbit',
+            reclaim: true,
+          });
+          return;
+        }
+        if (data.code === 'REJOIN_REJECTED') {
+          setRejoinPendingRequestId(null);
+          setRejoinRejected(true);
+          return;
+        }
+        if (data.code === 'REJOIN_EXPIRED' || data.code === 'REJOIN_INVALID' || data.code === 'ROOM_LOCKED') {
+          setRejoinPendingRequestId(null);
+          setRejoinAcceptError(
+            t(lang, '这条回座链接已过期或被撤销，请让对方重新发一条新的。', 'This return link expired or was revoked. Ask your partner for a fresh one.')
+          );
+        }
+      } catch {
+        // Keep waiting quietly on transient network hiccup
+      } finally {
+        inFlight = false;
+      }
+    };
+    const timer = window.setInterval(() => void poll(), 2000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [roomId, rejoinToken, rejoinPendingRequestId, lang, onConfirmJoin]);
+
   const handleAcceptPartnerRejoin = async () => {
     if (!rejoinToken || rejoinAccepting) return;
     setRejoinAccepting(true);
     setRejoinAcceptError(null);
+    setRejoinRejected(false);
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 12_000);
     try {
@@ -155,15 +221,23 @@ export function JoinRoomView({
       });
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
+        status?: 'accepted' | 'pending_approval';
+        requestId?: string;
         code?: string;
         memberId?: string;
         seatToken?: string;
         nickname?: string;
         avatar?: AvatarId;
       };
+      if (res.status === 202 && data.ok && data.status === 'pending_approval' && data.requestId) {
+        setRejoinPendingRequestId(data.requestId);
+        return;
+      }
       if (!res.ok || !data.ok || !data.memberId || !data.seatToken || !data.nickname) {
         setRejoinAcceptError(
-          data.code === 'REJOIN_EXPIRED'
+          data.code === 'REJOIN_REJECTED'
+            ? t(lang, '对方未通过本次回座申请，链接已撤销。', 'Your partner declined this request and revoked the link.')
+            : data.code === 'REJOIN_EXPIRED'
             ? t(lang, '这条回座链接已过期或已被使用，请让对方重新发一条新的。', 'This return link has expired or was already used. Ask your partner for a fresh one.')
             : data.code === 'RATE_LIMITED'
             ? t(lang, '尝试次数过多，请 15 分钟后再试。', 'Too many attempts — please wait 15 minutes.')
@@ -519,8 +593,8 @@ export function JoinRoomView({
       >
         {t(
           lang,
-          '💡 没存过座位码或个人钥匙？直接让还在角落里的 TA 点右上角「分享」，发你一条 15 分钟一次性回座链接，点一下确认就能直接回到原座位。',
-          '💡 Don’t have your 4-digit seat code or personal key? Ask your partner inside the nook to tap “Share” and send you a 15-min one-time return link.'
+          '💡 没存过座位码或个人钥匙？直接让还在角落里的 TA 点右上角「分享」，发你一条 7 天有效的一次性回座链接，点一下确认就能直接回到原座位。',
+          '💡 Don’t have your 4-digit seat code or personal key? Ask your partner inside the nook to tap “Share” and send you a 7-day one-time return link.'
         )}
       </p>
       {!emergency ?
@@ -733,13 +807,33 @@ export function JoinRoomView({
                         {t(lang, `欢迎回来，${rejoinPreview.targetNickname}`, `Welcome back, ${rejoinPreview.targetNickname}`)}
                       </h1>
                       <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-                        {t(
-                          lang,
-                          `房号 ${roomId.toUpperCase()} · 角落里的画作、留言、慢递信和窗台小猫都在原地等你。确认后，旧设备的登录会自动退出。`,
-                          `Room ${roomId.toUpperCase()} · All drawings, notes, letters, and windowsill growth are waiting for you. Confirming signs out older devices.`
-                        )}
+                        {rejoinPreview.requireApproval
+                          ? t(
+                              lang,
+                              `房号 ${roomId.toUpperCase()} · ${rejoinPreview.issuedByName ?? '对方'} 开启了进房前二次确认，点下方提交申请后，等 TA 在角落里点一下「同意回座」就能立刻回到原座位。`,
+                              `Room ${roomId.toUpperCase()} · ${rejoinPreview.issuedByName ?? 'Your partner'} enabled two-step approval. Tap below to request entry, then enter automatically once they approve.`
+                            )
+                          : t(
+                              lang,
+                              `房号 ${roomId.toUpperCase()} · 角落里的画作、留言、慢递信和窗台小猫都在原地等你。确认后，旧设备的登录会自动退出。`,
+                              `Room ${roomId.toUpperCase()} · All drawings, notes, letters, and windowsill growth are waiting for you. Confirming signs out older devices.`
+                            )}
                       </p>
                     </div>
+
+                    {rejoinRejected && (
+                      <div
+                        role="alert"
+                        className="rounded-2xl px-3.5 py-3 text-xs leading-relaxed"
+                        style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}
+                      >
+                        {t(
+                          lang,
+                          '对方未通过本次回座申请，这条回座链接已同步撤销。如是误操作，请让对方重新生成一条链接。',
+                          'This return request was declined and the link was revoked. Ask your partner to generate a fresh one if needed.'
+                        )}
+                      </div>
+                    )}
 
                     {rejoinAcceptError && (
                       <p role="alert" className="text-xs font-medium" style={{ color: 'var(--terracotta)' }}>
@@ -747,28 +841,72 @@ export function JoinRoomView({
                       </p>
                     )}
 
-                    <div className="space-y-2 pt-1">
-                      <button
-                        type="button"
-                        disabled={rejoinAccepting}
-                        onClick={() => void handleAcceptPartnerRejoin()}
-                        className="w-full min-h-[48px] px-4 rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-55"
-                        style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
-                      >
-                        <UserCheck className="w-4 h-4" />
-                        {rejoinAccepting
-                          ? t(lang, '正在回到原来的座位…', 'Returning to your seat…')
-                          : t(lang, `确认回到我的座位（${rejoinPreview.targetNickname}）`, `Confirm & return as ${rejoinPreview.targetNickname}`)}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onDismissRejoin?.()}
-                        className="w-full min-h-[40px] rounded-xl text-xs font-medium cursor-pointer"
-                        style={{ color: 'var(--ink-soft)' }}
-                      >
-                        {t(lang, '不是我，取消', 'Not me, cancel')}
-                      </button>
-                    </div>
+                    {rejoinPendingRequestId ? (
+                      <div data-testid="partner-rejoin-waiting" className="space-y-3 pt-1">
+                        <div
+                          role="status"
+                          className="rounded-2xl px-4 py-3.5 text-xs leading-relaxed space-y-1"
+                          style={{ backgroundColor: 'var(--sage-soft)', border: '1px solid var(--sage)' }}
+                        >
+                          <p className="font-semibold" style={{ color: 'var(--sage)' }}>
+                            {t(
+                              lang,
+                              `已向 ${rejoinPreview.issuedByName ?? '对方'} 发送回座申请，等待对方点同意…`,
+                              `Request sent to ${rejoinPreview.issuedByName ?? 'your partner'} — waiting for approval…`
+                            )}
+                          </p>
+                          <p style={{ color: 'var(--ink-soft)' }}>
+                            {t(
+                              lang,
+                              '保持此页面打开，对方在角落里点「同意回座」后会自动带你进房。',
+                              'Keep this page open — you will enter automatically as soon as they tap Approve.'
+                            )}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRejoinPendingRequestId(null);
+                            onDismissRejoin?.();
+                          }}
+                          className="w-full min-h-[40px] rounded-xl text-xs font-medium cursor-pointer"
+                          style={{ color: 'var(--ink-soft)' }}
+                        >
+                          {t(lang, '先不等待，返回', 'Stop waiting')}
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="space-y-2 pt-1">
+                        {!rejoinRejected && (
+                          <button
+                            type="button"
+                            disabled={rejoinAccepting}
+                            onClick={() => void handleAcceptPartnerRejoin()}
+                            className="w-full min-h-[48px] px-4 rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-55"
+                            style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                          >
+                            <UserCheck className="w-4 h-4" />
+                            {rejoinAccepting
+                              ? t(lang, '正在处理…', 'Submitting…')
+                              : rejoinPreview.requireApproval
+                              ? t(
+                                  lang,
+                                  `向 ${rejoinPreview.issuedByName ?? '对方'} 申请回到我的座位（${rejoinPreview.targetNickname}）`,
+                                  `Request to return as ${rejoinPreview.targetNickname}`
+                                )
+                              : t(lang, `确认回到我的座位（${rejoinPreview.targetNickname}）`, `Confirm & return as ${rejoinPreview.targetNickname}`)}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onDismissRejoin?.()}
+                          className="w-full min-h-[40px] rounded-xl text-xs font-medium cursor-pointer"
+                          style={{ color: 'var(--ink-soft)' }}
+                        >
+                          {rejoinRejected ? t(lang, '查看其他找回方式', 'Other recovery options') : t(lang, '不是我，取消', 'Not me, cancel')}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })()
@@ -788,8 +926,8 @@ export function JoinRoomView({
                     ? t(lang, '验证尝试次数过多，请 15 分钟后再试。', 'Too many failed attempts — please wait 15 minutes.')
                     : t(
                         lang,
-                        '回座链接 15 分钟内有效且仅限点击一次，可能已过期、被撤销或已使用。请让角落里的 TA 点右上角「分享」再发一条新的，或者用个人钥匙 / 4 位座位码找回。',
-                        'Return links expire after 15 minutes and work once. Ask your partner to tap Share for a fresh link, or recover with your personal key / 4-digit seat code.'
+                        '回座链接 7 天内有效且仅限使用一次，可能已过期、被撤销或已使用。请让角落里的 TA 点右上角「分享」再发一条新的，或者用个人钥匙 / 4 位座位码找回。',
+                        'Return links expire after 7 days and work once. Ask your partner to tap Share for a fresh link, or recover with your personal key / 4-digit seat code.'
                       )}
                 </p>
                 <div className="space-y-2">
@@ -891,8 +1029,8 @@ export function JoinRoomView({
               <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
                 {t(
                   lang,
-                  '仅限里面的两位成员进入。如果你本来就在里面（换了手机或清了缓存），可以让还在角落里的 TA 点右上角「分享」发你一条 15 分钟回座链接，或点下方自主验证回座。',
-                  'Private to its two members. If you switched phones or cleared cache, ask your partner inside the nook to tap Share for a 15-min return link, or verify below.'
+                  '仅限里面的两位成员进入。如果你本来就在里面（换了手机或清了缓存），可以让还在角落里的 TA 点右上角「分享」发你一条 7 天有效的一次性回座链接，或点下方自主验证回座。',
+                  'Private to its two members. If you switched phones or cleared cache, ask your partner inside the nook to tap Share for a 7-day return link, or verify below.'
                 )}
               </p>
 
