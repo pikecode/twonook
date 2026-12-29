@@ -4,6 +4,13 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.27.9] - 2026-12-29（已上线）
+
+- **窗外声音轻量化改版 + 自愿加入共听（Opt-in）**（`src/web/components/RoomView.tsx`、`src/web/components/QuietPresencePanel.tsx`）：
+  - 彻底改为「默认静音、自愿加入」：进入房间或对方点亮声音时不再自动在本机外放、不再抢断用户其他媒体；仅以单行温柔提示展示「TA 正在听 · 本机保持静音不打扰」+「一起听」按钮；
+  - 默认音量下调为柔和 `45%` 并持久化至 `localStorage`（`twonook:sound-vol:v1`）；明确区分「仅自己静音」（只停本机，不关对方）与展开面板中的「关闭窗台声音」；
+  - 平时未播放声音时，紧凑氛围条退居「指尖微碰」与「角落留言条」下方，大幅减轻首屏视觉负担。
+
 ## [v2.27.8] - 2026-12-29（已上线）
 
 - **修复长期陪伴 5 连测反复推破冰题与重复抽题 + 新增 3 套老熟人题库**（`src/shared/quizzes.ts`、`src/worker/NookRoom.ts`、`src/web/components/SyncQuizPanel.tsx`）：

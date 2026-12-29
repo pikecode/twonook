@@ -54,7 +54,10 @@ interface QuietPresencePanelProps {
   members: RoomMember[];
   selfId: string;
   localVolume: number;
+  localListening: boolean;
   localMuted: boolean;
+  onJoinListening: () => void;
+  onLeaveListening: () => void;
   onSendNudge: (nudgeId: NudgeId) => void;
   onSendWhisper: (text: string, requestId: string) => void;
   onDeleteWhisper: (whisperId: string) => void;
@@ -123,14 +126,16 @@ export function QuietPresencePanel({
   members,
   selfId,
   localVolume,
+  localListening,
   localMuted,
+  onJoinListening,
+  onLeaveListening,
   onSendNudge,
   onSendWhisper,
   onDeleteWhisper,
   onToggleWhisperLike,
   onToggleSound,
   onChangeVolume,
-  onToggleMute,
   onOpenVoiceModal,
   onOpenPhotoModal,
   unheardVoiceCount = 0,
@@ -151,7 +156,6 @@ export function QuietPresencePanel({
     : null;
   const activeTrackMeta = SOUND_TRACKS.find((tr) => tr.id === soundscape.track);
   const ActiveTrackIcon = TRACK_ICONS[soundscape.track] ?? CloudRain;
-  const QUICK_TRACK_IDS: SoundTrackId[] = ['rain', 'ocean', 'bowl'];
 
   const handleNudge = (id: NudgeId) => {
     setRecentTappedNudge(id);
@@ -217,110 +221,141 @@ export function QuietPresencePanel({
     }
   };
 
-  return (
-    <div className="space-y-5">
-      {/* 1. Synced Soundscape — Elevated right under the windowsill so "listen to rain" is 1 tap away! */}
-      <section className="nook-card rounded-[20px] p-3.5 sm:p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div
-              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-              style={{
-                backgroundColor: soundscape.active ? 'var(--sage-fill)' : 'var(--sage-soft)',
-                color: soundscape.active ? 'var(--on-sage)' : 'var(--sage)',
-              }}
-            >
-              <ActiveTrackIcon className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="font-serif-editorial text-base font-semibold flex items-center gap-1.5 truncate">
-                <span>
-                  {soundscape.active && activeTrackMeta
-                    ? t(lang, activeTrackMeta.zh, activeTrackMeta.en)
-                    : t(lang, '同听窗外声音', 'Synced Soundscape')}
-                </span>
-                {soundscape.active && (
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0 animate-pulse"
-                    style={{ backgroundColor: 'var(--sage)' }}
-                    aria-label={t(lang, '播放中', 'Playing')}
-                  />
-                )}
-              </h2>
-              <p className="text-xs truncate" style={{ color: 'var(--ink-soft)' }}>
-                {soundscape.active && soundStarter
-                  ? t(
-                      lang,
-                      `${soundStarter.id === selfId ? '你' : soundStarter.nickname} 点亮了声音 · 支持锁屏播放`,
-                      `${soundStarter.id === selfId ? 'You' : soundStarter.nickname} turned it on · Lock-screen ready`
-                    )
-                  : t(lang, '任一方点亮，两扇窗同步响起', 'Turn on rain, ocean, or bowls together')}
-              </p>
-            </div>
-          </div>
+  const isLocallyPlaying = soundscape.active && localListening && !localMuted;
+  const partnerIsListeningWhileSilent = soundscape.active && !isLocallyPlaying;
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {soundscape.active && (
-              <button
-                type="button"
-                onClick={() => onToggleSound(soundscape.track, false)}
-                aria-label={t(lang, '关闭背景音', 'Stop soundscape')}
-                className="w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer"
-                style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
-              >
-                <Square className="w-3.5 h-3.5" />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setSoundExpanded((v) => !v)}
-              aria-expanded={soundExpanded}
-              className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-full text-xs font-semibold cursor-pointer"
-              style={{
-                backgroundColor: soundExpanded ? 'var(--sage-soft)' : 'var(--bg-muted)',
-                color: soundExpanded ? 'var(--sage)' : 'var(--ink-soft)',
-              }}
-            >
+  const soundscapeStrip = (
+    <section
+      data-testid="soundscape-strip"
+      className="nook-card rounded-[20px] p-3 sm:p-3.5 space-y-2.5"
+    >
+      {/* Compact Single-Row Ambient Header */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <div
+            className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
+            style={{
+              backgroundColor: isLocallyPlaying ? 'var(--sage-fill)' : 'var(--sage-soft)',
+              color: isLocallyPlaying ? 'var(--on-sage)' : 'var(--sage)',
+            }}
+          >
+            <ActiveTrackIcon className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <h2 className="text-xs sm:text-sm font-semibold flex items-center gap-1.5 truncate">
               <span>
-                {soundExpanded
-                  ? t(lang, '收起', 'Hide')
-                  : soundscape.active
-                  ? t(lang, '换声音', 'Change')
-                  : t(lang, `全部 ${tracks.length} 首`, `All ${tracks.length}`)}
+                {soundscape.active && activeTrackMeta
+                  ? t(lang, activeTrackMeta.zh, activeTrackMeta.en)
+                  : t(lang, '窗外声音', 'Ambient Sound')}
               </span>
-              {soundExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </button>
+              {isLocallyPlaying && (
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0 animate-pulse"
+                  style={{ backgroundColor: 'var(--sage)' }}
+                  aria-label={t(lang, '本机播放中', 'Playing locally')}
+                />
+              )}
+            </h2>
+            <p className="text-[11px] truncate" style={{ color: 'var(--ink-soft)' }}>
+              {isLocallyPlaying
+                ? t(lang, '本机播放中 · 静音不影响对方', 'Playing here · muting won’t stop your partner')
+                : partnerIsListeningWhileSilent
+                ? t(
+                    lang,
+                    `${soundStarter && soundStarter.id !== selfId ? soundStarter.nickname : '窗台'} 正在听 · 本机保持静音不打扰`,
+                    `${soundStarter && soundStarter.id !== selfId ? soundStarter.nickname : 'Nook'} is listening · silent here`
+                  )
+                : t(lang, '默认静音不打扰，想听随时点开', 'Silent by default — opt in anytime')}
+            </p>
           </div>
         </div>
 
-        {/* 1-Tap Quick-Start Row when Collapsed & Not Playing */}
-        {!soundExpanded && !soundscape.active && (
-          <div className="grid grid-cols-3 gap-2">
-            {QUICK_TRACK_IDS.map((tid) => {
-              const tr = tracks.find((item) => item.id === tid);
-              if (!tr) return null;
-              const Icon = TRACK_ICONS[tid];
-              return (
-                <button
-                  key={tid}
-                  type="button"
-                  onClick={() => onToggleSound(tid, true)}
-                  className="min-h-[40px] px-2.5 py-1.5 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer transition-transform active:scale-95"
-                  style={{
-                    backgroundColor: 'var(--bg-muted)',
-                    color: 'var(--ink)',
-                  }}
-                >
-                  <Icon className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--sage)' }} />
-                  <span className="truncate">{t(lang, tr.zh, tr.en)}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {!soundscape.active && !soundExpanded && (
+            <button
+              type="button"
+              onClick={() => onToggleSound('rain', true)}
+              className="min-h-[34px] px-2.5 rounded-full text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-transform active:scale-95"
+              style={{ backgroundColor: 'var(--sage-soft)', color: 'var(--sage)' }}
+            >
+              <CloudRain className="w-3.5 h-3.5" />
+              <span>{t(lang, '听雨', 'Rain')}</span>
+            </button>
+          )}
+          {partnerIsListeningWhileSilent && (
+            <button
+              type="button"
+              onClick={onJoinListening}
+              className="min-h-[34px] px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-transform active:scale-95"
+              style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+              <span>{t(lang, '一起听', 'Listen')}</span>
+            </button>
+          )}
+          {isLocallyPlaying && (
+            <button
+              type="button"
+              onClick={onLeaveListening}
+              className="min-h-[34px] px-2.5 rounded-full text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg-muted)',
+                color: 'var(--ink-soft)',
+                border: '1px solid var(--border-warm)',
+              }}
+            >
+              <VolumeX className="w-3.5 h-3.5" />
+              <span>{t(lang, '仅自己静音', 'Mute me')}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setSoundExpanded((v) => !v)}
+            aria-expanded={soundExpanded}
+            className="inline-flex items-center gap-1 min-h-[34px] px-2.5 rounded-full text-xs font-semibold cursor-pointer"
+            style={{
+              backgroundColor: soundExpanded ? 'var(--sage-soft)' : 'var(--bg-muted)',
+              color: soundExpanded ? 'var(--sage)' : 'var(--ink-soft)',
+            }}
+          >
+            <span>
+              {soundExpanded
+                ? t(lang, '收起', 'Hide')
+                : soundscape.active
+                ? t(lang, '更多', 'More')
+                : t(lang, `${tracks.length} 首`, `${tracks.length}`)}
+            </span>
+            {soundExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+      </div>
 
-        {/* Full Ambient Soundscape Picker (Only when expanded!) */}
-        {soundExpanded && (
+      {/* Slim Local Volume Bar (Only when THIS device opted in to play!) */}
+      {isLocallyPlaying && (
+        <div
+          className="flex items-center gap-2.5 px-3 py-1.5 rounded-2xl"
+          style={{ backgroundColor: 'var(--bg-muted)' }}
+        >
+          <Volume2 className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--sage)' }} />
+          <input
+            type="range"
+            aria-label={t(lang, '调节本地音量', 'Adjust local volume')}
+            min={5}
+            max={100}
+            value={Math.round(localVolume * 100)}
+            onChange={(e) => onChangeVolume(Number(e.target.value) / 100)}
+            style={{ accentColor: 'var(--sage)' }}
+            className="flex-1 cursor-pointer"
+          />
+          <span className="text-[11px] tabular-nums w-8 text-right" style={{ color: 'var(--ink-soft)' }}>
+            {Math.round(localVolume * 100)}%
+          </span>
+        </div>
+      )}
+
+      {/* Full Ambient Soundscape Picker (Only when expanded!) */}
+      {soundExpanded && (
+        <div className="space-y-2.5 pt-0.5">
           <div className="grid grid-cols-2 gap-2">
             {tracks.map((track) => {
               const Icon = TRACK_ICONS[track.id];
@@ -330,9 +365,15 @@ export function QuietPresencePanel({
                 <button
                   key={track.id}
                   type="button"
-                  aria-pressed={isCurrent}
-                  onClick={() => onToggleSound(track.id, !isCurrent)}
-                  className="flex items-start gap-2.5 p-2.5 min-h-[60px] rounded-2xl text-left transition-all cursor-pointer active:scale-[0.98]"
+                  aria-pressed={isCurrent && isLocallyPlaying}
+                  onClick={() => {
+                    if (isCurrent && !isLocallyPlaying) {
+                      onJoinListening();
+                    } else {
+                      onToggleSound(track.id, !isCurrent);
+                    }
+                  }}
+                  className="flex items-start gap-2.5 p-2.5 min-h-[58px] rounded-2xl text-left transition-all cursor-pointer active:scale-[0.98]"
                   style={{
                     backgroundColor: isCurrent
                       ? 'var(--sage-soft)'
@@ -376,59 +417,43 @@ export function QuietPresencePanel({
               );
             })}
           </div>
-        )}
 
-        {/* Volume & Mute Bar (Appears only while active) */}
-        {soundscape.active && (
-          <div className="space-y-1.5">
-            <div
-              className="flex items-center gap-3 px-3 py-2 rounded-2xl"
-              style={{ backgroundColor: 'var(--bg-muted)' }}
-            >
-              <button
-                type="button"
-                onClick={onToggleMute}
-                className="w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer transition-colors shrink-0"
-                style={{ backgroundColor: 'var(--bg-card)', color: localMuted ? 'var(--ink-faint)' : 'var(--sage)' }}
-                aria-label={localMuted ? t(lang, '取消本地静音', 'Unmute locally') : t(lang, '本地静音', 'Mute locally')}
-              >
-                {localMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-              </button>
-              <div className="flex-1 flex items-center gap-2.5">
-                <span className="text-xs shrink-0" style={{ color: 'var(--ink-soft)' }}>
-                  {t(lang, '音量', 'Vol')}
-                </span>
-                <input
-                  type="range"
-                  aria-label={t(lang, '调节本地音量', 'Adjust local volume')}
-                  min={0}
-                  max={100}
-                  value={localMuted ? 0 : Math.round(localVolume * 100)}
-                  onChange={(e) => onChangeVolume(Number(e.target.value) / 100)}
-                  style={{ accentColor: 'var(--sage)' }}
-                  className="w-full cursor-pointer"
-                />
-              </div>
-              <span className="text-xs tabular-nums w-9 text-right" style={{ color: 'var(--ink-soft)' }}>
-                {localMuted ? '0%' : `${Math.round(localVolume * 100)}%`}
-              </span>
-            </div>
-            <p className="text-xs px-1 leading-relaxed" style={{ color: 'var(--ink-faint)' }}>
+          <div className="flex items-center justify-between gap-2 px-1">
+            <p className="text-[11px] leading-relaxed" style={{ color: 'var(--ink-faint)' }}>
               {t(
                 lang,
-                '已启用锁屏保活：Safari / 主屏 PWA 锁屏可继续播放',
-                'Lock-screen playback enabled on Safari / installed PWA'
+                '仅本机开启才发声，默认温柔音量 45%，支持锁屏续播。',
+                'Opt-in per device (gentle 45% default) with lock-screen support.'
               )}
             </p>
+            {soundscape.active && (
+              <button
+                type="button"
+                onClick={() => onToggleSound(soundscape.track, false)}
+                className="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full cursor-pointer"
+                style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
+              >
+                <Square className="w-2.5 h-2.5" />
+                {t(lang, '关闭窗台声音', 'Stop for nook')}
+              </button>
+            )}
           </div>
-        )}
+        </div>
+      )}
 
-        {focusSlot && (
-          <div className="pt-2" style={{ borderTop: '1px solid var(--border-warm)' }}>
-            {focusSlot}
-          </div>
-        )}
-      </section>
+      {focusSlot && (
+        <div className="pt-2" style={{ borderTop: '1px solid var(--border-warm)' }}>
+          {focusSlot}
+        </div>
+      )}
+    </section>
+  );
+
+  return (
+    <div className="space-y-4">
+      {/* When partner has ambient sound on OR solo mode: show the compact ambient strip gently at top;
+          otherwise put human Nudges & Sill Notes FIRST so non-listeners enjoy an uncluttered home tab! */}
+      {(soloMode || soundscape.active) && soundscapeStrip}
 
       {/* Solo Waiting Mode ends cleanly after Soundscape — no empty-room nudges or notes! */}
       {!soloMode && (
@@ -765,6 +790,9 @@ export function QuietPresencePanel({
               )}
             </section>
           )}
+
+          {/* Compact Ambient Sound & Focus Strip tucked calmly below Notes when idle */}
+          {!soundscape.active && soundscapeStrip}
         </>
       )}
     </div>

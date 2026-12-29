@@ -11,6 +11,20 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: 'v2.27.9',
+    date: '2026-12-29',
+    titleZh: '窗外声音改版为默认静音、自愿加入共听',
+    titleEn: 'Opt-in ambient soundscape — silent by default',
+    itemsZh: [
+      '把「窗外声音」瘦身为极轻的单行氛围条，日常空闲时温柔退居「指尖微碰」与「角落留言条」下方，让窗台首屏更清爽。',
+      '彻底取消强制自动外放：对方点亮雨声/海浪时，你这边默认保持安静不打扰，只轻柔提示「TA 正在听 · 本机静音中」；想听时点「一起听」以柔和 45% 音量加入（并记住你的音量偏好），点「仅自己静音」只关自己、绝不打断对方。',
+    ],
+    itemsEn: [
+      'Streamlined ambient sound into a whisper-light single-row strip tucked calmly below Nudges & Notes when idle for an airy home screen.',
+      'No more unexpected autoplay: when your partner turns on rain or ocean sounds, your device stays silent until you tap “Listen” (at a gentle 45% saved volume), and “Mute me” silences only your device without stopping theirs.',
+    ],
+  },
+  {
     version: 'v2.27.8',
     date: '2026-12-29',
     titleZh: '长期陪伴不重复出题，新增 3 套老熟人 5 连测题库',

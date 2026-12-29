@@ -2875,11 +2875,32 @@ async function verifyPartnerRejoinInviteFlow() {
   const afterRejectPreview = await post(`rooms/${host.roomId}/rejoin-preview`, { token: createdReject.token });
   assert.equal(afterRejectPreview.status, 410);
 
+  // Verify Opt-In Ambient Soundscape on active pGuest2: host starts rain -> guest stays silent & sees "一起听",
+  // clicking "一起听" enters local playback ("仅自己静音"), clicking "仅自己静音" keeps host's soundscape active!
+  const soundRes = await fetch(`${root}/api/rooms/${host.roomId}/action`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Seat-Token': host.seatToken },
+    body: JSON.stringify({ memberId: host.memberId, message: { type: 'set_soundscape', active: true, track: 'rain' } }),
+  });
+  assert.equal(soundRes.status, 200);
+  const strip = pGuest2.getByTestId('soundscape-strip');
+  await strip.waitFor();
+  await strip.getByText(/本机保持静音不打扰/).waitFor();
+  await strip.getByRole('button', { name: '一起听' }).click();
+  await strip.getByRole('button', { name: '仅自己静音' }).click();
+  await strip.getByRole('button', { name: '一起听' }).waitFor();
+  // Confirm local mute did NOT turn off the room soundscape for the host!
+  const hostSnapAfterMute = await (await fetch(`${root}/api/rooms/${host.roomId}/snapshot?memberId=${host.memberId}`, {
+    headers: { 'X-Seat-Token': host.seatToken },
+  })).json();
+  assert.equal(hostSnapAfterMute.snapshot.soundscape.active, true);
+  assert.equal(hostSnapAfterMute.snapshot.soundscape.track, 'rain');
+
   await pGuest2.context().close();
   await pGuest3.context().close();
   await pHost.context().close();
   await pGuest.context().close();
-  console.log('✓ partner 7-day seat-return invite (direct, revoke, replay block & two-step approve/reject) verified');
+  console.log('✓ partner 7-day seat-return invite & opt-in ambient soundscape verified');
 }
 
 try {

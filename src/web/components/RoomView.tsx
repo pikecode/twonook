@@ -308,7 +308,17 @@ export function RoomView({
   const [partnerLocalActiveAt, setPartnerLocalActiveAt] = useState<number | null>(null);
   const [serverClockOffset, setServerClockOffset] = useState(0);
 
-  const [localVolume, setLocalVolume] = useState(0.72);
+  const [localVolume, setLocalVolume] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('twonook:sound-vol:v1'));
+      if (Number.isFinite(saved) && saved >= 0.05 && saved <= 1) return saved;
+    } catch {
+      // ignore
+    }
+    return 0.45;
+  });
+  // Opt-in local listening: never auto-play sound when entering or when partner starts audio!
+  const [localListening, setLocalListening] = useState(false);
   const [localMuted, setLocalMuted] = useState(false);
   const [needsAudioTap, setNeedsAudioTap] = useState(false);
 
@@ -1252,11 +1262,13 @@ export function RoomView({
     if (!sound || !sound.active) {
       audioEngine.stop();
       setNeedsAudioTap(false);
+      setLocalListening(false);
       return;
     }
 
-    if (localMuted) {
-      audioEngine.setMuted(true);
+    if (!localListening || localMuted) {
+      audioEngine.stop();
+      setNeedsAudioTap(false);
       return;
     }
 
@@ -1269,6 +1281,7 @@ export function RoomView({
     snapshot?.soundscape.active,
     snapshot?.soundscape.track,
     snapshot?.soundscape.secondaryTrack,
+    localListening,
     localMuted,
   ]);
 
@@ -1360,6 +1373,7 @@ export function RoomView({
     triggerHaptic(12);
     const nextSecondary = secondaryTrack ?? null;
     if (active) {
+      setLocalListening(true);
       setLocalMuted(false);
       audioEngine.setMuted(false);
       audioEngine.setVolume(localVolume);
@@ -1367,15 +1381,17 @@ export function RoomView({
         .playTrack(track, true, nextSecondary)
         .then((running) => setNeedsAudioTap(!running));
     } else {
+      setLocalListening(false);
       audioEngine.stop();
     }
     send({ type: 'set_soundscape', active, track, secondaryTrack: active ? nextSecondary : null });
   };
 
-  const handleUnlockAudio = () => {
+  const handleJoinListening = () => {
     if (!snapshot?.soundscape.active) return;
     triggerHaptic(12);
     audioEngine.unlock();
+    setLocalListening(true);
     setLocalMuted(false);
     audioEngine.setMuted(false);
     audioEngine.setVolume(localVolume);
@@ -1386,10 +1402,20 @@ export function RoomView({
       });
   };
 
+  const handleLeaveListening = () => {
+    triggerHaptic(8);
+    setLocalListening(false);
+    setNeedsAudioTap(false);
+    audioEngine.stop();
+  };
+
   const handleToggleMute = () => {
-    const next = !localMuted;
-    setLocalMuted(next);
-    audioEngine.setMuted(next);
+    if (!snapshot?.soundscape.active) return;
+    if (!localListening || localMuted) {
+      handleJoinListening();
+    } else {
+      handleLeaveListening();
+    }
   };
 
   useEffect(() => {
@@ -2204,7 +2230,7 @@ export function RoomView({
             members={snapshot.members}
             selfId={selfId}
             soundscape={snapshot.soundscape}
-            localMuted={localMuted}
+            localMuted={!localListening || localMuted}
             isDark={isDark}
             compact={!isDesktop && activeTab !== 'home'}
             lampOn={snapshot.lampOn ?? true}
@@ -2373,11 +2399,11 @@ export function RoomView({
             </div>
           )}
 
-          {/* Global Autoplay Unlock Banner */}
-          {snapshot.soundscape.active && needsAudioTap && !localMuted && (
+          {/* Fallback Audio Unlock Banner (only if user explicitly opted in to listen and browser blocked autoplay) */}
+          {snapshot.soundscape.active && localListening && needsAudioTap && !localMuted && (
             <button
               type="button"
-              onClick={handleUnlockAudio}
+              onClick={handleJoinListening}
               className="w-full min-h-[48px] flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl text-xs font-medium cursor-pointer transition-opacity hover:opacity-95"
               style={{
                 backgroundColor: 'var(--sage-soft)',
@@ -2636,7 +2662,10 @@ export function RoomView({
             members={snapshot.members}
             selfId={selfId}
             localVolume={localVolume}
-            localMuted={localMuted}
+            localListening={localListening}
+            localMuted={!localListening || localMuted}
+            onJoinListening={handleJoinListening}
+            onLeaveListening={handleLeaveListening}
             onSendNudge={(nudgeId) => {
               const now = Date.now();
               localEchoRef.current.nudgeId = nudgeId;
@@ -2662,10 +2691,19 @@ export function RoomView({
             })}
             onToggleSound={handleToggleSound}
             onChangeVolume={(vol) => {
-              setLocalVolume(vol);
-              if (vol > 0 && localMuted) setLocalMuted(false);
-              audioEngine.setMuted(false);
-              audioEngine.setVolume(vol);
+              const clamped = Math.max(0, Math.min(1, vol));
+              setLocalVolume(clamped);
+              try {
+                if (clamped >= 0.05) localStorage.setItem('twonook:sound-vol:v1', clamped.toFixed(2));
+              } catch {
+                // ignore
+              }
+              if (clamped > 0) {
+                setLocalListening(true);
+                setLocalMuted(false);
+                audioEngine.setMuted(false);
+              }
+              audioEngine.setVolume(clamped);
             }}
             onToggleMute={handleToggleMute}
             onOpenVoiceModal={() => setShowVoiceModal(true)}
