@@ -4,6 +4,13 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.27.10] - 2026-12-29（已上线）
+
+- **「一起玩」视觉层级与桌面感精修**（`src/web/components/RoomView.tsx`、`src/web/components/SyncQuizPanel.tsx`、`src/web/components/BlindPromptPanel.tsx`）：
+  - 将顶部容易在 `390px` 手机上截断的 6 项横滑胶囊重构为统一圆角托盘内的 **3 列全露出轻网格**（桌面端保持单行），消除五子棋/自由画板被藏在屏外的横滑盲区；
+  - 删除 `SyncQuizPanel` 底部重复渲染的第二份「已保存的 5 连测记录」冗余卡片，并将「往期 5 连测战报」默认收成 1 行轻折叠条，把视觉焦点还给当前对局主卡；
+  - 将 `BlindPromptPanel` 上方零散悬浮的题库切换与「自己出题」按钮合并为一条统一的柔和工具条。
+
 ## [v2.27.9] - 2026-12-29（已上线）
 
 - **窗外声音轻量化改版 + 自愿加入共听（Opt-in）**（`src/web/components/RoomView.tsx`、`src/web/components/QuietPresencePanel.tsx`）：

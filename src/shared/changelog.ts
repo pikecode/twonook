@@ -11,6 +11,20 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: 'v2.27.10',
+    date: '2026-12-29',
+    titleZh: '「一起玩」界面清爽整理，全玩法一眼看全',
+    titleEn: 'Cleaner Play tabletop — all activities visible at a glance',
+    itemsZh: [
+      '将「一起玩」顶部原本会横向截断的 6 个零散胶囊整合为清爽的 3 列统一托盘，手机竖屏一眼看全 5 连测、单题翻牌、36 问、你画我猜、五子棋与自由画板，再也不用盲滑找玩法。',
+      '移除了 5 连测底部重复渲染的第二份历史记录卡片，把「往期战报」收为 1 行轻折叠条；同时统一了「单题翻牌」题库与自己出题的顶栏样式，让当前正在玩的主卡片更聚焦。',
+    ],
+    itemsEn: [
+      'Replaced the clipped horizontal Play pill strip with a unified 3-column tray so every game and partner-waiting dot is visible at a glance on mobile.',
+      'Removed the duplicate 5-round history card, tucked past reports into a clean single-row disclosure, and unified the Blind Prompt toolbar so the active game takes center stage.',
+    ],
+  },
+  {
     version: 'v2.27.9',
     date: '2026-12-29',
     titleZh: '窗外声音改版为默认静音、自愿加入共听',

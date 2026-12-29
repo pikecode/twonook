@@ -2839,14 +2839,18 @@ export function RoomView({
           )}
         </div>
 
-        {/* TAB 2: PLAY (一起玩) — Single-row scrollable activity pill bar */}
+        {/* TAB 2: PLAY (一起玩) — Unified full-visibility tabletop tray (zero clipped horizontal scroll!) */}
         {visitedTabs.has('play') && (
-        <div className={activeTab === 'play' ? 'space-y-4' : 'hidden'}>
+        <div className={activeTab === 'play' ? 'space-y-3' : 'hidden'}>
           <div
             role="tablist"
             ref={playTabs}
             aria-label={t(lang, '一起玩项目切换', 'Choose a game')}
-            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 -mx-0.5 px-0.5"
+            className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1 p-1 rounded-[18px]"
+            style={{
+              backgroundColor: 'var(--bg-muted)',
+              border: '1px solid var(--border-warm)',
+            }}
           >
             {playActivityItems.map((item) => {
               const Icon = item.icon;
@@ -2861,18 +2865,17 @@ export function RoomView({
                     triggerHaptic(8);
                     handleSelectPlayActivity(item.id);
                   }}
-                  className="relative min-h-[40px] px-3.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-95"
+                  className="relative min-h-[36px] px-2 sm:px-3.5 rounded-[13px] text-xs font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-all active:scale-[0.97]"
                   style={{
-                    backgroundColor: active ? 'var(--sage-fill)' : 'var(--bg-card)',
+                    backgroundColor: active ? 'var(--sage-fill)' : 'transparent',
                     color: active ? 'var(--on-sage)' : 'var(--ink-soft)',
-                    boxShadow: active ? 'none' : '0 1px 4px rgba(0,0,0,0.05)',
                   }}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span>{t(lang, item.zh, item.en)}</span>
+                  <span className="truncate">{t(lang, item.zh, item.en)}</span>
                   {item.dot && (
                     <span
-                      className="w-2 h-2 rounded-full shrink-0"
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
                       style={{
                         backgroundColor: active ? 'var(--on-sage)' : 'var(--terracotta-fill)',
                       }}

@@ -440,18 +440,23 @@ export function BlindPromptPanel({
         />
       ) : (
         <>
-          {/* Compact 1-Line Pack Switcher & Custom Question Bar (Question Card sits right below at the top!) */}
+          {/* Unified Quiet 1-Line Pack Switcher & Custom Question Strip */}
           <section className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div
+              className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-2xl"
+              style={{
+                backgroundColor: 'var(--bg-muted)',
+                border: '1px solid var(--border-warm)',
+              }}
+            >
               <button
                 type="button"
                 aria-expanded={showPackDrawer}
                 onClick={() => setShowPackDrawer((v) => !v)}
-                className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-full text-xs font-semibold cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1.5 min-h-[34px] px-2.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors"
                 style={{
-                  backgroundColor: showPackDrawer ? 'var(--sage-soft)' : 'var(--bg-card)',
+                  backgroundColor: showPackDrawer ? 'var(--bg-card)' : 'transparent',
                   color: showPackDrawer ? 'var(--sage)' : 'var(--ink)',
-                  boxShadow: '0 1px 4px rgba(0,0,0,0.05)',
                 }}
               >
                 <Sparkles className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--terracotta)' }} />
@@ -472,10 +477,10 @@ export function BlindPromptPanel({
                   setShowCustomInput((v) => !v);
                   if (!showCustomInput) setShowPackDrawer(false);
                 }}
-                className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-full text-xs font-semibold cursor-pointer"
+                className="inline-flex items-center gap-1 min-h-[34px] px-2.5 rounded-xl text-xs font-semibold cursor-pointer shrink-0"
                 style={{
-                  backgroundColor: showCustomInput ? 'var(--sage-soft)' : 'var(--bg-muted)',
-                  color: 'var(--sage)',
+                  backgroundColor: showCustomInput ? 'var(--sage-fill)' : 'var(--bg-card)',
+                  color: showCustomInput ? 'var(--on-sage)' : 'var(--sage)',
                 }}
               >
                 <PenLine className="w-3.5 h-3.5" />
