@@ -1,4 +1,4 @@
-import type { FestiveThemeId, Lang } from './protocol';
+import type { FestiveThemeId, Lang, RelationshipVibe } from './protocol';
 import { inSeason, seasonFor } from './season';
 
 export interface QuizQuestion {
@@ -690,16 +690,214 @@ export const QUIZ_PACKS: QuizPack[] = [
       },
     ],
   },
+  {
+    id: 'everyday_habits',
+    emoji: '🏠',
+    titleZh: '老熟人生活细节 5 连测',
+    titleEn: 'Everyday Quirks 5-Round',
+    subtitleZh: '电量红线、快递拖延、桌面秩序，看看在一起久了有多懂彼此的小习惯',
+    subtitleEn: 'Battery panic, parcel timing & desk habits — how well do you know each other’s daily quirks?',
+    badgeZh: '老熟人推荐',
+    badgeEn: 'Long-term',
+    questions: [
+      {
+        id: 'eh1',
+        zh: '手机电量掉到多少，你才会真正开始找充电器？',
+        en: 'At what battery percentage do you actually reach for a charger?',
+        options: [
+          { id: 'a', zh: '低于 50% 就开始有点坐立不安', en: 'Below 50% — I like staying topped up' },
+          { id: 'b', zh: '掉到 20% 变红才慢悠悠插上', en: 'Right around 20% red warning' },
+          { id: 'c', zh: '不到 5% 绝不动身，极限生存派', en: 'Under 5% — living on the edge' },
+        ],
+      },
+      {
+        id: 'eh2',
+        zh: '快递到了楼下驿站，你一般多久才会去取？',
+        en: 'When a package arrives downstairs, how soon do you pick it up?',
+        options: [
+          { id: 'a', zh: '收到短信立刻下楼，一分钟都不想等', en: 'Immediately — can’t wait a minute' },
+          { id: 'b', zh: '等晚上出门散步或买饭顺路带回来', en: 'Grab it on the way back from errands' },
+          { id: 'c', zh: '攒够两三个一起拎，能少跑一趟是一趟', en: 'Batch 2–3 parcels into one trip' },
+        ],
+      },
+      {
+        id: 'eh3',
+        zh: '出门前突然发现多出 10 分钟空闲，你通常会干嘛？',
+        en: 'With an unexpected 10 spare minutes before heading out, what do you do?',
+        options: [
+          { id: 'a', zh: '瘫沙发/床边刷手机，卡着最后 1 分钟冲出门', en: 'Scroll on the couch until the final minute' },
+          { id: 'b', zh: '提前出门慢慢走，讨厌一路赶时间', en: 'Leave early and stroll without rushing' },
+          { id: 'c', zh: '顺手收拾桌面、检查钥匙耳机有没有带齐', en: 'Tidy up & double-check keys and earbuds' },
+        ],
+      },
+      {
+        id: 'eh4',
+        zh: '晚上刷到一个超好笑的短视频，你的第一反应是？',
+        en: 'When you see a hilarious video late at night, what is your first move?',
+        options: [
+          { id: 'a', zh: '立刻转发给对方，管他睡没睡醒来再看', en: 'Forward it immediately for them to see later' },
+          { id: 'b', zh: '先收藏起来，等明天见面或聊天再一起看', en: 'Save it to watch together next time' },
+          { id: 'c', zh: '自己默默笑完三遍就划走了', en: 'Laugh quietly three times and keep scrolling' },
+        ],
+      },
+      {
+        id: 'eh5',
+        zh: '你平时书桌/床头柜最真实的状态是？',
+        en: 'What does your desk or nightstand honestly look like most days?',
+        options: [
+          { id: 'a', zh: '整齐清爽，用完东西习惯归回原位', en: 'Neat and tidy — everything back in its spot' },
+          { id: 'b', zh: '乱中有序，别人看着乱但我闭眼都能摸到', en: 'Organized chaos — looks messy, I know every inch' },
+          { id: 'c', zh: '平时随手堆，每隔几天突然来一场大扫除', en: 'Piles up slowly, then one sudden deep clean' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'repair_rhythm',
+    emoji: '🌤️',
+    titleZh: '情绪与和好节奏 5 连测',
+    titleEn: 'Moods & Making Up 5-Round',
+    subtitleZh: '低落时怎么陪、意见不合怎么破冰，把彼此最舒服的相处说明书对一对',
+    subtitleEn: 'How to comfort, cool down & reconnect — compare your gentle care manuals',
+    badgeZh: '默契升温',
+    badgeEn: 'Deep Sync',
+    questions: [
+      {
+        id: 'rr1',
+        zh: '心情突然有点低落但说不清原因时，最希望对方怎么陪？',
+        en: 'When feeling inexplicably low, what kind of company helps most?',
+        options: [
+          { id: 'a', zh: '不用追问原因，安静待在旁边听会儿雨或抱抱', en: 'Quiet presence or a hug, no interrogation' },
+          { id: 'b', zh: '带我去吃点好吃的、聊点轻松搞笑的转移注意力', en: 'Comfort food or goofy chat to lift the mood' },
+          { id: 'c', zh: '认真听我碎碎念，帮我把乱糟糟的思绪理顺', en: 'Listen closely and help untangle my thoughts' },
+        ],
+      },
+      {
+        id: 'rr2',
+        zh: '两个人意见不一致有点僵住时，哪种方式最容易让你软下来？',
+        en: 'When you hit a small disagreement, what softens the tension fastest?',
+        options: [
+          { id: 'a', zh: '各自先冷静十几分钟，情绪降下来再好好聊', en: 'A short 15-minute breather, then a calm talk' },
+          { id: 'b', zh: '丢一个搞怪表情包/小涂鸦先递个台阶', en: 'A goofy doodle or playful peace offering first' },
+          { id: 'c', zh: '直球说“我不是生你气，只是刚才有点委屈”', en: 'Honest gentle words: “I’m not mad, just hurt”' },
+        ],
+      },
+      {
+        id: 'rr3',
+        zh: '累到完全不想说话的晚上，对方做什么最让你松口气？',
+        en: 'On a night too exhausting to talk, what brings instant relief?',
+        options: [
+          { id: 'a', zh: '发一句“不用回消息，去洗个热水澡早点睡”', en: '“No need to reply — warm shower and rest early”' },
+          { id: 'b', zh: '留一段 10 秒轻声语音或点一下窗台小猫', en: 'A short soft voice note or a gentle sill tap' },
+          { id: 'c', zh: '开着雨声白噪音各自放空，知道彼此都在就行', en: 'Shared rain sounds in calm silence together' },
+        ],
+      },
+      {
+        id: 'rr4',
+        zh: '如果对方不小心忘了你之前随口提过的一件小事，你真实的反应是？',
+        en: 'If they accidentally forget a tiny thing you mentioned in passing:',
+        options: [
+          { id: 'a', zh: '完全不介意，我自己也经常忘东忘西', en: 'Totally fine — I forget small things too' },
+          { id: 'b', zh: '心里会轻轻失落一秒，但会笑着再提醒一次', en: 'Tiny pinch of sadness, then a gentle reminder' },
+          { id: 'c', zh: '会拿这件事打趣调侃对方“罚你请杯奶茶”', en: 'Playfully tease them into owing me a treat' },
+        ],
+      },
+      {
+        id: 'rr5',
+        zh: '哪一种细微举动最容易让你觉得“被稳稳接住了”？',
+        en: 'Which tiny gesture makes you feel most deeply understood?',
+        options: [
+          { id: 'a', zh: '记住我随口说过的口味、忌口或小习惯', en: 'Remembering my small tastes and habits' },
+          { id: 'b', zh: '在我纠结犹豫时站在我这边说“按你舒服的来”', en: 'Backing me up with “do what feels right to you”' },
+          { id: 'c', zh: '哪怕各自很忙，也会抽空留下一句报平安的小纸条', en: 'A quick check-in note even on the busiest days' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'future_plans',
+    emoji: '🗺️',
+    titleZh: '未来小约定 5 连测',
+    titleEn: 'Little Future Plans 5-Round',
+    subtitleZh: '完整周末、慢生活画面与下一件小事，悄悄对一对彼此心里向往的日子',
+    subtitleEn: 'Unrushed weekends, slow-living dreams & what to unlock together next',
+    badgeZh: '长情陪伴',
+    badgeEn: 'Together',
+    questions: [
+      {
+        id: 'fp1',
+        zh: '如果接下来能腾出一个完全不被打扰的周末，最想一起怎么过？',
+        en: 'If a completely uninterrupted weekend opened up, how should we spend it?',
+        options: [
+          { id: 'a', zh: '找个海边或山里小住两天，只看日落和发呆', en: 'A slow two-day escape by the sea or hills' },
+          { id: 'b', zh: '睡到自然醒，去菜市场买菜在家做一顿大餐', en: 'Sleep in, visit a market & cook a big meal' },
+          { id: 'c', zh: '在城市里漫无目的 Citywalk，钻进咖啡店和旧书店', en: 'Unplanned city stroll, cafes & old bookshops' },
+        ],
+      },
+      {
+        id: 'fp2',
+        zh: '几年后回看我们一起度过的时光，你最想留住哪类记录？',
+        en: 'Years from now, which keepsake would mean the most to look back on?',
+        options: [
+          { id: 'a', zh: '当时随手拍的“此刻窗外”光线与日常碎碎念', en: 'Ordinary window skies and tiny daily notes' },
+          { id: 'b', zh: '一起画的歪歪扭扭涂鸦和互相吐槽的盲答卡', en: 'Goofy shared doodles and funny blind-prompt cards' },
+          { id: 'c', zh: '提前写给未来的几封慢递信，拆开看当时的心情', en: 'Slow time-capsule letters opened years later' },
+        ],
+      },
+      {
+        id: 'fp3',
+        zh: '如果以后一起照顾一个小生命或一盆植物，你更想选？',
+        en: 'If we cared for a living companion together one day, which would you pick?',
+        options: [
+          { id: 'a', zh: '一只爱打呼噜、晒太阳的软乎乎小猫', en: 'A purring, sun-napping cozy cat' },
+          { id: 'b', zh: '一只出门就摇尾巴的热情小狗', en: 'A cheerful tail-wagging pup for walks' },
+          { id: 'c', zh: '一整个晒满阳光的阳台绿植与香草角', en: 'A sunlit balcony full of lush plants & herbs' },
+        ],
+      },
+      {
+        id: 'fp4',
+        zh: '想到“理想中的慢生活傍晚”，你脑海里第一个画面是？',
+        en: 'When you picture an ideal slow evening, what appears first?',
+        options: [
+          { id: 'a', zh: '窗外下着小雨，屋里亮着暖台灯各看各的书', en: 'Soft rain outside, warm lamp inside, reading nearby' },
+          { id: 'b', zh: '晚风吹着窗帘，一起窝沙发看一部老电影', en: 'Evening breeze and an old movie on the couch' },
+          { id: 'c', zh: '刚吃完晚饭下楼散步，顺路买两支甜筒', en: 'An after-dinner neighborhood walk with ice cream' },
+        ],
+      },
+      {
+        id: 'fp5',
+        zh: '接下来最想先和对方一起解锁的小事清单是？',
+        en: 'Which bucket-list moment do you want to unlock together first?',
+        options: [
+          { id: 'a', zh: '挑个晴天一起看一次完整的日出或晚霞', en: 'Watch a full sunrise or sunset with zero rush' },
+          { id: 'b', zh: '一起去吃一顿念叨了很久的宝藏小馆子', en: 'Finally try that cozy food spot we kept mentioning' },
+          { id: 'c', zh: '一起安安静静完成一件各自拖了很久的小目标', en: 'Quietly cheer each other through a long-delayed goal' },
+        ],
+      },
+    ],
+  },
 ];
 
 export const RANDOM_QUIZ_PACK_ID = 'random_mix';
+
+export function isQuizPackEligibleForVibe(packId: string, vibe?: RelationshipVibe): boolean {
+  if (packId === 'icebreaker_quiz') return !vibe || vibe === 'icebreaker';
+  if (packId === 'family_sync') return !vibe || vibe === 'family';
+  return true;
+}
 
 export function availableQuizPacks(season: FestiveThemeId) {
   return QUIZ_PACKS.filter((pack) => inSeason(pack.id, season));
 }
 
-export function availableQuizQuestions(season: FestiveThemeId): QuizQuestion[] {
-  return availableQuizPacks(season).flatMap((p) => p.questions);
+export function eligibleQuizPacksForVibe(season: FestiveThemeId, vibe?: RelationshipVibe): QuizPack[] {
+  const inSeasonPacks = availableQuizPacks(season);
+  const filtered = inSeasonPacks.filter((pack) => isQuizPackEligibleForVibe(pack.id, vibe));
+  return filtered.length > 0 ? filtered : inSeasonPacks;
+}
+
+export function availableQuizQuestions(season: FestiveThemeId, vibe?: RelationshipVibe): QuizQuestion[] {
+  return eligibleQuizPacksForVibe(season, vibe).flatMap((p) => p.questions);
 }
 
 export function getQuizQuestionById(qId: string): QuizQuestion | undefined {
@@ -711,12 +909,21 @@ export function getQuizQuestionById(qId: string): QuizQuestion | undefined {
 }
 
 /**
- * Picks `count` random questions prioritizing unseen question IDs so users never hit duplicates
- * until they have explored the entire 40-question pool!
+ * Picks `count` random questions prioritizing:
+ * 1) Unseen questions matching the room's relationship vibe (excluding misplaced icebreaker/family packs),
+ * 2) Once all eligible questions are explored, cooled-down questions (excluding `recentIds` from the latest rounds)
+ *    so back-to-back rounds never repeat the same questions!
  */
-export function pickRandomUnseenQuizQuestionIds(seenIds: string[], count = 5, season = seasonFor().season): string[] {
-  const all = availableQuizQuestions(season);
+export function pickRandomUnseenQuizQuestionIds(
+  seenIds: string[],
+  count = 5,
+  season = seasonFor().season,
+  vibe?: RelationshipVibe,
+  recentIds: string[] = []
+): string[] {
+  const all = availableQuizQuestions(season, vibe);
   const seenSet = new Set(seenIds);
+  const recentSet = new Set(recentIds);
   const unseen = all.filter((q) => !seenSet.has(q.id));
   const shuffle = <T,>(arr: T[]): T[] => {
     const copy = [...arr];
@@ -727,16 +934,24 @@ export function pickRandomUnseenQuizQuestionIds(seenIds: string[], count = 5, se
     return copy;
   };
   const chosen: QuizQuestion[] = [];
-  for (const q of shuffle(unseen)) {
-    if (chosen.length >= count) break;
-    chosen.push(q);
-  }
-  if (chosen.length < count) {
-    const chosenIds = new Set(chosen.map((q) => q.id));
-    for (const q of shuffle(all.filter((x) => !chosenIds.has(x.id)))) {
+  const chosenIds = new Set<string>();
+  const pushUnique = (list: QuizQuestion[]) => {
+    for (const q of shuffle(list)) {
       if (chosen.length >= count) break;
+      if (chosenIds.has(q.id)) continue;
+      chosenIds.add(q.id);
       chosen.push(q);
     }
+  };
+  // 1. Always prefer genuinely unseen questions first
+  pushUnique(unseen);
+  // 2. If all explored, avoid repeating questions from the most recent rounds
+  if (chosen.length < count) {
+    pushUnique(all.filter((q) => !chosenIds.has(q.id) && !recentSet.has(q.id)));
+  }
+  // 3. Final safety fallback if pool itself is smaller than count
+  if (chosen.length < count) {
+    pushUnique(all.filter((q) => !chosenIds.has(q.id)));
   }
   return chosen.map((q) => q.id);
 }

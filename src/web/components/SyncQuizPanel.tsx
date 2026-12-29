@@ -11,9 +11,12 @@ import type {
 } from '@shared/protocol';
 import {
   availableQuizPacks,
+  eligibleQuizPacksForVibe,
   getQuizVerdict,
+  isQuizPackEligibleForVibe,
   RANDOM_QUIZ_PACK_ID,
   resolveQuizPack,
+  type QuizPack,
 } from '@shared/quizzes';
 import { type ExportedPolaroid, generateQuizReportPolaroid } from '@web/lib/polaroidExport';
 import { triggerHaptic } from '@web/lib/storage';
@@ -97,13 +100,21 @@ export function SyncQuizPanel({
   const partnerSubmitted = Boolean(partner && quizRound?.submittedIds.includes(partner.id));
   const hasActiveProgress = Boolean(quizRound && !quizRound.revealed && quizRound.submittedIds.length > 0);
 
-  const packs = useMemo(() => availableQuizPacks(season), [season]);
-  const pool = useMemo(() => packs.flatMap((p) => p.questions), [packs]);
+  const allPacks = useMemo(() => availableQuizPacks(season), [season]);
+  const eligiblePacks = useMemo(() => eligibleQuizPacksForVibe(season, roomVibe), [season, roomVibe]);
+  // Order drawer packs with vibe-relevant packs first, keeping other vibes reachable at the end
+  const packs = useMemo(() => {
+    const primary = allPacks.filter((p) => isQuizPackEligibleForVibe(p.id, roomVibe));
+    const secondary = allPacks.filter((p) => !isQuizPackEligibleForVibe(p.id, roomVibe));
+    return [...primary, ...secondary];
+  }, [allPacks, roomVibe]);
+  const seenSet = useMemo(() => new Set(seenQuizQuestionIds), [seenQuizQuestionIds]);
+  const pool = useMemo(() => eligiblePacks.flatMap((p) => p.questions), [eligiblePacks]);
   const totalQuestionPool = pool.length;
-  const unseenCount = useMemo(() => {
-    const seenSet = new Set(seenQuizQuestionIds);
-    return pool.filter((q) => !seenSet.has(q.id)).length;
-  }, [pool, seenQuizQuestionIds]);
+  const unseenCount = useMemo(
+    () => pool.filter((q) => !seenSet.has(q.id)).length,
+    [pool, seenSet]
+  );
 
   // Latest completed history report per themed packId
   const latestByPackId = useMemo(() => {
@@ -116,18 +127,25 @@ export function SyncQuizPanel({
     return map;
   }, [quizHistory]);
 
-  const completedThemedCount = useMemo(
-    () => packs.filter((p) => latestByPackId.has(p.id)).length,
-    [latestByPackId, packs]
+  const isPackExplored = (pack: QuizPack) =>
+    latestByPackId.has(pack.id) ||
+    (pack.questions.length > 0 && pack.questions.every((q) => seenSet.has(q.id)));
+
+  const completedEligibleCount = useMemo(
+    () => eligiblePacks.filter((p) => isPackExplored(p)).length,
+    [eligiblePacks, latestByPackId, seenSet]
   );
 
   const recommendedPack = useMemo(() => {
-    const preferredId = season === 'newyear' && roomVibe === 'justus' ? 'newyear_quiz' : getRecommendedQuizPackId(roomVibe);
-    const preferred = packs.find((p) => p.id === preferredId && !latestByPackId.has(p.id));
+    const preferredId =
+      season === 'newyear' && roomVibe === 'justus'
+        ? 'newyear_quiz'
+        : getRecommendedQuizPackId(roomVibe);
+    const preferred = eligiblePacks.find((p) => p.id === preferredId && !isPackExplored(p));
     if (preferred) return preferred;
-    const anyUnplayed = packs.find((p) => !latestByPackId.has(p.id));
-    return anyUnplayed ?? packs[0];
-  }, [roomVibe, latestByPackId, packs, season]);
+    const anyUnplayed = eligiblePacks.find((p) => !isPackExplored(p));
+    return anyUnplayed ?? null;
+  }, [roomVibe, eligiblePacks, latestByPackId, seenSet, season]);
 
   const viewingHistoryIndex = useMemo(
     () => (viewingHistoryId ? quizHistory.findIndex((h) => h.roundId === viewingHistoryId) : -1),
@@ -173,8 +191,8 @@ export function SyncQuizPanel({
   };
 
   const handleLaunchNextUnplayed = () => {
-    const unplayed = packs.find(
-      (p) => !latestByPackId.has(p.id) && p.id !== quizRound?.quizId
+    const unplayed = eligiblePacks.find(
+      (p) => !isPackExplored(p) && p.id !== quizRound?.quizId
     );
     if (unplayed) {
       requestStartPack(unplayed.id);
@@ -569,9 +587,11 @@ export function SyncQuizPanel({
             style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
           >
             <Shuffle className="w-3.5 h-3.5" />
-            {completedThemedCount < packs.length
+            {completedEligibleCount < eligiblePacks.length
               ? t(lang, '测下一套全新主题', 'Play Next Unplayed Pack')
-              : t(lang, '随机盲抽 5 道新题', 'Draw 5 Fresh Questions')}
+              : unseenCount > 0
+              ? t(lang, `随机盲抽 5 道新题（剩 ${unseenCount} 题）`, `Draw 5 Unseen Qs (${unseenCount} left)`)
+              : t(lang, '智能轮换重温 5 题', 'Shuffle 5 Fresh Picks')}
           </button>
         </div>
 
@@ -841,36 +861,78 @@ export function SyncQuizPanel({
 
               <div className="space-y-1">
                 <h2 className="font-serif-editorial text-lg sm:text-xl font-semibold">
-                  {recommendedPack.emoji} {t(lang, recommendedPack.titleZh, recommendedPack.titleEn)}
+                  {recommendedPack
+                    ? `${recommendedPack.emoji} ${t(lang, recommendedPack.titleZh, recommendedPack.titleEn)}`
+                    : t(lang, '✨ 当前氛围的全部 5 连测都探索完啦', '✨ All themed packs for this vibe explored')}
                 </h2>
                 <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-                  {t(lang, recommendedPack.subtitleZh, recommendedPack.subtitleEn)}
+                  {recommendedPack
+                    ? t(lang, recommendedPack.subtitleZh, recommendedPack.subtitleEn)
+                    : t(
+                        lang,
+                        '不再反复推初见破冰老题啦！可以点下方智能轮换重温（自动避开最近刚答过的题），或去「单题翻牌」自己出专属梗题。',
+                        'No more repeating old icebreakers! Shuffle a cooldown-protected mix below, or write your own custom prompt.'
+                      )}
                 </p>
               </div>
 
               <div className="flex items-center gap-2 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => requestStartPack(recommendedPack.id)}
-                  className="flex-1 min-h-[46px] px-4 rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-transform active:scale-[0.98]"
-                  style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
-                >
-                  <Zap className="w-4 h-4" />
-                  <span>{t(lang, '马上开始第 1 题 →', 'Start Q1 Now →')}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => requestStartPack(RANDOM_QUIZ_PACK_ID)}
-                  className="min-h-[46px] px-3.5 rounded-2xl text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0 transition-transform active:scale-95"
-                  style={{
-                    backgroundColor: 'var(--sage-soft)',
-                    color: 'var(--sage)',
-                    border: '1px solid var(--border-warm)',
-                  }}
-                >
-                  <Shuffle className="w-3.5 h-3.5" />
-                  <span>{t(lang, '盲抽', 'Mix')}</span>
-                </button>
+                {recommendedPack ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => requestStartPack(recommendedPack.id)}
+                      className="flex-1 min-h-[46px] px-4 rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-transform active:scale-[0.98]"
+                      style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+                    >
+                      <Zap className="w-4 h-4" />
+                      <span>{t(lang, '马上开始第 1 题 →', 'Start Q1 Now →')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => requestStartPack(RANDOM_QUIZ_PACK_ID)}
+                      className="min-h-[46px] px-3.5 rounded-2xl text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0 transition-transform active:scale-95"
+                      style={{
+                        backgroundColor: 'var(--sage-soft)',
+                        color: 'var(--sage)',
+                        border: '1px solid var(--border-warm)',
+                      }}
+                    >
+                      <Shuffle className="w-3.5 h-3.5" />
+                      <span>{t(lang, '盲抽', 'Mix')}</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => requestStartPack(RANDOM_QUIZ_PACK_ID)}
+                      className="flex-1 min-h-[46px] px-4 rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-transform active:scale-[0.98]"
+                      style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                    >
+                      <Shuffle className="w-4 h-4" />
+                      <span>{t(lang, '🎲 智能轮换盲抽 5 题', '🎲 Shuffle 5 Cooled-Down Qs')}</span>
+                    </button>
+                    {onDrawFollowupPrompt && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic(10);
+                          onDrawFollowupPrompt();
+                        }}
+                        className="min-h-[46px] px-3.5 rounded-2xl text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0"
+                        style={{
+                          backgroundColor: 'var(--terracotta-soft)',
+                          color: 'var(--terracotta)',
+                          border: '1px solid var(--border-warm)',
+                        }}
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>{t(lang, '去单题出题', 'Custom Q')}</span>
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
             </section>
           )}
@@ -1053,6 +1115,7 @@ export function SyncQuizPanel({
               {packs.map((pack) => {
                 const isCurrent = quizRound?.quizId === pack.id && !quizRound.revealed;
                 const past = latestByPackId.get(pack.id);
+                const explored = isPackExplored(pack);
                 const isHoliday = pack.id === 'christmas_quiz' || pack.id === 'newyear_quiz';
                 const confirmingOverwrite = pendingOverwriteId === pack.id;
 
@@ -1108,6 +1171,17 @@ export function SyncQuizPanel({
                         >
                           <Check className="w-2.5 h-2.5" />
                           {t(lang, `已测 ${past.matchCount}/${past.totalCount}`, `${past.matchCount}/${past.totalCount}`)}
+                        </span>
+                      ) : explored ? (
+                        <span
+                          className="inline-flex items-center gap-0.5 text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0"
+                          style={{
+                            backgroundColor: 'var(--sage-soft)',
+                            color: 'var(--sage)',
+                          }}
+                        >
+                          <Check className="w-2.5 h-2.5" />
+                          {t(lang, '已探索', 'Done')}
                         </span>
                       ) : isCurrent ? (
                         <span

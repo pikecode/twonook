@@ -11,6 +11,20 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: 'v2.27.8',
+    date: '2026-12-29',
+    titleZh: '长期陪伴不重复出题，新增 3 套老熟人 5 连测题库',
+    titleEn: 'Smarter anti-repeat quiz rotation & 3 new long-term packs',
+    itemsZh: [
+      '修复相处久了仍反复推荐「初见破冰 5 连测」或抽到重复老题的问题：非破冰/亲子氛围房间自动将破冰与亲子题库移出自动推荐和随机盲抽池，并按永久记录的已答题集合识别已探索题包，不再因历史战报上限失忆。',
+      '全套探索完后改为「智能轮换盲抽」（自动避开最近几局刚答过的题，绝不连续撞题）并引导去「单题翻牌」自己出题；同步新增 3 套老熟人 5 连测题库（「老熟人生活细节」「情绪与和好节奏」「未来小约定」，+15 道全新题）。',
+    ],
+    itemsEn: [
+      'Fixed long-term nooks repeatedly seeing “Icebreaker” or duplicate quizzes: non-icebreaker/non-family rooms now exclude mismatched packs from recommendations and random mixes, and track completion permanently via seen question IDs.',
+      'Added cooldown-protected shuffle rotation once all packs are explored plus 3 new long-term 5-round packs (“Everyday Quirks”, “Moods & Making Up”, and “Little Future Plans”, +15 fresh bilingual questions).',
+    ],
+  },
+  {
     version: 'v2.27.7',
     date: '2026-12-29',
     titleZh: '回座链接升级 7 天有效，新增进房前二次同意把关',

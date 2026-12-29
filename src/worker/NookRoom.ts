@@ -3818,7 +3818,17 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
 
         if (msg.quizId === RANDOM_QUIZ_PACK_ID) {
           const seenIds = this.getSeenQuizQuestionIds();
-          const drawnIds = pickRandomUnseenQuizQuestionIds(seenIds, 5, season);
+          const recentIds: string[] = [];
+          const collectIds = (quizId: string, qIds?: string[]) => {
+            const resolved = resolveQuizPack(quizId, qIds);
+            if (!resolved) return;
+            for (const q of resolved.questions) recentIds.push(q.id);
+          };
+          if (prevQuiz) collectIds(prevQuiz.quizId, prevQuiz.questionIds);
+          for (const h of this.getQuizHistory().slice(0, 3)) {
+            collectIds(h.quizId, h.questionIds);
+          }
+          const drawnIds = pickRandomUnseenQuizQuestionIds(seenIds, 5, season, meta.vibe, recentIds);
           const nextQuiz: QuizRoundState = {
             roundId: crypto.randomUUID().slice(0, 10),
             quizId: RANDOM_QUIZ_PACK_ID,

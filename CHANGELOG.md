@@ -4,6 +4,13 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.27.8] - 2026-12-29（已上线）
+
+- **修复长期陪伴 5 连测反复推破冰题与重复抽题 + 新增 3 套老熟人题库**（`src/shared/quizzes.ts`、`src/worker/NookRoom.ts`、`src/web/components/SyncQuizPanel.tsx`）：
+  - 新增 `isQuizPackEligibleForVibe` / `eligibleQuizPacksForVibe`：非「初见破冰」氛围不再将 `icebreaker_quiz` 纳入自动推荐与随机盲抽池，非「亲子角落」同理过滤 `family_sync`（折叠列表底部仍保留手动浏览入口）；
+  - 改用永久 `seenQuizQuestionIds` 判定题包是否已探索（彻底消除 `quizHistory` 达 36 条上限后误重推破冰包的缺陷），全部探索完后不再兜底回退到 `packs[0]`，而是进入带冷却期的智能轮换盲抽（排除最近几局刚答过的题，防止连局撞题）；
+  - 新增 3 套长期陪伴 5 连测题包（🏠「老熟人生活细节」、🌤️「情绪与和好节奏」、🗺️「未来小约定」，共 +15 道全新双语题）。
+
 ## [v2.27.7] - 2026-12-29（已上线）
 
 - **回座链接升级 7 天有效 + 可选发起人进房前二次同意把关**（`src/shared/protocol.ts`、`src/worker/index.ts`、`src/worker/NookRoom.ts`、`src/web/components/PartnerRejoinInviteCard.tsx`、`src/web/components/RoomView.tsx`、`src/web/components/JoinRoomView.tsx`）：

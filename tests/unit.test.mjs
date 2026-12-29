@@ -50,7 +50,13 @@ import {
 } from '../src/shared/capsule.ts';
 import { IDLE_PRESENCE_MS, resolvePresenceState } from '../src/shared/presence.ts';
 import { getPromptsByPack } from '../src/shared/prompts.ts';
-import { availableQuizQuestions, getQuizPackById, resolveQuizPack } from '../src/shared/quizzes.ts';
+import {
+  availableQuizQuestions,
+  eligibleQuizPacksForVibe,
+  getQuizPackById,
+  pickRandomUnseenQuizQuestionIds,
+  resolveQuizPack,
+} from '../src/shared/quizzes.ts';
 import { availableWords, getPictionaryWordById } from '../src/shared/pictionaryWords.ts';
 import { inSeason, roomTheme, seasonalSound, seasonFor } from '../src/shared/season.ts';
 import {
@@ -781,4 +787,38 @@ test('importWithRetry recovers transient chunk failures in-place and propagates 
     /permanent failure/
   );
   assert.equal(failTries, 3);
+});
+
+test('long-term quiz packs & vibe-aware anti-repeat filtering exclude misplaced icebreaker/family questions', () => {
+  // 1. All 3 new long-term packs exist and have 5 valid bilingual questions each
+  for (const id of ['everyday_habits', 'repair_rhythm', 'future_plans']) {
+    const pack = getQuizPackById(id);
+    assert.ok(pack, `pack ${id} should exist`);
+    assert.equal(pack.questions.length, 5);
+    for (const q of pack.questions) {
+      assert.ok(q.zh && q.en && q.options.length >= 3);
+    }
+  }
+
+  // 2. Non-icebreaker / non-family rooms exclude icebreaker_quiz & family_sync from eligible packs & random draw
+  for (const vibe of ['couple', 'besties', 'study', 'justus']) {
+    const eligible = eligibleQuizPacksForVibe('none', vibe);
+    assert.equal(eligible.some((p) => p.id === 'icebreaker_quiz'), false);
+    assert.equal(eligible.some((p) => p.id === 'family_sync'), false);
+    assert.equal(eligible.some((p) => p.id === 'everyday_habits'), true);
+  }
+  assert.equal(eligibleQuizPacksForVibe('none', 'icebreaker').some((p) => p.id === 'icebreaker_quiz'), true);
+  assert.equal(eligibleQuizPacksForVibe('none', 'family').some((p) => p.id === 'family_sync'), true);
+
+  // 3. When all questions are explored, random draw avoids immediately repeating recentIds and never draws icebreaker Qs
+  const allCoupleQs = availableQuizQuestions('none', 'couple').map((q) => q.id);
+  const recentIds = allCoupleQs.slice(0, 15);
+  const nextDraw = pickRandomUnseenQuizQuestionIds(allCoupleQs, 5, 'none', 'couple', recentIds);
+  assert.equal(nextDraw.length, 5);
+  assert.equal(new Set(nextDraw).size, 5);
+  for (const id of nextDraw) {
+    assert.equal(recentIds.includes(id), false, `should cool down recent question ${id}`);
+    assert.equal(id.startsWith('ibq'), false, 'couple room must not draw icebreaker questions');
+    assert.equal(id.startsWith('fmq'), false, 'couple room must not draw family questions');
+  }
 });
