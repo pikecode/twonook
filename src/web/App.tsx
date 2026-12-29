@@ -1,9 +1,10 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { t } from '@shared/i18n';
 import type { Lang } from '@shared/protocol';
 import { PageLoading } from './components/PageLoading';
 import { ModalLoadingFallback } from './components/ModalLoadingFallback';
 import { useAppUpdateCheck } from '@web/lib/appUpdate';
+import { lazyWithRetry } from '@web/lib/lazyRetry';
 import {
   loadLang,
   loadThemePref,
@@ -12,16 +13,16 @@ import {
 
   type ThemePreference,
 } from '@web/lib/storage';
-const NookVaultModal = lazy(() =>
+const NookVaultModal = lazyWithRetry(() =>
   import('./components/NookVaultModal').then(m => ({ default: m.NookVaultModal }))
 );
-const LandingView = lazy(() =>
+const LandingView = lazyWithRetry(() =>
   import('./components/LandingView').then((m) => ({ default: m.LandingView }))
 );
-const RoomView = lazy(() =>
+const RoomView = lazyWithRetry(() =>
   import('./components/RoomView').then((m) => ({ default: m.RoomView }))
 );
-const AdminFeedbackView = lazy(() =>
+const AdminFeedbackView = lazyWithRetry(() =>
   import('./components/AdminFeedbackView').then((m) => ({ default: m.AdminFeedbackView }))
 );
 

@@ -64,13 +64,16 @@ export function HallwaySection({ lang, onEnterRoom }: HallwaySectionProps) {
 
   const loadHallway = useCallback(async () => {
     setLoading(true);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 10_000);
     try {
-      const res = await fetch('/api/hallway');
+      const res = await fetch('/api/hallway', { signal: controller.signal });
       const data = (await res.json()) as { windows?: HallwayWindow[] };
       setWindows(Array.isArray(data.windows) ? data.windows : []);
     } catch {
       // keep existing
     } finally {
+      window.clearTimeout(timer);
       setLoading(false);
     }
   }, []);

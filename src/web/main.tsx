@@ -40,7 +40,7 @@ function reloadFreshPage(force = false, targetPath?: string): boolean {
   } catch {
     if (!force) return false;
   }
-  void reloadToLatestVersion(targetPath);
+  void reloadToLatestVersion(targetPath, { preserveCache: !force });
   return true;
 }
 

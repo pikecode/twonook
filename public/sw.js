@@ -1,9 +1,34 @@
-// TwoNook lightweight static-asset + Web Push Service Worker (v5)
-// - Cache-First with bounded pruning for hashed /assets/* (refusing SPA HTML fallbacks).
+// TwoNook lightweight static-asset + Web Push Service Worker (v6)
+// - Cache-First with bounded pruning + timeout/retry for hashed /assets/* (refusing SPA HTML fallbacks).
 // - Stale-While-Revalidate for unhashed icons & manifest so PWA metadata stays fresh.
 // - NEVER intercepts HTML navigations (avoids iOS Safari standalone PWA cached-HTML boot deadlocks), /api/*, or /ws/*.
-const CACHE_NAME = 'twonook-static-v5';
+const CACHE_NAME = 'twonook-static-v6';
 const MAX_ASSET_ENTRIES = 72;
+const ASSET_FETCH_TIMEOUT_MS = 10000;
+
+async function fetchAssetWithRetry(req) {
+  const attempt = async (retry) => {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), ASSET_FETCH_TIMEOUT_MS) : null;
+    try {
+      const init = retry ? { cache: 'reload' } : undefined;
+      return await fetch(
+        controller ? new Request(req, { ...(init || {}), signal: controller.signal }) : req
+      );
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+    }
+  };
+  try {
+    const res = await attempt(false);
+    if (res && res.status >= 500 && res.status < 600) {
+      return await attempt(true);
+    }
+    return res;
+  } catch {
+    return await attempt(true);
+  }
+}
 const STATIC_META_PATHS = new Set([
   '/icon.svg',
   '/icon-192.png',
@@ -85,7 +110,7 @@ self.addEventListener('fetch', (event) => {
           if (!cachedType.includes('text/html')) return cached;
           caches.open(CACHE_NAME).then((c) => c.delete(req)).catch(() => {});
         }
-        return fetch(req).then((res) => {
+        return fetchAssetWithRetry(req).then((res) => {
           const ct = (res.headers.get('content-type') || '').toLowerCase();
           if (res && res.status === 200 && ct.includes('text/html')) {
             // Stale hashed asset fell back to SPA index.html; never return or cache HTML as JS/CSS.

@@ -7,15 +7,18 @@ import type {
   PromptRoundState,
   QuizRoundState,
   RoomMember,
+  SillPhotoMeta,
+  SillVoiceMeta,
   TimeCapsule,
 } from '@shared/protocol';
 import { triggerHaptic } from '@web/lib/storage';
-import { ArrowRight, Brush, Grid3x3, MailOpen, Sparkles, Zap } from 'lucide-react';
+import { ArrowRight, Brush, Camera, Disc3, Grid3x3, MailOpen, Sparkles, Zap } from 'lucide-react';
 
 export interface NextActionTarget {
   tab: 'home' | 'play' | 'memories';
   playMode?: 'quiz' | 'single' | 'pictionary' | 'gomoku' | 'free';
   scrollToId?: string;
+  openModal?: 'voice' | 'photo';
 }
 
 interface NextActionBannerProps {
@@ -28,6 +31,8 @@ interface NextActionBannerProps {
   gomoku: GomokuState | null;
   fortuneInvite: boolean;
   timeCapsules?: TimeCapsule[];
+  unheardVoice?: SillVoiceMeta | null;
+  unseenPhoto?: SillPhotoMeta | null;
   onNavigate: (target: NextActionTarget) => void;
 }
 
@@ -41,6 +46,8 @@ export function NextActionBanner({
   gomoku,
   fortuneInvite,
   timeCapsules,
+  unheardVoice = null,
+  unseenPhoto = null,
   onNavigate,
 }: NextActionBannerProps) {
   const partnerName = partner?.nickname ?? t(lang, 'TA', 'Partner');
@@ -160,6 +167,42 @@ export function NextActionBanner({
         ),
         cta: t(lang, '去封信', 'Seal'),
         target: { tab: 'memories' as const, scrollToId: 'nook-capsule-section' },
+      };
+    }
+
+    // 6. Partner left a new Voice Vinyl recording on the sill
+    if (unheardVoice) {
+      return {
+        icon: Disc3,
+        tone: 'terracotta' as const,
+        text: t(
+          lang,
+          `${partnerName} 在窗台留声机留了一段 ${unheardVoice.durationSec} 秒语音`,
+          `${partnerName} left a ${unheardVoice.durationSec}s voice vinyl on the sill`
+        ),
+        cta: t(lang, '去听', 'Listen'),
+        target: { tab: 'home' as const, openModal: 'voice' as const },
+      };
+    }
+
+    // 7. Partner pinned a new Outside-Window Polaroid photo on the sill
+    if (unseenPhoto) {
+      return {
+        icon: Camera,
+        tone: 'sage' as const,
+        text: unseenPhoto.caption
+          ? t(
+              lang,
+              `${partnerName} 摆了张窗外新照片：「${unseenPhoto.caption}」`,
+              `${partnerName} pinned a window photo: “${unseenPhoto.caption}”`
+            )
+          : t(
+              lang,
+              `${partnerName} 把此刻的窗外摆上了相框，点此看看`,
+              `${partnerName} pinned a new Outside View photo on the sill`
+            ),
+        cta: t(lang, '去看看', 'View'),
+        target: { tab: 'home' as const, openModal: 'photo' as const },
       };
     }
 

@@ -27,6 +27,7 @@ import {
 import { getPwaInstallSteps } from '../src/web/lib/pwaInstall.ts';
 import { APP_VERSION as VERSION_ONLY } from '../src/shared/version.ts';
 import { APP_VERSION as CHANGELOG_VERSION, CHANGELOG_RELEASES } from '../src/shared/changelog.ts';
+import { importWithRetry } from '../src/web/lib/lazyRetry.ts';
 import { base64ToUint8Array, normalizeMimeType } from '../src/worker/roomMedia.ts';
 import {
   base64UrlDecode,
@@ -759,4 +760,25 @@ test('roomMedia helpers normalize MIME types and decode binary payloads cleanly'
   assert.equal(normalizeMimeType(null), '');
   const bytes = base64ToUint8Array(Buffer.from('TwoNook-BLOB-2026').toString('base64'));
   assert.equal(Buffer.from(bytes).toString('utf8'), 'TwoNook-BLOB-2026');
+});
+
+test('importWithRetry recovers transient chunk failures in-place and propagates permanent errors', async () => {
+  let tries = 0;
+  const ok = await importWithRetry(async () => {
+    tries += 1;
+    if (tries < 3) throw new Error('Failed to fetch dynamically imported module');
+    return 'loaded';
+  }, [1, 1]);
+  assert.equal(ok, 'loaded');
+  assert.equal(tries, 3);
+
+  let failTries = 0;
+  await assert.rejects(
+    importWithRetry(async () => {
+      failTries += 1;
+      throw new Error('permanent failure');
+    }, [1, 1]),
+    /permanent failure/
+  );
+  assert.equal(failTries, 3);
 });

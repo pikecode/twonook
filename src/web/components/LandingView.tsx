@@ -130,11 +130,14 @@ export function LandingView({
   const refreshRoomStatuses = useCallback(async (roomsToQuery: RecentRoom[]) => {
     if (roomsToQuery.length === 0) return;
     setRefreshingStatuses(true);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 10_000);
     try {
       const roomIds = roomsToQuery.map((r) => r.roomId);
       const res = await fetch('/api/rooms/status', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           roomIds,
           memberIds: loadRoomMemberIdMap(roomIds),
@@ -150,6 +153,7 @@ export function LandingView({
     } catch {
       // ignore transient network errors
     } finally {
+      window.clearTimeout(timer);
       setRefreshingStatuses(false);
     }
   }, []);
@@ -209,10 +213,13 @@ export function LandingView({
     audioEngine.stop();
     setCreating(true);
     setCreateError(null);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 12_000);
     try {
       const res = await fetch('/api/rooms', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           nickname: cleanName,
           avatar,
@@ -235,12 +242,16 @@ export function LandingView({
       recordRecentRoom(data.roomId, { vibe });
       onEnterRoom(data.roomId, initialMode);
     } catch (err) {
+      const isAbort = err instanceof Error && err.name === 'AbortError';
       setCreateError(
-        err instanceof Error
+        isAbort
+          ? t(lang, '网络连接超时了，请检查网络后再点一次', 'Connection timed out — please check your network and try again')
+          : err instanceof Error
           ? err.message
           : t(lang, '创建失败，请稍后重试', 'Could not create nook, please try again')
       );
     } finally {
+      window.clearTimeout(timer);
       setCreating(false);
     }
   };

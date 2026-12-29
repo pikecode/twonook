@@ -1,5 +1,7 @@
 import { seasonFor } from '@shared/season';
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { reloadToLatestVersion } from '@web/lib/appUpdate';
+import { lazyWithRetry } from '@web/lib/lazyRetry';
 import { NUDGES, t } from '@shared/i18n';
 import type {
   AvatarId,
@@ -30,6 +32,7 @@ import {
   loadRoomProfile,
   loadRoomSeenState,
   markNudgeSeen,
+  markPhotoSeen,
   markSeatReminder,
   markWallNoteSeen,
   markWhisperSeen,
@@ -86,80 +89,80 @@ import {
   type SillEchoRipple,
 } from './WindowsillStage';
 
-const JoinRoomView = lazy(() =>
+const JoinRoomView = lazyWithRetry(() =>
   import('./JoinRoomView').then((m) => ({ default: m.JoinRoomView }))
 );
-const SyncBurstOverlay = lazy(() =>
+const SyncBurstOverlay = lazyWithRetry(() =>
   import('./SyncBurstOverlay').then((m) => ({ default: m.SyncBurstOverlay }))
 );
-const NudgeStageOverlay = lazy(() =>
+const NudgeStageOverlay = lazyWithRetry(() =>
   import('./NudgeStageOverlay').then((m) => ({ default: m.NudgeStageOverlay }))
 );
 
-const BlindPromptPanel = lazy(() =>
+const BlindPromptPanel = lazyWithRetry(() =>
   import('./BlindPromptPanel').then((m) => ({ default: m.BlindPromptPanel }))
 );
-const DoodleWallPanel = lazy(() =>
+const DoodleWallPanel = lazyWithRetry(() =>
   import('./DoodleWallPanel').then((m) => ({ default: m.DoodleWallPanel }))
 );
-const WellnessCompanionCard = lazy(() =>
+const WellnessCompanionCard = lazyWithRetry(() =>
   import('./WellnessCompanionCard').then(m => ({ default: m.WellnessCompanionCard }))
 );
-const CareCorner = lazy(() => import('./CareCorner').then(m => ({ default: m.CareCorner })));
-const FocusTimerCard = lazy(() =>
+const CareCorner = lazyWithRetry(() => import('./CareCorner').then(m => ({ default: m.CareCorner })));
+const FocusTimerCard = lazyWithRetry(() =>
   import('./FocusTimerCard').then((m) => ({ default: m.FocusTimerCard }))
 );
-const MemoryTimeline = lazy(() =>
+const MemoryTimeline = lazyWithRetry(() =>
   import('./MemoryTimeline').then(m => ({ default: m.MemoryTimeline }))
 );
-const PolaroidGalleryWall = lazy(() =>
+const PolaroidGalleryWall = lazyWithRetry(() =>
   import('./PolaroidGalleryWall').then(m => ({ default: m.PolaroidGalleryWall }))
 );
-const BucketListCard = lazy(() =>
+const BucketListCard = lazyWithRetry(() =>
   import('./BucketListCard').then((m) => ({ default: m.BucketListCard }))
 );
-const GiftWishlistCard = lazy(() =>
+const GiftWishlistCard = lazyWithRetry(() =>
   import('./GiftWishlistCard').then((m) => ({ default: m.GiftWishlistCard }))
 );
-const Love36Panel = lazy(() =>
+const Love36Panel = lazyWithRetry(() =>
   import('./Love36Panel').then((m) => ({ default: m.Love36Panel }))
 );
-const TimeCapsuleCard = lazy(() =>
+const TimeCapsuleCard = lazyWithRetry(() =>
   import('./TimeCapsuleCard').then((m) => ({ default: m.TimeCapsuleCard }))
 );
-const IcebreakerFlowCard = lazy(() =>
+const IcebreakerFlowCard = lazyWithRetry(() =>
   import('./IcebreakerFlowCard').then((m) => ({ default: m.IcebreakerFlowCard }))
 );
 
-const CatCompanionModal = lazy(() =>
+const CatCompanionModal = lazyWithRetry(() =>
   import('./CatCompanionModal').then((m) => ({ default: m.CatCompanionModal }))
 );
-const SillVoiceModal = lazy(() =>
+const SillVoiceModal = lazyWithRetry(() =>
   import('./SillVoiceModal').then((m) => ({ default: m.SillVoiceModal }))
 );
-const SillPhotoModal = lazy(() =>
+const SillPhotoModal = lazyWithRetry(() =>
   import('./SillPhotoModal').then((m) => ({ default: m.SillPhotoModal }))
 );
-const DailyExchangeCard = lazy(() =>
+const DailyExchangeCard = lazyWithRetry(() =>
   import('./DailyExchangeCard').then((m) => ({ default: m.DailyExchangeCard }))
 );
 
-const InviteShareModal = lazy(() =>
+const InviteShareModal = lazyWithRetry(() =>
   import('./InviteShareModal').then((m) => ({ default: m.InviteShareModal }))
 );
-const ShareSiteModal = lazy(() =>
+const ShareSiteModal = lazyWithRetry(() =>
   import('./ShareSiteModal').then((m) => ({ default: m.ShareSiteModal }))
 );
-const PolaroidPreviewModal = lazy(() =>
+const PolaroidPreviewModal = lazyWithRetry(() =>
   import('./PolaroidPreviewModal').then((m) => ({ default: m.PolaroidPreviewModal }))
 );
-const KeepsakesModal = lazy(() =>
+const KeepsakesModal = lazyWithRetry(() =>
   import('./RoomModals').then((m) => ({ default: m.KeepsakesModal }))
 );
-const SettingsModal = lazy(() =>
+const SettingsModal = lazyWithRetry(() =>
   import('./RoomModals').then((m) => ({ default: m.SettingsModal }))
 );
-const NookVaultModal = lazy(() =>
+const NookVaultModal = lazyWithRetry(() =>
   import('./NookVaultModal').then((m) => ({ default: m.NookVaultModal }))
 );
 
@@ -315,6 +318,9 @@ export function RoomView({
   const prevLatestWallNoteIdRef = useRef<string | null | undefined>(undefined);
   const seenWhisperBaselineRef = useRef<number>(loadRoomSeenState(roomId).lastWhisperAt ?? 0);
   const seenWallNoteBaselineRef = useRef<number>(loadRoomSeenState(roomId).lastWallNoteAt ?? 0);
+  const [seenPhotoBaseline, setSeenPhotoBaseline] = useState<number>(
+    () => loadRoomSeenState(roomId).lastPhotoAt ?? 0
+  );
   const activeTabRef = useRef<ActiveTab>('home');
   const remoteCursorTimerRef = useRef<number | null>(null);
   const remoteStrokeAuthorRef = useRef<Map<string, { name: string; color: string; board: DoodleBoardId }>>(
@@ -997,6 +1003,15 @@ export function RoomView({
   }, [activeTab, snapshot?.whispers, roomId]);
 
   useEffect(() => {
+    if (!showPhotoModal || !selfId) return;
+    const latestPartnerPhoto = (snapshot?.sillPhotos ?? []).find((p) => p.authorId !== selfId);
+    if (latestPartnerPhoto) {
+      markPhotoSeen(roomId, latestPartnerPhoto.createdAt);
+      setSeenPhotoBaseline((prev) => Math.max(prev, latestPartnerPhoto.createdAt));
+    }
+  }, [showPhotoModal, snapshot?.sillPhotos, selfId, roomId]);
+
+  useEffect(() => {
     if (!snapshot) return;
     const stage = getUnlockedStageIndex(snapshot.warmthPoints);
     if (prevStageRef.current === null) {
@@ -1442,7 +1457,7 @@ export function RoomView({
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={() => void reloadToLatestVersion(undefined, { preserveCache: true })}
               className="inline-flex items-center gap-1.5 min-h-[44px] px-5 rounded-full text-xs font-semibold cursor-pointer"
               style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
             >
@@ -1575,6 +1590,22 @@ export function RoomView({
 
   const fortuneInvite = Boolean(snapshot.dailyFortune?.invitedBy &&
     snapshot.dailyFortune.invitedBy !== selfId && !snapshot.dailyFortune.drawnByIds.includes(selfId));
+  const unheardPartnerVoices = (snapshot.sillVoices ?? []).filter(
+    (v) => v.authorId !== selfId && !v.listenedBy.includes(selfId)
+  );
+  const unheardPartnerVoice = unheardPartnerVoices[0] ?? null;
+  const unseenPartnerPhoto =
+    (snapshot.sillPhotos ?? []).find(
+      (p) => p.authorId !== selfId && p.createdAt > seenPhotoBaseline
+    ) ?? null;
+  const handleOpenPhotoModal = () => {
+    const latestPartnerPhoto = (snapshot.sillPhotos ?? []).find((p) => p.authorId !== selfId);
+    if (latestPartnerPhoto) {
+      markPhotoSeen(roomId, latestPartnerPhoto.createdAt);
+      setSeenPhotoBaseline((prev) => Math.max(prev, latestPartnerPhoto.createdAt));
+    }
+    setShowPhotoModal(true);
+  };
   const todayMinutes = Math.floor((snapshot.todayTogether?.seconds ?? 0) / 60);
   const careInvite = snapshot.care?.joined.some(id => id !== selfId) && !snapshot.care.joined.includes(selfId);
   const navTabs = [
@@ -1583,7 +1614,11 @@ export function RoomView({
       icon: Home,
       zh: '窗台',
       en: 'Nook',
-      dot: hasUnseenLiveWhisper || fortuneInvite,
+      dot:
+        hasUnseenLiveWhisper ||
+        fortuneInvite ||
+        Boolean(unheardPartnerVoice) ||
+        Boolean(unseenPartnerPhoto),
     },
     {
       id: 'play' as const,
@@ -1618,6 +1653,8 @@ export function RoomView({
   ];
   attentionCountRef.current = [
     fortuneInvite, careInvite, hasUnseenLiveWhisper,
+    Boolean(unheardPartnerVoice),
+    Boolean(unseenPartnerPhoto),
     quizNeedsMyAnswer,
     singleNeedsMyAnswer,
     showLove36Tab && love36NeedsMe,
@@ -1988,7 +2025,7 @@ export function RoomView({
             fogStrokes={fogStrokes}
             remoteFogTouch={remoteFogTouch}
             onOpenVoiceModal={() => setShowVoiceModal(true)}
-            onOpenPhotoModal={() => setShowPhotoModal(true)}
+            onOpenPhotoModal={handleOpenPhotoModal}
             onFogTouch={(active, x, y) => send({ type: 'fog_touch', active, x, y })}
             onFogStroke={(strokeId, points) => {
               const now = Date.now();
@@ -2206,7 +2243,11 @@ export function RoomView({
 
         {/* TAB 1: HOME (窗台) — Ultra-clean Solo Waiting Room or 2-Person Living Sanctuary */}
         <div className={activeTab === 'home' ? 'space-y-4' : 'hidden'}>
-          {snapshot.members.length === 2 && (snapshot.vibe !== 'icebreaker' || fortuneInvite) && (
+          {snapshot.members.length === 2 &&
+            (snapshot.vibe !== 'icebreaker' ||
+              fortuneInvite ||
+              Boolean(unheardPartnerVoice) ||
+              Boolean(unseenPartnerPhoto)) && (
             <NextActionBanner
               lang={lang}
               selfId={selfId}
@@ -2217,7 +2258,17 @@ export function RoomView({
               gomoku={snapshot.gomoku ?? null}
               fortuneInvite={fortuneInvite}
               timeCapsules={snapshot.timeCapsules ?? []}
+              unheardVoice={unheardPartnerVoice}
+              unseenPhoto={unseenPartnerPhoto}
               onNavigate={(target) => {
+                if (target.openModal === 'voice') {
+                  setShowVoiceModal(true);
+                  return;
+                }
+                if (target.openModal === 'photo') {
+                  handleOpenPhotoModal();
+                  return;
+                }
                 if (target.playMode) handleSelectPlayActivity(target.playMode);
                 if (target.tab === 'home') setFortuneForcedOpen(n => n + 1);
                 else handleSwitchTab(target.tab);
@@ -2414,6 +2465,10 @@ export function RoomView({
               audioEngine.setVolume(vol);
             }}
             onToggleMute={handleToggleMute}
+            onOpenVoiceModal={() => setShowVoiceModal(true)}
+            onOpenPhotoModal={handleOpenPhotoModal}
+            unheardVoiceCount={unheardPartnerVoices.length}
+            hasNewPhoto={Boolean(unseenPartnerPhoto)}
             focusSlot={
               <div className="space-y-2.5">
                 <button

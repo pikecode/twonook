@@ -31,6 +31,8 @@ export interface EvaluatedNook {
   partnerOnline: boolean;
   partnerJustActive: boolean;
   hasNewWhisper: boolean;
+  hasNewVoice: boolean;
+  hasNewPhoto: boolean;
   hasNewNudge: boolean;
   promptWaitingOnMe: boolean;
   capsuleNeedsAttention: boolean;
@@ -66,6 +68,22 @@ export function evaluateNook(
       meta.latestWhisper.createdAt > (seen.lastWhisperAt ?? 0)
   );
 
+  const hasNewVoice = Boolean(
+    !isCurrent &&
+      meta?.exists &&
+      meta.latestVoice &&
+      meta.latestVoice.authorId !== myMemberId &&
+      !meta.latestVoice.listened
+  );
+
+  const hasNewPhoto = Boolean(
+    !isCurrent &&
+      meta?.exists &&
+      meta.latestPhoto &&
+      meta.latestPhoto.authorId !== myMemberId &&
+      meta.latestPhoto.createdAt > (seen.lastPhotoAt ?? 0)
+  );
+
   const hasNewNudge = Boolean(
     !isCurrent &&
       meta?.exists &&
@@ -79,7 +97,8 @@ export function evaluateNook(
   const capsuleNeedsAttention = Boolean(!isCurrent && meta?.exists && meta.capsuleNeedsAttention);
 
   const needsFollowUp = Boolean(
-    !expired && (hasNewWhisper || hasNewNudge || promptWaitingOnMe || capsuleNeedsAttention)
+    !expired &&
+      (hasNewWhisper || hasNewVoice || hasNewPhoto || hasNewNudge || promptWaitingOnMe || capsuleNeedsAttention)
   );
 
   let priority = 3;
@@ -91,6 +110,8 @@ export function evaluateNook(
 
   const lastTouchAt = Math.max(
     meta?.latestWhisper?.createdAt ?? 0,
+    meta?.latestVoice?.createdAt ?? 0,
+    meta?.latestPhoto?.createdAt ?? 0,
     meta?.latestNudge?.createdAt ?? 0,
     meta?.partnerSummary?.lastSeenAt ?? 0,
     meta?.lastActivityAt ?? 0,
@@ -106,6 +127,8 @@ export function evaluateNook(
     partnerOnline,
     partnerJustActive,
     hasNewWhisper,
+    hasNewVoice,
+    hasNewPhoto,
     hasNewNudge,
     promptWaitingOnMe,
     capsuleNeedsAttention,
@@ -371,6 +394,19 @@ export function NookListContent({
               contextLine = snippet
                 ? `💌 "${snippet}"`
                 : t(lang, '💌 给你留了张新窗台纸条', '💌 Left you a new sill note');
+              contextUrgent = true;
+            } else if (item.hasNewVoice && meta.latestVoice) {
+              contextLine = t(
+                lang,
+                `🎙️ 在留声机留了一段 ${meta.latestVoice.durationSec} 秒语音`,
+                `🎙️ Left a ${meta.latestVoice.durationSec}s voice vinyl`
+              );
+              contextUrgent = true;
+            } else if (item.hasNewPhoto && meta.latestPhoto) {
+              const cap = meta.latestPhoto.caption?.trim();
+              contextLine = cap
+                ? t(lang, `📷 窗外新照：“${cap}”`, `📷 Window photo: “${cap}”`)
+                : t(lang, '📷 把此刻的窗外摆上了相框', '📷 Pinned a new Outside View photo');
               contextUrgent = true;
             } else if (item.promptWaitingOnMe) {
               contextLine = t(lang, '✨ TA 已锁好盲答题，等你翻牌', '✨ Locked a blind prompt — waiting on you');

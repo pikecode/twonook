@@ -33,10 +33,13 @@ export async function checkForAppUpdate(): Promise<AppUpdateCheckResult> {
   }
 }
 
-export async function reloadToLatestVersion(targetPath?: string): Promise<void> {
+export async function reloadToLatestVersion(
+  targetPath?: string,
+  options?: { preserveCache?: boolean }
+): Promise<void> {
   const tasks: Promise<unknown>[] = [];
   try {
-    if ('caches' in window) {
+    if (!options?.preserveCache && 'caches' in window) {
       tasks.push(
         caches
           .keys()

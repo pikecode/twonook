@@ -84,6 +84,16 @@
           if (!m) return;
           var rid = m[1].toLowerCase();
           if (new URLSearchParams(location.search).has('reclaim') || location.hash.startsWith('#reclaim=')) return;
+          var fetchTimed = function (url, opts) {
+            var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+            var tid = ctrl ? setTimeout(function () { ctrl.abort(); }, 10000) : null;
+            var init = opts || {};
+            if (ctrl) init.signal = ctrl.signal;
+            return fetch(url, init).then(
+              function (r) { if (tid) clearTimeout(tid); return r; },
+              function () { if (tid) clearTimeout(tid); return Response.error(); }
+            );
+          };
           var raw = localStorage.getItem('twonook:room-profile:v1:' + rid);
           if (raw) {
             var p = JSON.parse(raw);
@@ -92,7 +102,7 @@
                 kind: 'join',
                 roomId: rid,
                 memberId: p.memberId,
-                promise: fetch('/api/rooms/' + encodeURIComponent(rid) + '/join', {
+                promise: fetchTimed('/api/rooms/' + encodeURIComponent(rid) + '/join', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({
@@ -102,7 +112,7 @@
                     nickname: p.nickname,
                     avatar: p.avatar || 'cat',
                   }),
-                }).catch(function () { return Response.error(); }),
+                }),
               };
               return;
             }
@@ -110,7 +120,7 @@
           window.__TWONOOK_PRELOAD__ = {
             kind: 'meta',
             roomId: rid,
-            promise: fetch('/api/rooms/' + encodeURIComponent(rid)).catch(function () { return Response.error(); }),
+            promise: fetchTimed('/api/rooms/' + encodeURIComponent(rid)),
           };
         } catch (e) {}
       })();
@@ -169,10 +179,13 @@
         }
         retry.addEventListener('click', retryPage);
         // A slow download can still succeed. Never cancel it just because time elapsed.
-        var timer = window.setTimeout(function () { showHelp(false); }, 6500);
+        var timer = window.setTimeout(function () { showHelp(false); }, 5500);
         function entryFailed(event) {
           var el = event.target;
-          if (!el || el.tagName !== 'SCRIPT' || el.type !== 'module' || window.__TWONOOK_MOUNTED__) return;
+          if (!el || window.__TWONOOK_MOUNTED__) return;
+          var isEntryScript = el.tagName === 'SCRIPT' && el.type === 'module';
+          var isEntryAsset = el.tagName === 'LINK' && (el.rel === 'stylesheet' || el.rel === 'modulepreload');
+          if (!isEntryScript && !isEntryAsset) return;
           window.clearTimeout(timer);
           // Stale HTML may reference a retired entry. One fresh navigation is enough,
           // even in a WebView where reading or writing sessionStorage fails.

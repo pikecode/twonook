@@ -1904,6 +1904,8 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       );
       const soundscape = this.getSoundscape(now);
       const latestW = isMemberViewer ? this.getWhispers()[0] ?? null : null;
+      const latestV = isMemberViewer ? this.getSillVoices()[0] ?? null : null;
+      const latestP = isMemberViewer ? this.getSillPhotos()[0] ?? null : null;
       const recentNudge = isMemberViewer ? this.getRecentNudge(now) : null;
       const isPrivateSealed = !isMemberViewer && (members.length >= 2 || meta.locked);
       const res: RoomMetaResponse = {
@@ -1962,6 +1964,27 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
                 authorName: latestW.authorName,
                 text: latestW.text.slice(0, 60),
                 createdAt: latestW.createdAt,
+              }
+            : null,
+        latestVoice:
+          latestV && isMemberViewer
+            ? {
+                id: latestV.id,
+                authorId: latestV.authorId,
+                authorName: latestV.authorName,
+                durationSec: latestV.durationSec,
+                listened: latestV.listenedBy.includes(viewerId),
+                createdAt: latestV.createdAt,
+              }
+            : null,
+        latestPhoto:
+          latestP && isMemberViewer
+            ? {
+                id: latestP.id,
+                authorId: latestP.authorId,
+                authorName: latestP.authorName,
+                caption: latestP.caption ? latestP.caption.slice(0, 36) : undefined,
+                createdAt: latestP.createdAt,
               }
             : null,
       };

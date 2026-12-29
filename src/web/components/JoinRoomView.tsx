@@ -231,10 +231,13 @@ export function JoinRoomView({
 
     setReclaiming(true);
     setReclaimError(null);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 12_000);
     try {
       const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/reclaim`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           seatCode: cleanCode,
           passcode: reclaimPasscode.trim() || undefined,
@@ -280,6 +283,7 @@ export function JoinRoomView({
     } catch {
       setReclaimError(t(lang, '网络有点慢，请稍后再试', 'Network error — please try again'));
     } finally {
+      window.clearTimeout(timer);
       setReclaiming(false);
     }
   };

@@ -71,12 +71,12 @@ function isLinkPreviewCrawler(ua: string): boolean {
 }
 
 // Note: WeChat's in-app webview UA also contains MicroMessenger, so distinguish
-// actual preview bots or non-browser link scrapers from normal interactive mobile loads:
+// actual preview bots or non-browser link scrapers from normal interactive browser loads:
 function shouldInjectDynamicOg(request: Request): boolean {
   const ua = request.headers.get('User-Agent') ?? '';
-  // Normal interactive mobile browsers inside WeChat/Safari send Sec-Fetch-Dest: document + Sec-Fetch-Mode: navigate
+  // Real interactive browsers (mobile, tablet, and desktop WeChat/Safari/Chrome) send Sec-Fetch-Mode: navigate
   const secFetchMode = request.headers.get('Sec-Fetch-Mode') ?? '';
-  if (secFetchMode === 'navigate' && /Mobile|iPhone|Android/i.test(ua)) {
+  if (secFetchMode === 'navigate') {
     return false;
   }
   return isLinkPreviewCrawler(ua);
@@ -688,7 +688,10 @@ export default {
             const viewerId = typeof memberMap[roomId] === 'string' ? memberMap[roomId] : '';
             const res = await stub.fetch(
               `https://nook.internal/internal/meta?roomId=${encodeURIComponent(roomId)}&viewerId=${encodeURIComponent(viewerId)}`,
-              { headers: { 'X-Seat-Token': body.seatTokens?.[roomId] ?? '' } }
+              {
+                headers: { 'X-Seat-Token': body.seatTokens?.[roomId] ?? '' },
+                signal: AbortSignal.timeout(4000),
+              }
             );
             return (await res.json()) as RoomMetaResponse;
           } catch {
@@ -904,7 +907,8 @@ export default {
       try {
         const stub = env.NOOK_ROOMS.get(env.NOOK_ROOMS.idFromName(roomId));
         const metaRes = await stub.fetch(
-          `https://nook.internal/internal/meta?roomId=${encodeURIComponent(roomId)}&source=og`
+          `https://nook.internal/internal/meta?roomId=${encodeURIComponent(roomId)}&source=og`,
+          { signal: AbortSignal.timeout(1500) }
         );
         const meta = (await metaRes.json()) as RoomMetaResponse;
         if (meta.exists && meta.memberNames && meta.memberNames.length > 0) {

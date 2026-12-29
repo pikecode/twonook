@@ -31,7 +31,7 @@ export function PageLoading({ lang, onBackHome }: { lang: Lang; onBackHome?: () 
         <div className="flex items-center gap-3">
           <button type="button" className="min-h-[44px] px-5 rounded-full text-sm cursor-pointer"
             style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
-            onClick={() => void reloadToLatestVersion()}>
+            onClick={() => void reloadToLatestVersion(undefined, { preserveCache: true })}>
             {t(lang, '重试加载', 'Try again')}
           </button>
           {onBackHome && (

@@ -40,6 +40,7 @@ export interface RoomSeenState {
   lastNudgeId?: string;
   lastWhisperAt?: number;
   lastWallNoteAt?: number;
+  lastPhotoAt?: number;
   seatReminder?: { memberId: string; remindAfter?: number };
 }
 
@@ -231,6 +232,12 @@ export function markWallNoteSeen(roomId: string, createdAt: number): void {
   const prev = loadRoomSeenState(roomId);
   if ((prev.lastWallNoteAt ?? 0) >= createdAt) return;
   saveRoomSeenState(roomId, { ...prev, lastWallNoteAt: createdAt });
+}
+
+export function markPhotoSeen(roomId: string, createdAt: number): void {
+  const prev = loadRoomSeenState(roomId);
+  if ((prev.lastPhotoAt ?? 0) >= createdAt) return;
+  saveRoomSeenState(roomId, { ...prev, lastPhotoAt: createdAt });
 }
 
 export function loadSeatTokens(roomIds: string[]): Record<string, string> {

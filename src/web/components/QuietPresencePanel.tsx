@@ -15,6 +15,7 @@ import type {
 import {
   Activity,
   Bell,
+  Camera,
   Check,
   ChevronDown,
   ChevronUp,
@@ -24,6 +25,7 @@ import {
   Footprints,
   Gift,
   Heart,
+  Mic,
   Radio,
   Send,
   Share2,
@@ -60,6 +62,11 @@ interface QuietPresencePanelProps {
   onToggleSound: (track: SoundTrackId, active: boolean, secondaryTrack?: SoundTrackId | null) => void;
   onChangeVolume: (vol: number) => void;
   onToggleMute: () => void;
+  /** Gentle shortcuts to the windowsill Voice Vinyl & Outside-Window Polaroid modals */
+  onOpenVoiceModal?: () => void;
+  onOpenPhotoModal?: () => void;
+  unheardVoiceCount?: number;
+  hasNewPhoto?: boolean;
   /** Optional inline Quiet Focus collapsible slot tucked inside the Soundscape card */
   focusSlot?: ReactNode;
 }
@@ -124,6 +131,10 @@ export function QuietPresencePanel({
   onToggleSound,
   onChangeVolume,
   onToggleMute,
+  onOpenVoiceModal,
+  onOpenPhotoModal,
+  unheardVoiceCount = 0,
+  hasNewPhoto = false,
   focusSlot,
 }: QuietPresencePanelProps) {
   const [recentTappedNudge, setRecentTappedNudge] = useState<NudgeId | null>(null);
@@ -482,14 +493,14 @@ export function QuietPresencePanel({
 
           {/* 3. Async Sill Whispers — Flat paper bar when empty, lifted card only when notes exist */}
           {whispers.length === 0 && !whisperComposerOpen ? (
-            <div className="nook-editorial-band pt-3">
+            <div className="nook-editorial-band pt-3 flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => {
                   setWhisperComposerOpen(true);
                   window.setTimeout(() => whisperInputRef.current?.focus(), 40);
                 }}
-                className="w-full rounded-2xl px-3.5 min-h-[46px] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors active:scale-[0.99]"
+                className="flex-1 min-w-0 rounded-2xl px-3.5 min-h-[46px] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors active:scale-[0.99]"
                 style={{ backgroundColor: 'var(--bg-muted)' }}
               >
                 <span className="inline-flex items-center gap-2 min-w-0">
@@ -502,39 +513,121 @@ export function QuietPresencePanel({
                   {t(lang, '写一句', 'Write')}
                 </span>
               </button>
+              {onOpenVoiceModal && (
+                <button
+                  type="button"
+                  onClick={onOpenVoiceModal}
+                  aria-label={t(lang, '去窗台留声机录段语音', 'Open Voice Vinyl recorder')}
+                  title={t(lang, '窗台留声机', 'Voice Vinyl')}
+                  className="relative w-[44px] h-[46px] rounded-2xl flex items-center justify-center shrink-0 cursor-pointer transition-transform active:scale-95"
+                  style={{
+                    backgroundColor: unheardVoiceCount > 0 ? 'var(--terracotta-soft)' : 'var(--bg-muted)',
+                    color: unheardVoiceCount > 0 ? 'var(--terracotta)' : 'var(--ink-soft)',
+                  }}
+                >
+                  <Mic className="w-4 h-4" />
+                  {unheardVoiceCount > 0 && (
+                    <span
+                      className="absolute top-2 right-2 w-2 h-2 rounded-full"
+                      style={{ backgroundColor: 'var(--terracotta-fill)' }}
+                    />
+                  )}
+                </button>
+              )}
+              {onOpenPhotoModal && (
+                <button
+                  type="button"
+                  onClick={onOpenPhotoModal}
+                  aria-label={t(lang, '去摆一张此刻的窗外实景照', 'Open Outside View photo frame')}
+                  title={t(lang, '此刻的窗外', 'Outside View')}
+                  className="relative w-[44px] h-[46px] rounded-2xl flex items-center justify-center shrink-0 cursor-pointer transition-transform active:scale-95"
+                  style={{
+                    backgroundColor: hasNewPhoto ? 'var(--terracotta-soft)' : 'var(--bg-muted)',
+                    color: hasNewPhoto ? 'var(--terracotta)' : 'var(--ink-soft)',
+                  }}
+                >
+                  <Camera className="w-4 h-4" />
+                  {hasNewPhoto && (
+                    <span
+                      className="absolute top-2 right-2 w-2 h-2 rounded-full"
+                      style={{ backgroundColor: 'var(--terracotta-fill)' }}
+                    />
+                  )}
+                </button>
+              )}
             </div>
           ) : (
             <section className="nook-card rounded-[20px] p-4 sm:p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-serif-editorial text-base font-semibold flex items-center gap-2">
-                  <StickyNote className="w-4 h-4" style={{ color: 'var(--terracotta)' }} />
-                  {t(lang, '角落留言条', 'Sill Notes')}
+                <h2 className="font-serif-editorial text-base font-semibold flex items-center gap-2 min-w-0">
+                  <StickyNote className="w-4 h-4 shrink-0" style={{ color: 'var(--terracotta)' }} />
+                  <span className="truncate">{t(lang, '角落留言条', 'Sill Notes')}</span>
                 </h2>
-                {whispers.length > 2 ? (
-                  <button
-                    type="button"
-                    onClick={() => setShowAllWhispers((v) => !v)}
-                    className="text-xs font-medium cursor-pointer min-h-[32px] px-2"
-                    style={{ color: 'var(--sage)' }}
-                  >
-                    {showAllWhispers
-                      ? t(lang, '收起', 'Show less')
-                      : t(lang, `展开全部（${whispers.length}）`, `View all (${whispers.length})`)}
-                  </button>
-                ) : whispers.length === 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => setWhisperComposerOpen(false)}
-                    className="text-xs font-medium cursor-pointer min-h-[32px] px-2"
-                    style={{ color: 'var(--ink-faint)' }}
-                  >
-                    {t(lang, '收起', 'Hide')}
-                  </button>
-                ) : (
-                  <span className="text-xs" style={{ color: 'var(--ink-faint)' }}>
-                    {t(lang, '不在场也能看到', 'Saved for later')}
-                  </span>
-                )}
+                <div className="flex items-center gap-1 shrink-0">
+                  {onOpenVoiceModal && (
+                    <button
+                      type="button"
+                      onClick={onOpenVoiceModal}
+                      aria-label={t(lang, '打开窗台留声机', 'Open Voice Vinyl')}
+                      title={t(lang, '窗台留声机', 'Voice Vinyl')}
+                      className="relative w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors"
+                      style={{
+                        backgroundColor: unheardVoiceCount > 0 ? 'var(--terracotta-soft)' : 'var(--bg-muted)',
+                        color: unheardVoiceCount > 0 ? 'var(--terracotta)' : 'var(--ink-soft)',
+                      }}
+                    >
+                      <Mic className="w-3.5 h-3.5" />
+                      {unheardVoiceCount > 0 && (
+                        <span
+                          className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full"
+                          style={{ backgroundColor: 'var(--terracotta-fill)' }}
+                        />
+                      )}
+                    </button>
+                  )}
+                  {onOpenPhotoModal && (
+                    <button
+                      type="button"
+                      onClick={onOpenPhotoModal}
+                      aria-label={t(lang, '打开此刻的窗外相框', 'Open Outside View frame')}
+                      title={t(lang, '此刻的窗外', 'Outside View')}
+                      className="relative w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors"
+                      style={{
+                        backgroundColor: hasNewPhoto ? 'var(--terracotta-soft)' : 'var(--bg-muted)',
+                        color: hasNewPhoto ? 'var(--terracotta)' : 'var(--ink-soft)',
+                      }}
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      {hasNewPhoto && (
+                        <span
+                          className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full"
+                          style={{ backgroundColor: 'var(--terracotta-fill)' }}
+                        />
+                      )}
+                    </button>
+                  )}
+                  {whispers.length > 2 ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllWhispers((v) => !v)}
+                      className="text-xs font-medium cursor-pointer min-h-[32px] px-2"
+                      style={{ color: 'var(--sage)' }}
+                    >
+                      {showAllWhispers
+                        ? t(lang, '收起', 'Show less')
+                        : t(lang, `展开全部（${whispers.length}）`, `View all (${whispers.length})`)}
+                    </button>
+                  ) : whispers.length === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setWhisperComposerOpen(false)}
+                      className="text-xs font-medium cursor-pointer min-h-[32px] px-2"
+                      style={{ color: 'var(--ink-faint)' }}
+                    >
+                      {t(lang, '收起', 'Hide')}
+                    </button>
+                  ) : null}
+                </div>
               </div>
 
               {visibleWhispers.length > 0 && (

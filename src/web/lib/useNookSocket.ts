@@ -727,9 +727,26 @@ export function useNookSocket({
       }
     };
 
+    let bootstrapRetryCount = 0;
+    let pollInFlight = false;
+
+    const scheduleBootstrapRetry = () => {
+      if (cancelled || wsReadyRef.current || httpHealthyRef.current || fatalErrorRef.current) return;
+      if (bootstrapRetryCount >= 6) return;
+      bootstrapRetryCount += 1;
+      const delay = Math.min(1500 * bootstrapRetryCount, 5000);
+      if (legacyRetryTimer) window.clearTimeout(legacyRetryTimer);
+      legacyRetryTimer = window.setTimeout(() => {
+        legacyRetryTimer = null;
+        void bootstrapOverHttp();
+      }, delay);
+    };
+
     const bootstrapOverHttp = async () => {
       const id = identityRef.current;
       if (!id || cancelled || fatalErrorRef.current) return;
+      let controller: AbortController | null = null;
+      let timeoutId: number | null = null;
       try {
         const win = window as unknown as {
           __TWONOOK_PRELOAD__?: {
@@ -739,7 +756,7 @@ export function useNookSocket({
             promise: Promise<Response>;
           };
         };
-        let res: Response;
+        let reqPromise: Promise<Response>;
         if (
           win.__TWONOOK_PRELOAD__?.kind === 'join' &&
           win.__TWONOOK_PRELOAD__.roomId === roomId.toLowerCase() &&
@@ -748,13 +765,14 @@ export function useNookSocket({
           !id.reclaim &&
           !id.allowDuplicateName
         ) {
-          const preloaded = win.__TWONOOK_PRELOAD__.promise;
+          reqPromise = win.__TWONOOK_PRELOAD__.promise;
           delete win.__TWONOOK_PRELOAD__;
-          res = await preloaded;
         } else {
-          res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/join`, {
+          controller = new AbortController();
+          reqPromise = fetch(`/api/rooms/${encodeURIComponent(roomId)}/join`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
             body: JSON.stringify({
               type: 'join',
               memberId: id.memberId,
@@ -768,6 +786,13 @@ export function useNookSocket({
             } satisfies ClientMessage),
           });
         }
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          timeoutId = window.setTimeout(() => {
+            controller?.abort();
+            reject(new Error('Join bootstrap timed out'));
+          }, 10_000);
+        });
+        const res = await Promise.race([reqPromise, timeoutPromise]);
         if (cancelled) return;
         const data = (await res.json().catch(() => ({}))) as {
           ok?: boolean;
@@ -784,6 +809,7 @@ export function useNookSocket({
         }
         if (data.ok && data.snapshot && data.selfId) {
           httpHealthyRef.current = true;
+          bootstrapRetryCount = 0;
           if (data.migratedSeatToken && identityRef.current?.memberId === data.selfId) {
             identityRef.current = { ...identityRef.current, seatToken: data.migratedSeatToken };
             callbacksRef.current.onSeatTokenIssued?.(data.selfId, data.migratedSeatToken);
@@ -791,22 +817,13 @@ export function useNookSocket({
           applySnapshot(data.snapshot, data.selfId, false);
         } else if (data.code) {
           handleFatalCode(data.code, data.message || 'Could not join nook');
-        } else if (!id.seatToken && !cancelled && !fatalErrorRef.current) {
-          if (legacyRetryTimer) window.clearTimeout(legacyRetryTimer);
-          legacyRetryTimer = window.setTimeout(() => {
-            legacyRetryTimer = null;
-            void bootstrapOverHttp();
-          }, 2500);
+        } else {
+          scheduleBootstrapRetry();
         }
       } catch {
-        // WebSocket or poll will retry; for legacy profiles without seatToken, retry HTTP bootstrap directly.
-        if (!id.seatToken && !cancelled && !fatalErrorRef.current) {
-          if (legacyRetryTimer) window.clearTimeout(legacyRetryTimer);
-          legacyRetryTimer = window.setTimeout(() => {
-            legacyRetryTimer = null;
-            void bootstrapOverHttp();
-          }, 2500);
-        }
+        scheduleBootstrapRetry();
+      } finally {
+        if (timeoutId !== null) window.clearTimeout(timeoutId);
       }
     };
 
@@ -814,13 +831,16 @@ export function useNookSocket({
 
     const pollOnce = async () => {
       const id = identityRef.current;
-      if (cancelled || fatalErrorRef.current || wsReadyRef.current || !id || document.hidden) return;
+      if (cancelled || fatalErrorRef.current || wsReadyRef.current || !id || document.hidden || pollInFlight) return;
+      pollInFlight = true;
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 9000);
       try {
         const since = lastRevRef.current;
         const sinceQuery = since ? `&since=${encodeURIComponent(since)}` : '';
         const res = await fetch(
           `/api/rooms/${encodeURIComponent(roomId)}/snapshot?memberId=${encodeURIComponent(id.memberId)}${sinceQuery}`,
-          { headers: { 'X-Seat-Token': id.seatToken ?? '' } }
+          { headers: { 'X-Seat-Token': id.seatToken ?? '' }, signal: controller.signal }
         );
         if (cancelled || wsReadyRef.current || fatalErrorRef.current) return;
         if (res.status === 404) {
@@ -855,6 +875,9 @@ export function useNookSocket({
         if (!wsReadyRef.current && !cancelled && !fatalErrorRef.current) {
           setStatus('reconnecting');
         }
+      } finally {
+        window.clearTimeout(timeout);
+        pollInFlight = false;
       }
     };
 

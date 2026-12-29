@@ -799,6 +799,21 @@ export interface RoomMetaResponse {
     text?: string;
     createdAt: number;
   } | null;
+  latestVoice?: {
+    id: string;
+    authorId: string;
+    authorName: string;
+    durationSec: number;
+    listened: boolean;
+    createdAt: number;
+  } | null;
+  latestPhoto?: {
+    id: string;
+    authorId: string;
+    authorName: string;
+    caption?: string;
+    createdAt: number;
+  } | null;
 }
 
 // Client -> Server WebSocket messages

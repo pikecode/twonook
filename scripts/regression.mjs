@@ -2561,6 +2561,38 @@ async function verifyV225DeepPresence() {
   await banner.click();
   await tap(p,'拆签');
   await banner.waitFor({state:'hidden'});
+  // Host leaves a fresh unheard Voice Vinyl -> NextActionBanner surfaces it & Sill Notes shows quick Voice/Photo triggers
+  const freshVoiceRes = await fetch(`${root}/api/rooms/${host.roomId}/media/voice`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Seat-Token': host.seatToken },
+    body: JSON.stringify({
+      memberId: host.memberId,
+      mimeType: 'audio/webm',
+      dataBase64: Buffer.from('fresh-unheard-voice-vinyl').toString('base64'),
+      durationSec: 8,
+      caption: '下班路上录的一小段风声',
+    }),
+  });
+  assert.equal(freshVoiceRes.status, 200);
+  await p.getByRole('button', { name: /留声机留了一段 8 秒语音.*去听/ }).waitFor();
+  await p.getByRole('button', { name: /去窗台留声机录段语音/ }).waitFor();
+  await p.getByRole('button', { name: /去摆一张此刻的窗外实景照/ }).waitFor();
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  // Authenticated status exposes latestVoice/latestPhoto for members only (public meta masks both)
+  const pubMeta = await (await fetch(`${root}/api/rooms/${host.roomId}`)).json();
+  assert.equal(pubMeta.latestVoice, null);
+  assert.equal(pubMeta.latestPhoto, null);
+  const memberStatus = await (await post('rooms/status', {
+    roomIds: [host.roomId],
+    memberIds: { [host.roomId]: guest.memberId },
+    seatTokens: { [host.roomId]: guest.seatToken },
+  })).json();
+  const roomStatus = memberStatus.rooms[0];
+  assert.equal(roomStatus.latestVoice?.listened, false);
+  assert.equal(roomStatus.latestVoice?.durationSec, 8);
+  assert.equal(roomStatus.latestPhoto?.caption, '今晚七点的粉紫晚霞');
+
   await p.goto(root);
   await p.route('**/api/health', route => route.fulfill({status:503}));
   await p.getByText(/最近更新 v/).first().click();

@@ -11,6 +11,22 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: 'v2.27.4',
+    date: '2026-12-29',
+    titleZh: '弱网打开更稳，留言与窗台留声/实景照轻联动',
+    titleEn: 'Steadier loading on flaky networks & sill media shortcuts',
+    itemsZh: [
+      '全面加固页面加载稳定性：路由分包断网自动原地重试、重试保留有效静态缓存、Service Worker 与建连/轮询全链路补齐超时防卡死，微信内进房动态 OG 查询加 1.5 秒熔断不阻塞打开。',
+      '在「角落留言条」旁新增留声机与此刻的窗外快捷图标，保持窗台实体摆件仪式感的同时顺手可录可拍。',
+      '对方留了新语音或新窗外实景照时，房内顶部提示条与首页角落列表自动提醒，一点直达。',
+    ],
+    itemsEn: [
+      'Hardened page loading stability: automatic in-place retries for lazy route chunks, preserved valid asset cache on retries, full timeouts across SW/join/polling, and a 1.5s circuit breaker on crawler OG lookups.',
+      'Added quiet Voice Vinyl and Outside View shortcuts right beside Sill Notes while keeping their tangible windowsill modals intact.',
+      'Unheard partner voice vinyls and new windowsill photos now surface in the room action banner and home nook list for one-tap opening.',
+    ],
+  },
+  {
     version: 'v2.27.3',
     date: '2026-12-29',
     titleZh: '打开更轻快，窗台同步更省心',
