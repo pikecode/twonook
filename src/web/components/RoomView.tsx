@@ -1639,7 +1639,8 @@ export function RoomView({
       snapshot.gomoku.winner === 0 &&
       snapshot.gomoku.moveCount > 0 &&
       ((snapshot.gomoku.player1Id === selfId && snapshot.gomoku.turn === 1) ||
-        (snapshot.gomoku.player1Id !== selfId && snapshot.gomoku.turn === 2))
+        (snapshot.gomoku.player1Id !== selfId && snapshot.gomoku.turn === 2) ||
+        Boolean(snapshot.gomoku.resetProposal && snapshot.gomoku.resetProposal.byId !== selfId))
   );
   const hasUnlockedCapsule = hasCapsuleNeedingAttention(
     snapshot.timeCapsules ?? [],
@@ -2991,7 +2992,7 @@ export function RoomView({
                   onPictionaryHint={(roundId) => send({ type: 'pictionary_hint', roundId })}
                   onPictionaryStop={() => send({ type: 'pictionary_stop', roundId: snapshot.pictionary?.roundId })}
                   onGomokuMove={(index) => send({ type: 'gomoku_move', index })}
-                  onGomokuReset={(swapFirst) => send({ type: 'gomoku_reset', swapFirst })}
+                  onGomokuReset={(swapFirst, action) => send({ type: 'gomoku_reset', swapFirst, action })}
                 />
               </div>
             )}

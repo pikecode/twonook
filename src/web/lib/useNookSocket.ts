@@ -1,4 +1,5 @@
 import { createPrivateId } from './storage';
+import { resolveGomokuReset } from '@shared/gomoku';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AvatarId,
@@ -395,6 +396,7 @@ export function useNookSocket({
               moveCount: (existing?.moveCount ?? 0) + 1,
               scores: existing?.scores ?? {},
               lastPrize: existing?.lastPrize,
+              resetProposal: null,
               updatedAt: Date.now(),
             },
           };
@@ -402,21 +404,21 @@ export function useNookSocket({
         case 'gomoku_reset': {
           const existing = prev.gomoku;
           if (!existing) return prev;
-          const swap = Boolean(msg.swapFirst && existing.player2Id);
+          const selfMember = prev.members.find((m) => m.id === me);
+          const result = resolveGomokuReset({
+            prev: existing,
+            memberId: me,
+            memberName: selfMember?.nickname ?? '',
+            memberIds: prev.members.map((m) => m.id),
+            swapFirst: msg.swapFirst,
+            action: msg.action,
+            now: Date.now(),
+            nextGameId: existing.gameId,
+          });
+          if (result.kind === 'noop') return prev;
           return {
             ...prev,
-            gomoku: {
-              ...existing,
-              board: Array<number>(121).fill(0),
-              player1Id: swap && existing.player2Id ? existing.player2Id : existing.player1Id,
-              player2Id: swap && existing.player2Id ? existing.player1Id : existing.player2Id,
-              turn: 1,
-              lastMove: null,
-              winner: 0,
-              winningLine: [],
-              moveCount: 0,
-              updatedAt: Date.now(),
-            },
+            gomoku: result.next,
           };
         }
         case 'set_focus': {

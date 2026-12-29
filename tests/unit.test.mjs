@@ -68,6 +68,7 @@ import {
 import { getLove36ByStage, LOVE36_QUESTIONS } from '../src/shared/love36.ts';
 import { checkHallwayTextSafety } from '../src/shared/safety.ts';
 import { clampWallNoteStrokes, detectGomokuWin, GOMOKU_SIZE } from '../src/worker/roomGames.ts';
+import { canDirectResetGomoku, resolveGomokuReset } from '../src/shared/gomoku.ts';
 import { evaluateThrottle } from '../src/worker/hallwayFeedback.ts';
 import { hasSeatCredential, mergeVault, reconcileVault } from '../src/worker/vault.ts';
 
@@ -821,4 +822,132 @@ test('long-term quiz packs & vibe-aware anti-repeat filtering exclude misplaced 
     assert.equal(id.startsWith('ibq'), false, 'couple room must not draw icebreaker questions');
     assert.equal(id.startsWith('fmq'), false, 'couple room must not draw family questions');
   }
+});
+
+test('gomoku mutual-consent reset prevents unilateral mid-game board wipes', () => {
+  const baseBoard = Array(121).fill(0);
+  baseBoard[60] = 1;
+  baseBoard[61] = 2;
+  const ongoing = {
+    gameId: 'g1',
+    board: baseBoard,
+    player1Id: 'p1',
+    player2Id: 'p2',
+    turn: 1,
+    lastMove: 61,
+    winner: 0,
+    winningLine: [],
+    moveCount: 2,
+    scores: { p1: 1, p2: 0 },
+    updatedAt: 1000,
+  };
+
+  // Mid-game 2-player: neither player can direct-reset
+  assert.equal(canDirectResetGomoku(ongoing, 'p1', 2), false);
+  assert.equal(canDirectResetGomoku(ongoing, 'p2', 2), false);
+
+  // p1 requesting reset only creates a proposal; board remains intact
+  const proposed = resolveGomokuReset({
+    prev: ongoing,
+    memberId: 'p1',
+    memberName: 'A',
+    memberIds: ['p1', 'p2'],
+    swapFirst: true,
+    action: 'request',
+    now: 2000,
+    nextGameId: 'g2',
+  });
+  assert.equal(proposed.kind, 'proposed');
+  assert.equal(proposed.next.moveCount, 2);
+  assert.equal(proposed.next.board[60], 1);
+  assert.equal(proposed.next.board[61], 2);
+  assert.equal(proposed.next.resetProposal?.byId, 'p1');
+
+  // p1 cannot self-approve even if sending action: 'accept' or bare gomoku_reset
+  const selfAccept = resolveGomokuReset({
+    prev: proposed.next,
+    memberId: 'p1',
+    memberName: 'A',
+    memberIds: ['p1', 'p2'],
+    swapFirst: true,
+    action: 'accept',
+    now: 2100,
+    nextGameId: 'g3',
+  });
+  assert.equal(selfAccept.kind, 'noop');
+
+  const selfDouble = resolveGomokuReset({
+    prev: proposed.next,
+    memberId: 'p1',
+    memberName: 'A',
+    memberIds: ['p1', 'p2'],
+    swapFirst: true,
+    now: 2200,
+    nextGameId: 'g3',
+  });
+  assert.equal(selfDouble.kind, 'proposed');
+  assert.equal(selfDouble.next.moveCount, 2);
+
+  // p2 declining keeps the board intact and clears resetProposal
+  const declined = resolveGomokuReset({
+    prev: proposed.next,
+    memberId: 'p2',
+    memberName: 'B',
+    memberIds: ['p1', 'p2'],
+    action: 'cancel',
+    now: 2300,
+    nextGameId: 'g4',
+  });
+  assert.equal(declined.kind, 'cancelled');
+  assert.equal(declined.next.moveCount, 2);
+  assert.equal(declined.next.resetProposal, null);
+
+  // Stale 'accept' after cancel must be a noop (does not wipe board)
+  const staleAccept = resolveGomokuReset({
+    prev: declined.next,
+    memberId: 'p2',
+    memberName: 'B',
+    memberIds: ['p1', 'p2'],
+    action: 'accept',
+    now: 2400,
+    nextGameId: 'g5',
+  });
+  assert.equal(staleAccept.kind, 'noop');
+
+  // When p2 agrees to p1's proposal, board resets and swaps first player while preserving scores
+  const accepted = resolveGomokuReset({
+    prev: proposed.next,
+    memberId: 'p2',
+    memberName: 'B',
+    memberIds: ['p1', 'p2'],
+    action: 'accept',
+    now: 2500,
+    nextGameId: 'g6',
+  });
+  assert.equal(accepted.kind, 'reset');
+  assert.equal(accepted.next.moveCount, 0);
+  assert.equal(accepted.next.player1Id, 'p2');
+  assert.equal(accepted.next.player2Id, 'p1');
+  assert.deepEqual(accepted.next.scores, { p1: 1, p2: 0 });
+  assert.equal(accepted.next.resetProposal, null);
+
+  // Finished game allows immediate 1-tap rematch
+  const finished = { ...ongoing, winner: 1 };
+  assert.equal(canDirectResetGomoku(finished, 'p2', 2), true);
+  const rematch = resolveGomokuReset({
+    prev: finished,
+    memberId: 'p2',
+    memberName: 'B',
+    memberIds: ['p1', 'p2'],
+    swapFirst: true,
+    now: 3000,
+    nextGameId: 'g7',
+  });
+  assert.equal(rematch.kind, 'reset');
+  assert.equal(rematch.next.moveCount, 0);
+
+  // Opening move 1: only player1 can direct-reset; player2 cannot delete player1's opening move
+  const opening = { ...ongoing, moveCount: 1, board: baseBoard.map((v, i) => (i === 60 ? 1 : 0)) };
+  assert.equal(canDirectResetGomoku(opening, 'p1', 2), true);
+  assert.equal(canDirectResetGomoku(opening, 'p2', 2), false);
 });

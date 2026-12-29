@@ -453,6 +453,15 @@ export interface PictionaryState {
   createdAt: number;
 }
 
+export type GomokuResetAction = 'request' | 'accept' | 'cancel';
+
+export interface GomokuResetProposal {
+  byId: string;
+  byName: string;
+  swapFirst?: boolean;
+  at: number;
+}
+
 export interface GomokuState {
   gameId: string;
   /** 11x11 board = 121 cells: 0 empty, 1 player1 (sage), 2 player2 (terracotta) */
@@ -473,6 +482,8 @@ export interface GomokuState {
     winNumber: number;
     pinnedNoteId?: string;
   };
+  /** Pending mid-game reset request awaiting partner agreement */
+  resetProposal?: GomokuResetProposal | null;
   updatedAt: number;
 }
 
@@ -1078,6 +1089,7 @@ export type ClientMessage =
   | {
       type: 'gomoku_reset';
       swapFirst?: boolean;
+      action?: GomokuResetAction;
     }
   | {
       type: 'cat_interact';

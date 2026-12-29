@@ -2903,6 +2903,75 @@ async function verifyPartnerRejoinInviteFlow() {
   console.log('✓ partner 7-day seat-return invite & opt-in ambient soundscape verified');
 }
 
+async function verifyGomokuMutualResetFlow() {
+  const pA = await page();
+  const roomUrl = await create(pA);
+  const roomId = new URL(roomUrl).pathname.split('/r/')[1];
+  assert.ok(roomId);
+  const pB = await page();
+  await pB.goto(roomUrl);
+  await enter(pB);
+
+  // Open 一起玩 -> 五子棋 on both pages
+  for (const p of [pA, pB]) {
+    await p.getByText('一起玩', { exact: true }).filter({ visible: true }).first().click();
+    await p.getByRole('tab', { name: /五子棋/ }).first().click();
+    await p.getByText('窗台温柔五子棋').waitFor();
+  }
+
+  // Play 2 moves via seat API so mid-game state is deterministic
+  const seatA = await pA.evaluate((rid) => JSON.parse(localStorage.getItem('twonook:room-profile:v1:' + rid) || 'null'), roomId);
+  const seatB = await pB.evaluate((rid) => JSON.parse(localStorage.getItem('twonook:room-profile:v1:' + rid) || 'null'), roomId);
+  assert.ok(seatA?.memberId && seatA?.seatToken);
+  assert.ok(seatB?.memberId && seatB?.seatToken);
+
+  const act = (seat, message) =>
+    fetch(`${root}/api/rooms/${roomId}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Seat-Token': seat.seatToken },
+      body: JSON.stringify({ memberId: seat.memberId, message }),
+    });
+
+  assert.equal((await act(seatA, { type: 'gomoku_move', index: 60 })).status, 200);
+  assert.equal((await act(seatB, { type: 'gomoku_move', index: 61 })).status, 200);
+
+  // Unilateral raw gomoku_reset from A mid-game must NOT wipe the board
+  assert.equal((await act(seatA, { type: 'gomoku_reset', swapFirst: true })).status, 200);
+  assert.equal((await act(seatA, { type: 'gomoku_reset', swapFirst: true, action: 'accept' })).status, 200);
+
+  const snapAfterSelfReset = await (
+    await fetch(`${root}/api/rooms/${roomId}/snapshot?memberId=${seatA.memberId}`, {
+      headers: { 'X-Seat-Token': seatA.seatToken },
+    })
+  ).json();
+  assert.equal(snapAfterSelfReset.snapshot.gomoku.moveCount, 2);
+  assert.equal(snapAfterSelfReset.snapshot.gomoku.board[60], 1);
+  assert.equal(snapAfterSelfReset.snapshot.gomoku.board[61], 2);
+  assert.equal(snapAfterSelfReset.snapshot.gomoku.resetProposal?.byId, seatA.memberId);
+
+  // B sees consent banner and declines ("继续下完") -> board remains at 2 moves
+  const consentBanner = pB.getByTestId('gomoku-reset-consent-banner');
+  await consentBanner.waitFor();
+  await consentBanner.getByRole('button', { name: '继续下完' }).click();
+  await consentBanner.waitFor({ state: 'hidden' });
+  await pB.getByText('已落子 2 手').waitFor();
+
+  // A requests restart from UI ("申请重开" -> "发送重开申请")
+  await pA.getByRole('button', { name: '申请重开' }).click();
+  await pA.getByRole('button', { name: '发送重开申请' }).click();
+  await pA.getByTestId('gomoku-reset-waiting-banner').waitFor();
+
+  // B agrees ("同意重开") -> board resets cleanly to 0 moves
+  await consentBanner.waitFor();
+  await consentBanner.getByRole('button', { name: '同意重开' }).click();
+  await pA.getByText('点任意交叉点直接开局（先手青玉）').waitFor();
+  await pB.getByText('点任意交叉点直接开局（先手青玉）').waitFor();
+
+  await pA.context().close();
+  await pB.context().close();
+  console.log('✓ gomoku mid-game mutual-consent reset flow verified');
+}
+
 try {
   browser = await chromium.launch(
     process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }
@@ -2941,6 +3010,7 @@ try {
   await verifyV225DeepPresence();
   await verifyVibeUpgradeCeremony();
   await verifyPartnerRejoinInviteFlow();
+  await verifyGomokuMutualResetFlow();
   if (process.argv.includes('--upgrade')) await acceleratedCleanup();
   assert.deepEqual(errors, []);
 } finally {

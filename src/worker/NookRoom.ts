@@ -28,6 +28,7 @@ import {
 } from './webPush';
 import { validToken } from './seat';
 import { GOMOKU_PRIZES, GOMOKU_SIZE, clampWallNoteStrokes, detectGomokuWin } from './roomGames';
+import { resolveGomokuReset } from '../shared/gomoku';
 import { handleHallwayOrFeedbackRequest, type FunnelField } from './hallwayFeedback';
 import { handleRoomMediaRequest } from './roomMedia';
 import { handleRoomVaultRequest } from './roomVault';
@@ -1959,7 +1960,8 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
           ((gomoku.turn === 1 && gomoku.player1Id === viewerId) ||
             (gomoku.turn === 2 &&
               (gomoku.player2Id === viewerId ||
-                (!gomoku.player2Id && gomoku.player1Id !== viewerId))))
+                (!gomoku.player2Id && gomoku.player1Id !== viewerId))) ||
+            Boolean(gomoku.resetProposal && gomoku.resetProposal.byId !== viewerId))
       );
       const promptWaitingOnMe = Boolean(
         isMemberViewer &&
@@ -4035,6 +4037,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         game.board[idx] = myStone;
         game.lastMove = idx;
         game.moveCount += 1;
+        game.resetProposal = null;
         game.updatedAt = now;
 
         const winLine = detectGomokuWin(game.board, idx, myStone);
@@ -4108,27 +4111,19 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       case 'gomoku_reset': {
         const prev = this.getKV<GomokuState>('gomoku');
         const members = this.getMembers();
-        const p1 =
-          msg.swapFirst && prev?.player2Id
-            ? prev.player2Id
-            : prev?.player1Id && members.some((m) => m.id === prev.player1Id)
-            ? prev.player1Id
-            : memberId;
-        const p2 = members.find((m) => m.id !== p1)?.id ?? null;
-        const fresh: GomokuState = {
-          gameId: crypto.randomUUID().slice(0, 8),
-          board: Array(GOMOKU_SIZE * GOMOKU_SIZE).fill(0),
-          player1Id: p1,
-          player2Id: p2,
-          turn: 1,
-          lastMove: null,
-          winner: 0,
-          winningLine: [],
-          moveCount: 0,
-          scores: prev?.scores ?? {},
-          updatedAt: now,
-        };
-        this.setKV('gomoku', fresh);
+        const sender = members.find((m) => m.id === memberId);
+        const result = resolveGomokuReset({
+          prev,
+          memberId,
+          memberName: sender?.nickname ?? '',
+          memberIds: members.map((m) => m.id),
+          swapFirst: msg.swapFirst,
+          action: msg.action,
+          now,
+          nextGameId: crypto.randomUUID().slice(0, 8),
+        });
+        if (result.kind === 'noop') break;
+        this.setKV('gomoku', result.next);
         this.broadcastSnapshots();
         break;
       }

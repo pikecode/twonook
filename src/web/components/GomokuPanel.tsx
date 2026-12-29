@@ -1,6 +1,7 @@
 import { useState } from 'react';
+import { canDirectResetGomoku } from '@shared/gomoku';
 import { t } from '@shared/i18n';
-import type { GomokuState, Lang, RoomMember } from '@shared/protocol';
+import type { GomokuResetAction, GomokuState, Lang, RoomMember } from '@shared/protocol';
 import { triggerHaptic } from '@web/lib/storage';
 import { Check, RefreshCw, Share2, Sparkles, Trophy } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
@@ -14,7 +15,7 @@ interface GomokuPanelProps {
   members: RoomMember[];
   selfId: string;
   onMove: (index: number) => void;
-  onReset: (swapFirst?: boolean) => void;
+  onReset: (swapFirst?: boolean, action?: GomokuResetAction) => void;
 }
 
 export function GomokuPanel({
@@ -84,6 +85,15 @@ export function GomokuPanel({
 
   const winnerMember =
     gomoku?.winner === 1 ? p1 : gomoku?.winner === 2 ? p2 : null;
+
+  const canDirectReset = canDirectResetGomoku(gomoku, selfId, members.length);
+  const resetProposal = gomoku && gomoku.winner === 0 ? gomoku.resetProposal ?? null : null;
+  const iProposedReset = Boolean(resetProposal && resetProposal.byId === selfId);
+  const partnerProposedReset = Boolean(resetProposal && resetProposal.byId !== selfId);
+  const proposerName =
+    resetProposal?.byName ||
+    members.find((m) => m.id === resetProposal?.byId)?.nickname ||
+    t(lang, '对方', 'Partner');
 
   const handleCellClick = (idx: number) => {
     if (!isMyTurn || board[idx] !== 0) return;
@@ -248,6 +258,88 @@ export function GomokuPanel({
         </div>
       )}
 
+      {/* Mutual-consent mid-game reset banner */}
+      {partnerProposedReset && (
+        <div
+          role="status"
+          data-testid="gomoku-reset-consent-banner"
+          className="rounded-2xl p-3.5 space-y-2.5"
+          style={{ backgroundColor: 'var(--terracotta-soft)', border: '1.5px solid var(--terracotta)' }}
+        >
+          <div>
+            <div className="text-xs sm:text-sm font-semibold" style={{ color: 'var(--ink)' }}>
+              {t(
+                lang,
+                `「${proposerName}」想重新开一局，同意吗？`,
+                `${proposerName} wants to restart this game — agree?`
+              )}
+            </div>
+            <div className="text-[11px] mt-0.5" style={{ color: 'var(--ink-soft)' }}>
+              {t(
+                lang,
+                '点「同意重开」才会清空当前棋盘；点「继续下完」保持原局不变',
+                'Board only resets if you agree — otherwise play continues'
+              )}
+            </div>
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(10);
+                setConfirmReset(false);
+                onReset(undefined, 'cancel');
+              }}
+              className="min-h-[34px] px-3 rounded-xl text-xs font-medium cursor-pointer"
+              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-soft)', border: '1px solid var(--border-warm)' }}
+            >
+              {t(lang, '继续下完', 'Keep playing')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(14);
+                setConfirmReset(false);
+                onReset(true, 'accept');
+              }}
+              className="min-h-[34px] px-3.5 rounded-xl text-xs font-semibold cursor-pointer"
+              style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+            >
+              {t(lang, '同意重开', 'Agree & restart')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {iProposedReset && (
+        <div
+          role="status"
+          data-testid="gomoku-reset-waiting-banner"
+          className="rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2"
+          style={{ backgroundColor: 'var(--sage-soft)', border: '1px solid var(--sage-border, rgba(61,91,77,0.22))' }}
+        >
+          <span className="text-xs leading-snug" style={{ color: 'var(--ink)' }}>
+            {t(
+              lang,
+              '已向对方申请重开，等 TA 同意后才会清空棋盘',
+              'Restart requested — waiting for your partner to agree'
+            )}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(10);
+              setConfirmReset(false);
+              onReset(undefined, 'cancel');
+            }}
+            className="min-h-[32px] px-2.5 rounded-xl text-xs font-medium shrink-0 cursor-pointer"
+            style={{ backgroundColor: 'var(--bg-card)', color: 'var(--ink-soft)', border: '1px solid var(--border-warm)' }}
+          >
+            {t(lang, '取消申请', 'Cancel')}
+          </button>
+        </div>
+      )}
+
       {/* 11x11 Warm Wood Board (generous touch targets on 390px mobile!) */}
       <div
         className="w-full max-w-[380px] mx-auto aspect-square rounded-2xl p-2 sm:p-3 relative select-none touch-manipulation shadow-inner"
@@ -357,41 +449,46 @@ export function GomokuPanel({
             </button>
           )}
 
-          {gomoku && gomoku.moveCount > 0 && (
-          !confirmReset ? (
-            <button
-              type="button"
-              onClick={() => setConfirmReset(true)}
-              className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-xl text-xs font-medium cursor-pointer"
-              style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              {t(lang, '重新开局', 'New game')}
-            </button>
-          ) : (
-            <div className="flex items-center gap-1.5">
+          {gomoku && gomoku.moveCount > 0 && gomoku.winner === 0 && !resetProposal && (
+            !confirmReset ? (
               <button
                 type="button"
-                onClick={() => setConfirmReset(false)}
-                className="min-h-[34px] px-2.5 rounded-xl text-xs font-medium cursor-pointer"
+                onClick={() => setConfirmReset(true)}
+                className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-xl text-xs font-medium cursor-pointer"
                 style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
               >
-                {t(lang, '取消', 'Cancel')}
+                <RefreshCw className="w-3.5 h-3.5" />
+                {canDirectReset
+                  ? t(lang, '重新开局', 'New game')
+                  : t(lang, '申请重开', 'Request restart')}
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setConfirmReset(false);
-                  onReset(true);
-                }}
-                className="min-h-[34px] px-3 rounded-xl text-xs font-semibold cursor-pointer"
-                style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
-              >
-                {t(lang, '确认重开', 'Confirm')}
-              </button>
-            </div>
-          )
-        )}
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="min-h-[34px] px-2.5 rounded-xl text-xs font-medium cursor-pointer"
+                  style={{ backgroundColor: 'var(--bg-muted)', color: 'var(--ink-soft)' }}
+                >
+                  {t(lang, '取消', 'Cancel')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic(12);
+                    setConfirmReset(false);
+                    onReset(true, canDirectReset ? undefined : 'request');
+                  }}
+                  className="min-h-[34px] px-3 rounded-xl text-xs font-semibold cursor-pointer"
+                  style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
+                >
+                  {canDirectReset
+                    ? t(lang, '确认重开', 'Confirm')
+                    : t(lang, '发送重开申请', 'Send request')}
+                </button>
+              </div>
+            )
+          )}
         </div>
       </div>
     </section>

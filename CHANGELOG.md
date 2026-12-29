@@ -4,6 +4,13 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.27.11] - 2026-12-30（已上线）
+
+- **修复五子棋中途可单方面随意清盘重开 Bug，升级为服务端强校验的双方同意制**（`src/shared/gomoku.ts`、`src/shared/protocol.ts`、`src/worker/NookRoom.ts`、`src/web/lib/useNookSocket.ts`、`src/web/components/GomokuPanel.tsx`、`src/web/components/DoodleWallPanel.tsx`、`src/web/components/RoomView.tsx`、`src/web/components/NextActionBanner.tsx`）：
+  - 提取前后端共用规则 `canDirectResetGomoku` / `resolveGomokuReset`：仅在已分胜负/平局、空棋盘、房内仅 1 人或先手刚落第 1 子时允许直接重开；双人进行中任何单方面 `gomoku_reset` 只写入 `resetProposal` 而不清盘，且发起方无法自审通过；
+  - 发起方在棋盘上方看到等待横幅并可「取消申请」；对方实时收到红点/顶部行动提示与确认横幅，可选择「同意重开」（清盘并换手）或「继续下完」（取消申请、保持棋局）；任意一方继续落子亦自动取消挂起的重开申请；
+  - 补齐单元测试与双人浏览器 E2E 用例 `verifyGomokuMutualResetFlow`。
+
 ## [v2.27.10] - 2026-12-29（已上线）
 
 - **「一起玩」视觉层级与桌面感精修**（`src/web/components/RoomView.tsx`、`src/web/components/SyncQuizPanel.tsx`、`src/web/components/BlindPromptPanel.tsx`）：

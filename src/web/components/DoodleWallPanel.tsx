@@ -5,6 +5,7 @@ import type {
   DoodlePoint,
   DoodleStroke,
   DoodleTemplateId,
+  GomokuResetAction,
   GomokuState,
   GomokuTrophyInfo,
   Lang,
@@ -78,7 +79,7 @@ interface DoodleWallPanelProps {
   onPictionaryHint: (roundId: string) => void;
   onPictionaryStop: () => void;
   onGomokuMove: (index: number) => void;
-  onGomokuReset: (swapFirst?: boolean) => void;
+  onGomokuReset: (swapFirst?: boolean, action?: GomokuResetAction) => void;
 }
 
 const BRUSH_SIZES = [
@@ -327,7 +328,8 @@ export function DoodleWallPanel({
       gomoku.moveCount > 0 &&
       ((gomoku.turn === 1 && gomoku.player1Id === selfId) ||
         (gomoku.turn === 2 &&
-          (gomoku.player2Id === selfId || (!gomoku.player2Id && gomoku.player1Id !== selfId))))
+          (gomoku.player2Id === selfId || (!gomoku.player2Id && gomoku.player1Id !== selfId))) ||
+        Boolean(gomoku.resetProposal && gomoku.resetProposal.byId !== selfId))
   );
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [color, setColor] = useState<string>(DOODLE_COLORS[0].hex);

@@ -98,8 +98,21 @@ export function NextActionBanner({
       };
     }
 
-    // 3. Your turn in Gomoku
+    // 3. Gomoku reset request or your turn
     if (gomoku && gomoku.moveCount > 0 && gomoku.winner === 0) {
+      if (gomoku.resetProposal && gomoku.resetProposal.byId !== selfId) {
+        return {
+          icon: Grid3x3,
+          tone: 'terracotta' as const,
+          text: t(
+            lang,
+            `${partnerName} 申请重新开一局五子棋，去看看同意吗`,
+            `${partnerName} asked to restart Gomoku — agree or keep playing`
+          ),
+          cta: t(lang, '去看看', 'Review'),
+          target: { tab: 'play' as const, playMode: 'gomoku' as const },
+        };
+      }
       const myColor = gomoku.player1Id === selfId ? 1 : gomoku.player2Id === selfId ? 2 : 2;
       if (gomoku.turn === myColor) {
         return {

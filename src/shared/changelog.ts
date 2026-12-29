@@ -11,6 +11,20 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: 'v2.27.11',
+    date: '2026-12-30',
+    titleZh: '修复五子棋中途可随意重开，改为双方同意制',
+    titleEn: 'Gomoku mid-game restart now requires both players to agree',
+    itemsZh: [
+      '修复五子棋对局进行中任一方都能单方面清空棋盘的问题：双人对弈中途点「申请重开」只会向对方发出重开请求，只有对方点击「同意重开」才会清盘并换手开新局；对方点「继续下完」或任一方继续落子都会保持当前棋局不变。',
+      '已分胜负/平局后的「换手再来」、单人房或先手刚落第 1 子仍保留一键直接重开体验；同时在服务端与前端同步强校验，彻底防止误触或单方面悔盘。',
+    ],
+    itemsEn: [
+      'Fixed unilateral mid-game board wipes in Gomoku: requesting a restart mid-game now sends a proposal to your partner, and the board only resets if they tap “Agree & restart” (tapping “Keep playing” or placing the next stone continues the game intact).',
+      'Post-game rematches, solo boards, and the opener’s first move remain instant one-tap resets, with strict server-side enforcement.',
+    ],
+  },
+  {
     version: 'v2.27.10',
     date: '2026-12-29',
     titleZh: '「一起玩」界面清爽整理，全玩法一眼看全',
