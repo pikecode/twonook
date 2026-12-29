@@ -1,6 +1,6 @@
 # TwoNook 本地开发、发布上线与运维手册
 
-> 当前线上版本为 `v2.27.3`｜发布记录更新于 2026-12-29
+> 当前线上版本为 `v2.27.4`｜发布记录更新于 2026-12-29
 > 本文档覆盖新机器环境搭建、本地联调、Cloudflare 部署与域名绑定、线上管理后台使用以及常见排障步骤。
 
 ---
@@ -84,6 +84,12 @@ npm run build && npx wrangler deploy
 ---
 
 ## 3. 日常迭代发布标准流水线（Checklist）
+
+### v2.27.4 生产发布记录
+
+2026-12-29 12:47（北京时间），业务提交 `c586e19` 与线上缺失资产 404 热修已推送至 `main`。Worker `twonook` 从 `c3f93e8e-eb22-4f8f-bf41-cedd4614989d` 切换至 `f87eb363-ed7d-4f1d-9c9d-fa2012b2b946`，启动耗时 `16 ms`，部署列表确认新版本承接 100% 流量。Durable Object 绑定及 `wrangler.jsonc` 迁移未改动；`assets.not_found_handling` 改为 `"none"` 并在 Worker 显式兜底，杜绝缺失旧 `/assets/*` 返回 `200 text/html` 叠加 `immutable` 缓存投毒。
+
+双域名实测核验通过：`https://twonook.com/api/health` 与 `https://www.twonook.com/api/health` 均返回 `version: "v2.27.4"`、`emailOtp: true`、`webPush: true`；双域名首页入口脚本均一致为 `/assets/index-RAgr7AHw.js`；`/sw.js` 已升级至 `twonook-static-v6`；缺失资源 `/assets/nonexistent-retired-test.js` 返回 `HTTP 404 + Cache-Control: no-store`；有效资源 `/assets/index-RAgr7AHw.js` 返回 `HTTP 200 text/javascript + immutable`；SPA 路由 `/admin/feedback` 返回 `HTTP 200 text/html + no-store`。发布前本地通过 `npm run build`、`npm run test:unit`（29/29）及全套 `node scripts/regression.mjs` 回归。
 
 ### v2.27.3 生产发布记录
 

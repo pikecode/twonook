@@ -1,6 +1,10 @@
 # 新窗口无缝衔接说明（Handoff Context）
 
-## 当前线上版本 v2.27.3 · 2026-12-29 11:08 北京时间
+## 当前线上版本 v2.27.4 · 2026-12-29 12:47 北京时间
+
+业务提交 `c586e19` + 缺失静态资源 404 防缓存投毒修复，Worker `f87eb363-ed7d-4f1d-9c9d-fa2012b2b946` 承接 100% 流量。完成 7 项加载稳定性加固（根除缺失 `/assets/*` 返回 `200 text/html` + `immutable` 投毒、`lazyWithRetry` 分包自动重试、重试保留有效静态缓存、SW v6 10 秒超时重试、`useNookSocket` `/join` 与 `/snapshot` 超时+防堆积+自动重连、桌面/iPad 微信 OG 误判修复与 1.5s 熔断、首页/入房接口超时防卡死）以及「留声机 / 此刻的窗外」与「角落留言条」入口及回访提醒轻联动。双域名版本、入口脚本（`/assets/index-RAgr7AHw.js`）、缺失资源 `404 no-store` 与 SPA 路由 `200 no-store` 均核验通过。详见 [生产发布记录](04-deployment-and-ops.md#v2274-生产发布记录)。
+
+## 历史版本 v2.27.3 · 2026-12-29 11:08 北京时间
 
 业务提交 `387eedd`（含 `9e425c3` 首屏分包瘦身/DO KV 内存缓存/安全头与超时加固，及 `96f0eae` 后端 `roomMedia` BLOB 存储与 `roomVault` 拆分、前端 `WindowsillBackdrop`/`RoomBottomDock` `React.memo` 隔离与 `NudgeStageOverlay` 懒加载），Worker `c3f93e8e-eb22-4f8f-bf41-cedd4614989d` 承接 100% 流量。主域名和 www 版本、安全响应头与入口脚本（`/assets/index-HcXss1a0.js`）均核验通过；`index-*.js` 从 `99.28 kB`（`43.52 kB gzip`）降至 `42.37 kB`（`16.87 kB gzip`），进房关键路径净减约 `165 kB` 原始 JS。详见 [生产发布记录](04-deployment-and-ops.md#v2273-生产发布记录) 与 [架构补充](03-system-architecture.md#2026-12-29-性能与安全加固补充)。
 

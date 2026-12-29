@@ -4,8 +4,9 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
-## [v2.27.4] - 2026-12-29
+## [v2.27.4] - 2026-12-29（已上线）
 
+- **彻底根除发版后旧哈希静态资源被缓存投毒的问题**：将 `wrangler.jsonc` 的 `not_found_handling` 调整为 `"none"`（不改 DO 迁移），在 `src/worker/index.ts` 中对缺失/已下线的 `/assets/*` 明确返回 `404 + Cache-Control: no-store`（彻底阻止此前 `single-page-application` + `/assets/* immutable` 规则把缺失旧 JS 包装成 `200 text/html` 并被边缘/浏览器缓存 1 年的线上致命隐患），同时保持有效静态资源零 Worker 费用直出及 `/admin/feedback` 等 SPA 路由正常返回 `no-store` HTML。
 - **全链路加载稳定性加固**：新增 `lazyWithRetry` 对动态路由与分包瞬态失败自动原地重试 2 次；失败/慢网重试默认保留已缓存不可变静态资源；`public/sw.js`（v6）为 `/assets/*` 增加 10 秒超时与自动重试；`useNookSocket` 与 `index.html` 预加载补齐 10 秒超时、自动退避重连及 `pollInFlight` 并发锁防请求堆积；`src/worker/index.ts` 修复桌面/iPad 微信动态 OG 误判并为 OG DO 查询加 1.5 秒熔断、为 `/api/rooms/status` 单房 DO 查询加 4 秒超时；首页建房、亮灯走廊与找回座位补齐请求超时防按钮卡死。
 - **窗台留声机 & 此刻的窗外轻联动**：在「角落留言条」收起条与展开标题栏新增留声机/此刻的窗外快捷图标（零挤占手机输入宽度）；房内顶部 `NextActionBanner`、窗台 Tab 红点与成员鉴权版 `/internal/meta`（首页多角落列表及切换器）统一感知未听语音与未看窗外新照，公开接口严格脱敏。
 

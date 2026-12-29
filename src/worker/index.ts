@@ -970,9 +970,35 @@ export default {
       return assetRes;
     }
 
-    // Fall back to static SPA assets
+    // Never serve SPA HTML (or immutable cache headers!) for missing/retired hashed assets.
+    if (url.pathname.startsWith('/assets/')) {
+      return new Response('Asset not found', {
+        status: 404,
+        headers: {
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    }
+
+    // Fall back to static SPA assets (or SPA index.html for client-side routes like /admin/feedback)
     if (env.ASSETS) {
-      return withNoStoreIfHtml(await env.ASSETS.fetch(request));
+      const assetRes = await env.ASSETS.fetch(request);
+      if (assetRes.status !== 404) {
+        return withNoStoreIfHtml(assetRes);
+      }
+      if (
+        (request.method === 'GET' || request.method === 'HEAD') &&
+        !url.pathname.startsWith('/api/') &&
+        !url.pathname.startsWith('/ws/') &&
+        !/\.[a-z0-9]{1,8}$/i.test(url.pathname)
+      ) {
+        return withNoStoreIfHtml(await env.ASSETS.fetch(new Request(new URL('/', url.origin), request)));
+      }
+      return new Response('Not Found', {
+        status: 404,
+        headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
+      });
     }
     return new Response('Not Found', { status: 404 });
   },
