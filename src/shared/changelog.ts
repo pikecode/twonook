@@ -11,6 +11,20 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: 'v2.27.5',
+    date: '2026-12-29',
+    titleZh: '角落关系升级仪式与时光里程碑',
+    titleEn: 'Gentle relationship upgrade ceremony & timeline milestones',
+    itemsZh: [
+      '从「初见破冰」毕业升级或在情侣、闺蜜死党、陪伴搭子、亲子、自由角落间切换关系氛围时，双方实时收到温柔风铃与顶栏纪念提示，房间内所有历史作品、留言与窗台成长完整保留。',
+      '每次关系阶段的升级与氛围转换都会自动沉淀到「记忆 · 我们的时光」里程碑里，导出纪念卡片时保持隐私安全文案。',
+    ],
+    itemsEn: [
+      'When graduating from Icebreaker or switching between Couple, Besties, Study Buddies, Parent & Kid, and Just Us, both members receive a gentle chime and live celebration toast while keeping all history and windowsill growth intact.',
+      'Every relationship transition is automatically recorded as a milestone in Memory Timeline with privacy-safe labels for exported cards.',
+    ],
+  },
+  {
     version: 'v2.27.4',
     date: '2026-12-29',
     titleZh: '弱网打开更稳，留言与窗台留声/实景照轻联动',

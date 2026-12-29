@@ -87,6 +87,7 @@ import type {
   SyncBurstEffect,
   SyncHoldState,
   TimeCapsule,
+  VibeChangeEvent,
   WallNote,
   WhisperNote,
   WindowSceneId,
@@ -1079,6 +1080,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       sillVoices: this.getSillVoices(),
       sillPhotos: this.getSillPhotos(),
       rawDailyExchanges: this.getDailyExchanges(),
+      vibeHistory: this.getVibeHistory(),
     };
   }
 
@@ -1134,6 +1136,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       sillVoices,
       sillPhotos,
       rawDailyExchanges,
+      vibeHistory,
     } = base;
 
     const members: RoomMember[] = memberRows.map(({ member, seatCode }) =>
@@ -1278,6 +1281,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       sillVoices,
       sillPhotos,
       dailyExchanges: maskDailyExchangesForViewer(rawDailyExchanges, viewerId),
+      vibeHistory,
     };
   }
 
@@ -1363,6 +1367,11 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
 
   private getDailyExchanges(): DailyExchangeDay[] {
     const raw = this.getKV<DailyExchangeDay[]>('daily_exchanges');
+    return Array.isArray(raw) ? raw : [];
+  }
+
+  private getVibeHistory(): VibeChangeEvent[] {
+    const raw = this.getKV<VibeChangeEvent[]>('vibe_history');
     return Array.isArray(raw) ? raw : [];
   }
 
@@ -3348,8 +3357,19 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
           meta.isPublicHallway = false;
           this.unlistFromHallway(meta.roomId);
         }
-        if (msg.vibe && VALID_VIBES.has(msg.vibe)) {
+        if (msg.vibe && VALID_VIBES.has(msg.vibe) && msg.vibe !== meta.vibe) {
+          const prevVibe = meta.vibe;
           meta.vibe = msg.vibe;
+          const actor = this.getMembers().find((m) => m.id === memberId);
+          const ev: VibeChangeEvent = {
+            id: crypto.randomUUID().slice(0, 12),
+            fromVibe: prevVibe,
+            toVibe: msg.vibe,
+            byId: memberId,
+            byName: actor?.nickname ?? '',
+            at: Date.now(),
+          };
+          this.setKV('vibe_history', [ev, ...this.getVibeHistory()].slice(0, 12));
         }
         this.setKV('meta', meta);
         this.broadcastSnapshots();

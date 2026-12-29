@@ -2,7 +2,7 @@ import { seasonFor } from '@shared/season';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { reloadToLatestVersion } from '@web/lib/appUpdate';
 import { lazyWithRetry } from '@web/lib/lazyRetry';
-import { NUDGES, t } from '@shared/i18n';
+import { NUDGES, t, VIBES } from '@shared/i18n';
 import type {
   AvatarId,
   DoodleBoardId,
@@ -316,6 +316,7 @@ export function RoomView({
   const missedReplayTimerRef = useRef<number | null>(null);
   const prevLatestWhisperIdRef = useRef<string | null | undefined>(undefined);
   const prevLatestWallNoteIdRef = useRef<string | null | undefined>(undefined);
+  const prevLatestVibeChangeIdRef = useRef<string | null | undefined>(undefined);
   const seenWhisperBaselineRef = useRef<number>(loadRoomSeenState(roomId).lastWhisperAt ?? 0);
   const seenWallNoteBaselineRef = useRef<number>(loadRoomSeenState(roomId).lastWallNoteAt ?? 0);
   const [seenPhotoBaseline, setSeenPhotoBaseline] = useState<number>(
@@ -1010,6 +1011,44 @@ export function RoomView({
       setSeenPhotoBaseline((prev) => Math.max(prev, latestPartnerPhoto.createdAt));
     }
   }, [showPhotoModal, snapshot?.sillPhotos, selfId, roomId]);
+
+  // Gentle celebratory toast when either member upgrades or switches the nook's relationship vibe
+  useEffect(() => {
+    if (!snapshot || !selfId) return;
+    const latest = snapshot.vibeHistory?.[0] ?? null;
+    if (prevLatestVibeChangeIdRef.current === undefined) {
+      prevLatestVibeChangeIdRef.current = latest?.id ?? null;
+      return;
+    }
+    if (latest && latest.id !== prevLatestVibeChangeIdRef.current) {
+      prevLatestVibeChangeIdRef.current = latest.id;
+      if (Date.now() - latest.at < 60_000) {
+        const toMeta = VIBES.find((v) => v.id === latest.toVibe);
+        const toLabel = toMeta ? t(lang, toMeta.zh, toMeta.en) : latest.toVibe;
+        const graduated = latest.fromVibe === 'icebreaker';
+        const isSelf = latest.byId === selfId;
+        const msg = graduated
+          ? isSelf
+            ? t(lang, `✨ 已从初见破冰升级为「${toLabel}」啦`, `✨ Graduated from Icebreaker to “${toLabel}”`)
+            : t(
+                lang,
+                `✨ ${latest.byName} 将你们的角落升级为「${toLabel}」啦`,
+                `✨ ${latest.byName} upgraded your nook to “${toLabel}”`
+              )
+          : isSelf
+          ? t(lang, `✨ 已将角落氛围切换为「${toLabel}」`, `✨ Switched this nook to “${toLabel}”`)
+          : t(
+              lang,
+              `✨ ${latest.byName} 将角落氛围切换为「${toLabel}」`,
+              `✨ ${latest.byName} switched this nook to “${toLabel}”`
+            );
+        audioEngine.playGentleChime('reveal');
+        triggerHaptic([12, 24, 14]);
+        setArrivalToast(msg);
+        window.setTimeout(() => setArrivalToast((cur) => (cur === msg ? null : cur)), 4600);
+      }
+    }
+  }, [snapshot?.vibeHistory, selfId, lang]);
 
   useEffect(() => {
     if (!snapshot) return;

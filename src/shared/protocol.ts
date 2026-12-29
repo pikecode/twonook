@@ -2,6 +2,15 @@ export type Lang = 'zh' | 'en';
 
 export type RelationshipVibe = 'couple' | 'besties' | 'study' | 'justus' | 'icebreaker' | 'family';
 
+export interface VibeChangeEvent {
+  id: string;
+  fromVibe: RelationshipVibe;
+  toVibe: RelationshipVibe;
+  byId: string;
+  byName: string;
+  at: number;
+}
+
 export type PresenceState = 'active' | 'idle' | 'offline';
 
 export type AvatarId = 'cat' | 'rabbit' | 'bear' | 'cloud' | 'star' | 'teacup';
@@ -728,6 +737,8 @@ export interface RoomSnapshot {
   sillPhotos?: SillPhotoMeta[];
   /** Daily low-pressure honest check-in exchanges (masked server-side before both submit) */
   dailyExchanges?: DailyExchangeDay[];
+  /** Recent relationship vibe transitions (e.g. graduating from Icebreaker -> Couple/Besties) */
+  vibeHistory?: VibeChangeEvent[];
   /** Only in a push mutation response, for the requesting browser */
   pushSubscribed?: boolean;
 }

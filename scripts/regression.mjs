@@ -2649,6 +2649,77 @@ async function verifyV225DeepPresence() {
   console.log('✓ v2.25/v2.26 voice vinyl auth, live sill photo, fogged window, daily exchange & web push verified');
 }
 
+async function verifyVibeUpgradeCeremony() {
+  const host = await (
+    await post('rooms', { nickname: '阿北', avatar: 'cat', vibe: 'icebreaker' })
+  ).json();
+  const guest = {
+    roomId: host.roomId,
+    memberId: 'vibe' + crypto.randomUUID().replace(/-/g, '').slice(0, 12),
+    seatToken: crypto.randomUUID(),
+  };
+  const joinRes = await post(`rooms/${host.roomId}/join`, {
+    type: 'join',
+    memberId: guest.memberId,
+    seatToken: guest.seatToken,
+    newSeat: true,
+    nickname: '小南',
+    avatar: 'rabbit',
+  });
+  assert.equal(joinRes.status, 200);
+  const joined = await joinRes.json();
+  assert.equal(joined.snapshot.vibe, 'icebreaker');
+  assert.deepEqual(joined.snapshot.vibeHistory ?? [], []);
+
+  const action = async (who, message) => {
+    const res = await fetch(`${root}/api/rooms/${host.roomId}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Seat-Token': who.seatToken },
+      body: JSON.stringify({ memberId: who.memberId, message }),
+    });
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+
+  // Guest opens the room on mobile viewport so they receive the live upgrade ceremony
+  const p = await page();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto(root);
+  await p.evaluate(({ host, guest }) => {
+    localStorage.setItem(
+      'twonook:room-profile:v1:' + host.roomId,
+      JSON.stringify({ roomId: host.roomId, memberId: guest.memberId, seatToken: guest.seatToken, nickname: '小南', avatar: 'rabbit' })
+    );
+  }, { host, guest });
+  await p.goto(`${root}/r/${host.roomId}`);
+  await p.getByText('小南').first().waitFor();
+
+  // Host upgrades the nook from icebreaker -> couple
+  const upgraded = await action(host, { type: 'update_room_settings', vibe: 'couple' });
+  assert.equal(upgraded.snapshot.vibe, 'couple');
+  assert.equal(upgraded.snapshot.vibeHistory.length, 1);
+  assert.equal(upgraded.snapshot.vibeHistory[0].fromVibe, 'icebreaker');
+  assert.equal(upgraded.snapshot.vibeHistory[0].toVibe, 'couple');
+  assert.equal(upgraded.snapshot.vibeHistory[0].byId, host.memberId);
+  assert.equal(upgraded.snapshot.vibeHistory[0].byName, '阿北');
+
+  // Re-sending the same vibe must be idempotent (no duplicate milestone)
+  const sameVibe = await action(host, { type: 'update_room_settings', vibe: 'couple' });
+  assert.equal(sameVibe.snapshot.vibeHistory.length, 1);
+
+  // Guest sees the live celebratory toast
+  await p.getByText(/阿北 将你们的角落升级为「情侣日常」啦/).waitFor();
+
+  // MemoryTimeline records the relationship upgrade milestone
+  await tap(p, '记忆');
+  await p.getByText(/从「初见破冰」升级为「情侣日常」/).waitFor();
+  await p.getByText(/由 阿北 开启/).waitFor();
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  await p.context().close();
+  console.log('✓ relationship vibe upgrade ceremony (history, idempotency, live toast & MemoryTimeline) verified');
+}
+
 try {
   browser = await chromium.launch(
     process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }
@@ -2685,6 +2756,7 @@ try {
   await verifyV221EmailOtpAndKidPassphrase();
   await verifyLetterCorrespondenceReply();
   await verifyV225DeepPresence();
+  await verifyVibeUpgradeCeremony();
   if (process.argv.includes('--upgrade')) await acceleratedCleanup();
   assert.deepEqual(errors, []);
 } finally {

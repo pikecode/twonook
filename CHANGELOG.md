@@ -4,6 +4,13 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.27.5] - 2026-12-29（已上线）
+
+- **角落关系升级仪式与时光里程碑**（`src/shared/protocol.ts`、`src/worker/NookRoom.ts`、`src/web/components/RoomView.tsx`、`src/web/components/MemoryTimeline.tsx`）：
+  - 在 `update_room_settings` 实际切换关系氛围时，服务端将 `{ id, fromVibe, toVibe, byId, byName, at }` 持久化至房内 KV `vibe_history`（保留最近 12 条，同氛围重复提交幂等去重，零表迁移）；
+  - 双端实时响起柔和风铃与轻震动并展示顶栏升级提示（区分从「初见破冰」毕业升级与日常氛围切换，也区分本人操作与对方开启）；
+  - 「记忆 · 我们的时光」自动记录每次关系升级里程碑，同时导出纪念卡片使用不含昵称的隐私安全文案。
+
 ## [v2.27.4] - 2026-12-29（已上线）
 
 - **彻底根除发版后旧哈希静态资源被缓存投毒的问题**：将 `wrangler.jsonc` 的 `not_found_handling` 调整为 `"none"`（不改 DO 迁移），在 `src/worker/index.ts` 中对缺失/已下线的 `/assets/*` 明确返回 `404 + Cache-Control: no-store`（彻底阻止此前 `single-page-application` + `/assets/* immutable` 规则把缺失旧 JS 包装成 `200 text/html` 并被边缘/浏览器缓存 1 年的线上致命隐患），同时保持有效静态资源零 Worker 费用直出及 `/admin/feedback` 等 SPA 路由正常返回 `no-store` HTML。

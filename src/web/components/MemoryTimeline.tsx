@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ChevronRight, Image, Leaf } from 'lucide-react';
 import type { Lang, RoomSnapshot } from '@shared/protocol';
-import { t } from '@shared/i18n';
+import { t, VIBES } from '@shared/i18n';
 import { resolveQuizPack } from '@shared/quizzes';
 import type { ExportedPolaroid } from '@web/lib/polaroidExport';
 
@@ -123,6 +123,25 @@ function eventsFor(room: RoomSnapshot, selfId: string | undefined, lang: Lang): 
         ? `「${note.caption}」`
         : undefined,
       jumpTo: 'play-free',
+    });
+  }
+
+  for (const vc of room.vibeHistory ?? []) {
+    const fromMeta = VIBES.find((v) => v.id === vc.fromVibe);
+    const toMeta = VIBES.find((v) => v.id === vc.toVibe);
+    const fromLabel = fromMeta ? t(lang, fromMeta.zh, fromMeta.en) : vc.fromVibe;
+    const toLabel = toMeta ? t(lang, toMeta.zh, toMeta.en) : vc.toVibe;
+    const graduated = vc.fromVibe === 'icebreaker';
+    events.push({
+      at: vc.at,
+      category: 'milestone',
+      label: graduated
+        ? t(lang, `✨ 从「${fromLabel}」升级为「${toLabel}」`, `✨ Graduated from ${fromLabel} to ${toLabel}`)
+        : t(lang, `✨ 角落氛围切换为「${toLabel}」`, `✨ Switched nook vibe to ${toLabel}`),
+      cardLabel: graduated
+        ? t(lang, '这段关系迈进了新阶段', 'Entered a new chapter together')
+        : t(lang, '换了一种新的相处氛围', 'Refreshed our nook vibe'),
+      detail: vc.byName ? t(lang, `由 ${vc.byName} 开启`, `Updated by ${vc.byName}`) : undefined,
     });
   }
 
