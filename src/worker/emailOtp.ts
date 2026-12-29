@@ -227,6 +227,7 @@ export async function sendResendOtpEmail(params: {
         html,
         text,
       }),
+      signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) {
       console.error('[emailOtp] Resend API error:', res.status, await res.text().catch(() => ''));

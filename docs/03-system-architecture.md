@@ -1,5 +1,12 @@
 # TwoNook 系统设计与全栈架构手册
 
+## 2026-12-29 性能与安全加固补充
+
+- **首屏与进房分包瘦身**：`APP_VERSION` 独立拆至 `src/shared/version.ts`（`src/shared/changelog.ts` 保留重导出），`RoomModals.tsx` 懒加载 `ChangelogModal`，将 ~60 kB 历史更新日志移出首屏入口（`index-*.js` 从 `99.28 kB / 43.52 kB gzip` 降至 `42.37 kB / 16.87 kB gzip`）；`RoomView.tsx` 改为点击时动态加载 `polaroidExport.ts`，且 `polaroidExport.ts` 解除对 `@shared/prompts` 的静态依赖，进房首屏不再预载 `89 kB` 出图与全量题库。
+- **DO KV 内存缓存与广播共享快照**：`NookRoom` 新增实例级 `kvRawCache`（缓存 JSON 原文保持零别名语义、在 `setKV` / `deleteKV` / `clearExpiredRoom` 同步维护），将稳态 KV 读取降为 0 次 SQLite 查询；`broadcastSnapshots()` 通过 `buildSharedSnapshotBase()` 在双人广播中复用共享状态查询，再按 `viewerId` 独立脱敏。
+- **安全头、请求体上限与外发超时**：`public/_headers` 与 Worker HTML 响应补齐 `X-Content-Type-Options: nosniff`、`Referrer-Policy: strict-origin-when-cross-origin`、`X-Frame-Options: DENY`，媒体下载接口附加 `Content-Security-Policy: default-src 'none'; sandbox`；网关对 `/reclaim`、`/join`、`/push/*`（64 KB）、`/action`（128 KB）与 `/media/*`（320 KB）强制 `413` 请求体上限；`isValidPushSubscription` 拦截自有域、本地/内网主机、裸 IP、URL 凭据与非 443 端口；Web Push（8s）与 Resend OTP（10s）均补齐 `AbortSignal.timeout`。
+- **实景照弱网重试**：`SillPhotoModal.tsx` 在拉图失败时清除已请求标记并展示「点击重试」按钮，避免瞬时网络抖动导致永久占位。
+
 ## v2.27.1 节日规则
 
 - `src/shared/season.ts` 复用每日一签的北京时间日历。Worker 用当前时间生成快照，客户端用快照的 `serverNow` 计算同一季节和年份。已有复合版本号包含日期，跨日后的下一次心跳或轮询会刷新房间。
@@ -89,53 +96,90 @@ twonook/
 ├── public/                     # PWA manifest、_headers、sw.js、图标与 og-card.png
 └── src/
     ├── shared/                 # 前后端共享的纯 TypeScript 领域层（零浏览器/Node 依赖）
+    │   ├── version.ts          # 轻量版本号单一事实来源（避免首屏引入完整 changelog）
     │   ├── protocol.ts         # 全部 HTTP DTO、RoomSnapshot、WS Client/Server 消息契约
-    │   ├── i18n.ts             # 中英双语工具 t()、5 种氛围、13 种分场景微碰、10 条音轨、无链接口令格式化
-    │   ├── prompts.ts          # 7 大题包共 124 道双语盲答题（含 3 阶破冰救场题 24 题 & 圣诞限定）
-    │   ├── quizzes.ts          # 9 套主题共 45 题「30 秒默契 5 连测」（含初见破冰 5 连测）
-    │   ├── pictionaryWords.ts  # 44 词双语你画我猜题库
+    │   ├── i18n.ts             # 中英双语工具 t()、6 种氛围、14 种分场景微碰、10 条音轨、无链接口令格式化
+    │   ├── prompts.ts          # 盲答题库（含 3 阶破冰、亲子、圣诞/新年限定）
+    │   ├── quizzes.ts          # 默契 5 连测题库（含初见破冰、亲子、圣诞/新年限定）
+    │   ├── pictionaryWords.ts  # 双语你画我猜词库与模糊命中判定
+    │   ├── love36.ts           # 36 个亲密对话问题（3 阶段 × 12 题）
     │   ├── dailyContent.ts     # 每日窗台一签 & 共享小猫装扮/语录
-    │   ├── changelog.ts        # 站内「最近更新」弹窗数据源（与 CHANGELOG.md 同步）
+    │   ├── dailyExchange.ts    # 每日一句问答与服务端未双锁脱敏
+    │   ├── capsule.ts          # 慢递信/即时回信状态与待回应判定
+    │   ├── care.ts             # 共同在线时长、开心储蓄罐与双方自愿和好状态机
+    │   ├── milestones.ts       # 陪伴里程碑与纪念日自动派生
+    │   ├── personalKey.ts      # 个人钥匙/专属名/邮箱验证码/儿童暗号校验规则
+    │   ├── presence.ts         # 3 档诚实在场态（offline / idle / active）
+    │   ├── returnWindow.ts     # UTC+8 自然日 20–48h 与 D7 完整观察期判定
+    │   ├── season.ts           # 北京时间圣诞/新年节日日历与房间开关解析
+    │   ├── changelog.ts        # 站内「最近更新」弹窗数据源（重导出 APP_VERSION）
     │   ├── windowsill.ts       # 10 阶治愈窗台小物定义与静默解锁门槛
     │   └── safety.ts           # 亮灯走廊公开文本风控（拦截外链/微信/QQ/手机号/引流）
     │
     ├── worker/                 # Cloudflare Workers + Durable Objects 后端
-    │   ├── index.ts            # HTTP/WS 路由网关、动态 OG 注入、云端角落簿路由、管理员鉴权
-    │   └── NookRoom.ts         # Durable Object 核心实现（SQLite、WS Hibernation、房间/走廊/反馈/角落簿逻辑）
+    │   ├── index.ts            # HTTP/WS 路由网关、安全头、请求体上限、动态 OG 注入、管理员鉴权
+    │   ├── NookRoom.ts         # Durable Object 核心实现（SQLite + KV 缓存、WS Hibernation、房间/媒体/推送）
+    │   ├── personalKey.ts      # 个人钥匙（密码/通行密钥/恢复卡/邮箱绑定/多设备撤销）
+    │   ├── emailOtp.ts         # 邮箱 6 位 OTP 索引 DO 与 Resend 发送（10s 超时）
+    │   ├── webPush.ts          # RFC 8291 aes128gcm 加密、RFC 8292 VAPID 签发与端点安全校验
+    │   ├── roomPush.ts         # 按设备归属筛选推送目标与脱敏锁屏文案
+    │   ├── hallwayFeedback.ts  # 亮灯走廊、用户反馈与匿名漏斗统计（__hallway_registry__ / __feedback_inbox__）
+    │   ├── roomGames.ts        # 五子棋四向判胜与纸条墙笔触裁剪
+    │   ├── roomMetrics.ts      # 分氛围成熟队列统计聚合
+    │   ├── vault.ts            # 旧版云端角落簿合并与旧座位核验
+    │   ├── seat.ts             # 座位凭据格式校验
+    │   └── fields.ts           # 共享文本截断与头像白名单
     │
     └── web/                    # React 19 + Tailwind v4 前端 SPA
-        ├── App.tsx             # 客户端路由（/、/r/:id、/admin/feedback）、主题与语言状态
-        ├── main.tsx            # 应用挂载 + 生产 HTTPS 注册轻量 sw.js
+        ├── App.tsx             # 客户端路由（/、/r/:id、/admin/feedback）、版本更新条、主题与语言状态
+        ├── main.tsx            # 应用挂载、错误边界 + 生产 HTTPS 注册轻量 sw.js
         ├── index.css           # 语义色令牌（日/夜高对比度）、latin 打包字体、GPU 动画关键帧
         ├── lib/
-        │   ├── useNookSocket.ts   # 双通道实时 Hook（复用预热 Promise + HTTP/2 秒开 + WSS 升级）
-        │   ├── audioEngine.ts     # AudioEngine v2（10 音轨 32kHz PCM WAV + <audio> 锁屏保活）
-        │   ├── polaroidExport.ts  # 1080×1440 拍立得、5 连测战报、灵魂画手鉴定书、五子棋奖状、二维码卡
-        │   └── storage.ts         # 本机多角落列表、房间级独立座位凭据、云端同步状态与跨标签页对齐
+        │   ├── useNookSocket.ts    # 双通道实时 Hook（复用预热 Promise + HTTP/2 秒开 + WSS 升级）
+        │   ├── audioEngine.ts      # AudioEngine v2（锁屏保活 + 录音模式切换 + 短音效限幅）
+        │   ├── audioTracks.ts      # 10 条 32kHz 立体声 PCM 离线合成音轨生成器
+        │   ├── polaroidExport.ts   # 按需加载的 1080×1440 Canvas 2D 拍立得/战报/奖状/邀请卡导出
+        │   ├── storage.ts          # 本机多角落列表、房间级独立座位凭据、云端同步与跨标签页对齐
+        │   ├── personalSync.ts     # 个人钥匙多设备同步与分批关联客户端
+        │   ├── webPushClient.ts    # 浏览器推送权限、订阅同步与本机/全设备退订
+        │   ├── mediaPermissions.ts # 跨浏览器（微信/Safari/Chrome）麦克风与相机权限引导
+        │   ├── recordingSession.ts # 录音异步授权取消与延迟流释放控制
+        │   ├── pwaInstall.ts       # 添加到主屏幕分平台指引与桌面角标管理
+        │   ├── appUpdate.ts        # 静默版本检查与清缓存穿透重载
+        │   └── calendarExport.ts   # 慢递信与纪念日 RFC 5545 `.ics` 日历导出
         └── components/
-            ├── LandingView.tsx         # 首页（「点亮新角落 / 输房号进入」双模式、初见破冰 CTA、亮灯走廊、多角落）
-            ├── JoinRoomView.tsx        # 受邀入房页（已封存 5 题剧透、随个代号、隐私安心条、严格验证回座）
+            ├── LandingView.tsx         # 首页（新/老用户分流、建房/输房号进入、亮灯走廊、多角落）
+            ├── JoinRoomView.tsx        # 受邀入房页（已封存挑战剧透、随个代号、严格验证回座）
             ├── RoomView.tsx            # 双人房主容器（顶栏、窗台、4-Tab 懒加载+保活、离线补播、弹窗）
-            ├── WindowsillStage.tsx     # 10 阶窗台 SVG 主舞台、3 套窗景、圣诞装扮、第 1 天活小猫、全小物点击
-            ├── SoloConnectCard.tsx     # 1 人房破冰先答 5 题引导 + 带链接 / 无链接房号 / 二维码图 3 路分享
-            ├── IcebreakerFlowCard.tsx  # 初见破冰双人房 3 步引导 + 3 阶防冷场救场盲盒 + 一键升级熟人氛围
+            ├── WindowsillStage.tsx     # 10 阶窗台 SVG 主舞台、6 套窗景、圣诞/新年装扮、雾窗涂抹与互动小物
+            ├── SoloConnectCard.tsx     # 1 人房先埋悬念引导 + 带链接 / 无链接房号 / 二维码图 3 路分享
+            ├── IcebreakerFlowCard.tsx  # 初见破冰双人房 3 步引导 + 3 阶救场盲盒 + 一键升级熟人氛围
             ├── NextActionBanner.tsx    # 窗台页单行「现在最值得做的一步」上下文引导条
             ├── QuietPresencePanel.tsx  # 窗台页陪伴核心（分场景微碰、1 行折叠音轨条、离线留言条）
-            ├── BlindPromptPanel.tsx    # 一起玩核心（5 连测 + 单题盲盒翻牌 + 一键仅复制问题）
-            ├── SyncQuizPanel.tsx       # 30 秒默契 5 连测（9 题包、历史战报存档、测完防冷场追问桥）
-            ├── DoodleWallPanel.tsx     # 一起玩（你画我猜独立画布 + 手机防误触自由画板 + 钉子板）
-            ├── GomokuPanel.tsx         # 一起玩（不限时 11×11 温柔五子棋 + 获胜自动钉奖牌 + 奖状导出）
-            ├── WellnessCompanionCard.tsx # 自律 Tab（同步跑步/散步/骑行/健身跳操节拍陪伴 + 健康饮食打卡）
+            ├── SillVoiceModal.tsx      # 窗台黑胶留声机（15 秒实时声波录音、试听、可取消授权）
+            ├── SillPhotoModal.tsx      # 此刻的窗外实景拍立得（端侧压缩、鉴权拉图与失败重试）
+            ├── DailyExchangeCard.tsx   # 每日一句双人盲写互换
+            ├── BlindPromptPanel.tsx    # 一起玩（5 连测 + 单题盲盒翻牌 + 仅复制问题）
+            ├── SyncQuizPanel.tsx       # 30 秒默契 5 连测（含往期战报归档与追问桥）
+            ├── Love36Panel.tsx         # 36 问深聊模式（双锁揭晓与拍立得导出）
+            ├── DoodleWallPanel.tsx     # 一起玩（你画我猜独立画布 + 防误触自由画板 + 钉子板）
+            ├── GomokuPanel.tsx         # 一起玩（11×11 温柔五子棋 + 获胜自动钉奖牌 + 奖状导出）
+            ├── WellnessCompanionCard.tsx # 自律 Tab（同步运动/冥想/自定义时长 + 健康饮食）
             ├── FocusTimerCard.tsx      # 自律 Tab（15/25/45m 同屏专注钟）
-            ├── DailyFortuneCard.tsx    # 记忆 Tab（每日窗台一签）
+            ├── CareCorner.tsx          # 记忆 Tab（开心储蓄罐 + 双方自愿和好流程）
+            ├── DailyFortuneCard.tsx    # 窗台/记忆（每日窗台一签与站内邀请）
             ├── BucketListCard.tsx      # 记忆 Tab（一起想做的小事清单）
-            ├── TimeCapsuleCard.tsx     # 记忆 Tab（窗台慢递信 1/3/7/30 天时间胶囊）
-            ├── SyncHoldOrb.tsx         # 记忆 Tab（双人同时按住 3 秒流星烟花）
-            ├── NookVaultModal.tsx      # 免注册云端角落簿（专属别名 + 数字密码 / 8 位恢复码 / 备份二维码）
-            ├── InviteShareModal.tsx    # 全平台分享弹窗（带链接 / 防屏蔽无链接房号版 / 破冰二维码图）
+            ├── GiftWishlistCard.tsx    # 记忆 Tab（秘密心愿单与双向礼物交换）
+            ├── TimeCapsuleCard.tsx     # 记忆 Tab（即时/慢递往来书信与 `.ics` 提醒）
+            ├── PolaroidGalleryWall.tsx # 记忆 Tab（图文拍立得纪念墙与游标分页）
+            ├── MemoryTimeline.tsx      # 记忆 Tab（共同记忆时间线与时光卡）
+            ├── SyncHoldOrb.tsx         # 双人同时按住 3 秒烟花/流星/初雪触发球
+            ├── PersonalKeyModal.tsx    # 个人钥匙（邮箱 6 位验证码 / 专属名与密码 / 通行密钥 / 恢复卡）
+            ├── NookVaultModal.tsx      # 兼容旧版云端角落簿与恢复预览
+            ├── InviteShareModal.tsx    # 全平台分享弹窗（带链接 / 防屏蔽无链接房号版 / 二维码图）
             ├── PolaroidPreviewModal.tsx# 拍立得预览弹窗（微信长按存图 / 原生分享 / 下载）
-            ├── RoomModals.tsx          # 房间设置（外观/氛围切换/4 位个人座位码/锁定）与记忆标本抽屉
-            ├── ChangelogModal.tsx      # 版本更新日志弹窗
+            ├── RoomModals.tsx          # 房间设置（外观/氛围/设备推送/4 位个人座位码/版本检查）与记忆标本
+            ├── ChangelogModal.tsx      # 懒加载版本更新日志弹窗
             └── ModalDialog.tsx         # 统一无障碍弹窗基座（焦点陷阱、Esc 关闭、安全区）
 ```
 

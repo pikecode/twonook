@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { APP_VERSION } from '@shared/changelog';
+import { APP_VERSION } from '@shared/version';
 
 const CHECK_THROTTLE_MS = 10 * 60 * 1000;
 

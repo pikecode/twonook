@@ -20,7 +20,7 @@ import { getUnlockedStageIndex, WINDOWSILL_MILESTONES } from '@shared/windowsill
 import { computeCompanionMilestones, evaluateAnniversaries } from '@shared/milestones';
 import { getTodayKey } from '@shared/dailyContent';
 import { audioEngine } from '@web/lib/audioEngine';
-import { generateAnniversaryPolaroid, type ExportedPolaroid } from '@web/lib/polaroidExport';
+import type { ExportedPolaroid } from '@web/lib/polaroidExport';
 import {
   backupRecoveredSeat,
   loadVaultCode,
@@ -2283,18 +2283,22 @@ export function RoomView({
                   <button
                     type="button"
                     onClick={() => {
-                      const card = generateAnniversaryPolaroid({
-                        title: t(lang, todayCelebrations[0].titleZh, todayCelebrations[0].titleEn),
-                        subtitle: t(lang, todayCelebrations[0].subtitleZh, todayCelebrations[0].subtitleEn),
-                        date: todayCelebrations[0].date,
-                        daysTogether: companionMilestones.daysTogether,
-                        memberAName: selfMember.nickname,
-                        memberAAvatar: selfMember.avatar,
-                        memberBName: partnerMember.nickname,
-                        memberBAvatar: partnerMember.avatar,
-                        lang,
+                      const celebration = todayCelebrations[0];
+                      if (!celebration) return;
+                      void import('@web/lib/polaroidExport').then(({ generateAnniversaryPolaroid }) => {
+                        const card = generateAnniversaryPolaroid({
+                          title: t(lang, celebration.titleZh, celebration.titleEn),
+                          subtitle: t(lang, celebration.subtitleZh, celebration.subtitleEn),
+                          date: celebration.date,
+                          daysTogether: companionMilestones.daysTogether,
+                          memberAName: selfMember.nickname,
+                          memberAAvatar: selfMember.avatar,
+                          memberBName: partnerMember.nickname,
+                          memberBAvatar: partnerMember.avatar,
+                          lang,
+                        });
+                        if (card) setPolaroidPreview(card);
                       });
-                      if (card) setPolaroidPreview(card);
                     }}
                     className="min-h-[36px] px-3 rounded-xl text-xs font-semibold cursor-pointer"
                     style={{ backgroundColor: 'var(--bg-card)', color: 'var(--terracotta)' }}

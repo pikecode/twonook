@@ -1,5 +1,5 @@
 import { isSession, PERSONAL_ROOM_LIMIT } from '@shared/personalKey';
-import { APP_VERSION } from '@shared/changelog';
+import { APP_VERSION } from '@shared/version';
 import type { AvatarId, Lang, VaultRoomEntry, VaultSyncResponse } from '@shared/protocol';
 
 export interface LocalProfile {

@@ -98,6 +98,8 @@ export function SillPhotoModal({
 }: SillPhotoModalProps) {
   const [selectedId, setSelectedId] = useState<string | null>(photos[0]?.id ?? null);
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
+  const [failedIds, setFailedIds] = useState<Record<string, boolean>>({});
+  const [retryTick, setRetryTick] = useState(0);
   const [draft, setDraft] = useState<{ dataBase64: string; mimeType: string; previewUrl: string } | null>(null);
   const [caption, setCaption] = useState('');
   const [uploading, setUploading] = useState(false);
@@ -121,7 +123,7 @@ export function SillPhotoModal({
   useEffect(() => {
     let cancelled = false;
     for (const p of photos) {
-      if (fetchedIdsRef.current.has(p.id)) continue;
+      if (fetchedIdsRef.current.has(p.id) || photoUrls[p.id]) continue;
       fetchedIdsRef.current.add(p.id);
       void (async () => {
         try {
@@ -129,24 +131,47 @@ export function SillPhotoModal({
             `/api/rooms/${encodeURIComponent(roomId)}/media/${encodeURIComponent(p.id)}?memberId=${encodeURIComponent(selfId)}`,
             { headers: { 'X-Seat-Token': seatToken ?? '' } }
           );
-          if (!res.ok) return;
+          if (!res.ok) {
+            fetchedIdsRef.current.delete(p.id);
+            if (!cancelled) setFailedIds((prev) => ({ ...prev, [p.id]: true }));
+            return;
+          }
           const blob = await res.blob();
           const url = URL.createObjectURL(blob);
           if (cancelled) {
             URL.revokeObjectURL(url);
+            fetchedIdsRef.current.delete(p.id);
             return;
           }
           createdUrlsRef.current.push(url);
+          setFailedIds((prev) => {
+            if (!prev[p.id]) return prev;
+            const next = { ...prev };
+            delete next[p.id];
+            return next;
+          });
           setPhotoUrls((prev) => ({ ...prev, [p.id]: url }));
         } catch {
-          // ignore transient fetch failure
+          fetchedIdsRef.current.delete(p.id);
+          if (!cancelled) setFailedIds((prev) => ({ ...prev, [p.id]: true }));
         }
       })();
     }
     return () => {
       cancelled = true;
     };
-  }, [photos, roomId, selfId, seatToken]);
+  }, [photos, roomId, selfId, seatToken, retryTick]);
+
+  const handleRetryPhoto = (photoId: string) => {
+    fetchedIdsRef.current.delete(photoId);
+    setFailedIds((prev) => {
+      if (!prev[photoId]) return prev;
+      const next = { ...prev };
+      delete next[photoId];
+      return next;
+    });
+    setRetryTick((n) => n + 1);
+  };
 
   useEffect(() => {
     return () => {
@@ -347,6 +372,20 @@ export function SillPhotoModal({
                     alt={activePhoto.caption || t(lang, '窗台实景拍立得', 'Windowsill Polaroid')}
                     className="w-full h-full object-cover"
                   />
+                ) : failedIds[activePhoto.id] ? (
+                  <div className="flex flex-col items-center gap-2 px-4 text-center">
+                    <span className="text-xs" style={{ color: '#7A7267' }}>
+                      {t(lang, '这张照片暂时没加载出来', 'Could not load this photo')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRetryPhoto(activePhoto.id)}
+                      className="min-h-[36px] px-3.5 rounded-full text-xs font-semibold cursor-pointer"
+                      style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                    >
+                      {t(lang, '点击重试', 'Retry')}
+                    </button>
+                  </div>
                 ) : (
                   <span className="text-xs" style={{ color: '#7A7267' }}>
                     {t(lang, '正在显影…', 'Developing photo...')}

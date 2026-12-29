@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.27.2';
+export { APP_VERSION } from './version';
 
 export interface ChangelogRelease {
   version: string;

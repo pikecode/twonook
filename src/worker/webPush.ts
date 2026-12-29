@@ -113,6 +113,23 @@ export function isValidPushSubscription(input: unknown): input is PushSubscripti
     return false;
   }
   if (parsed.protocol !== 'https:') return false;
+  if (parsed.username || parsed.password) return false;
+  if (parsed.port && parsed.port !== '443') return false;
+  const host = parsed.hostname.toLowerCase();
+  if (
+    !host ||
+    !host.includes('.') ||
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === 'twonook.com' ||
+    host.endsWith('.twonook.com') ||
+    /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) ||
+    host.startsWith('[')
+  ) {
+    return false;
+  }
   if (!sub.keys || typeof sub.keys !== 'object') return false;
   if (typeof sub.keys.p256dh !== 'string' || typeof sub.keys.auth !== 'string') return false;
   try {
@@ -275,6 +292,7 @@ export async function sendWebPush(
         Urgency: 'normal',
       },
       body: toArrayBuffer(bodyBytes),
+      signal: AbortSignal.timeout(8_000),
     });
     return {
       ok: res.status >= 200 && res.status < 300,

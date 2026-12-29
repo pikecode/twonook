@@ -285,6 +285,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
   private lastPushByKey = new Map<string, number>();
   private stateSeq = 0;
   private lastBroadcastRev?: string;
+  private kvRawCache: Map<string, string> | null = null;
 
   // Allocate a fresh monotonically ordered epoch once per wake, without a write per stroke.
   private get revision(): number {
@@ -315,8 +316,8 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
 
   private issueToken(id: string, token: string): void {
     this.prunePush(id);
-    this.sql.exec('DELETE FROM kv WHERE key = ?', `access:${id}`);
-    this.sql.exec('DELETE FROM kv WHERE key = ?', `legacy_vault_claim:${id}`);
+    this.deleteKV(`access:${id}`);
+    this.deleteKV(`legacy_vault_claim:${id}`);
     this.setKV(`seat:${id}`, token);
     for (const ws of this.ctx.getWebSockets()) {
       const att = ws.deserializeAttachment() as WsAttachment | null;
@@ -515,11 +516,22 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
     );
   }
 
+  private ensureKvCache(): Map<string, string> {
+    if (!this.kvRawCache) {
+      const cache = new Map<string, string>();
+      for (const row of this.sql.exec<{ key: string; value: string }>('SELECT key, value FROM kv')) {
+        cache.set(row.key, row.value);
+      }
+      this.kvRawCache = cache;
+    }
+    return this.kvRawCache;
+  }
+
   private getKV<T>(key: string): T | null {
-    const rows = [...this.sql.exec<{ value: string }>('SELECT value FROM kv WHERE key = ?', key)];
-    if (rows.length === 0) return null;
+    const raw = this.ensureKvCache().get(key);
+    if (raw === undefined) return null;
     try {
-      return JSON.parse(rows[0].value) as T;
+      return JSON.parse(raw) as T;
     } catch {
       return null;
     }
@@ -529,18 +541,25 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
   private getVaultRecord<T extends { updatedAt: number }>(key: 'vault' | 'vault_alias'): T | null {
     const record = this.getKV<T>(key);
     if (record && record.updatedAt + NINETY_DAYS_MS * 2 <= Date.now()) {
-      this.sql.exec('DELETE FROM kv WHERE key = ?', key);
+      this.deleteKV(key);
       return null;
     }
     return record;
   }
 
   private setKV(key: string, value: unknown): void {
+    const json = JSON.stringify(value);
     this.sql.exec(
       'INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
       key,
-      JSON.stringify(value)
+      json
     );
+    if (this.kvRawCache) this.kvRawCache.set(key, json);
+  }
+
+  private deleteKV(key: string): void {
+    this.sql.exec('DELETE FROM kv WHERE key = ?', key);
+    if (this.kvRawCache) this.kvRawCache.delete(key);
   }
 
   private getMeta(): RoomMetaStored | null {
@@ -601,12 +620,17 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
     return raw && VALID_DOODLE_TEMPLATES.has(raw) ? raw : 'blank';
   }
 
-  private getTimeCapsulesFor(viewerId: string, now: number): TimeCapsule[] {
-    const rows = [
-      ...this.sql.exec<{ data: string }>(
-        'SELECT data FROM time_capsules ORDER BY created_at DESC LIMIT 12'
-      ),
-    ];
+  private getTimeCapsulesFor(
+    viewerId: string,
+    now: number,
+    preloadedRows?: { data: string }[]
+  ): TimeCapsule[] {
+    const rows =
+      preloadedRows ?? [
+        ...this.sql.exec<{ data: string }>(
+          'SELECT data FROM time_capsules ORDER BY created_at DESC LIMIT 12'
+        ),
+      ];
     return rows
       .map((r): TimeCapsule | null => {
         try {
@@ -1005,21 +1029,145 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
     return `${this.revision}:${onlineKey}:${focus.active ? 1 : 0}:${unlockedCapsules}:${holdKey}:${workout}:${today.dateKey}:${Math.floor(today.seconds/60)}`;
   }
 
-  private buildSnapshotFor(viewerId: string): RoomSnapshot | null {
+  private buildSharedSnapshotBase(now: number) {
     const meta = this.getMeta();
     if (!meta) return null;
-
-    const now = Date.now();
     const memberRows = this.getMemberRowsWithCodes();
+    const focus = this.getFocus();
+    const capsuleRows = [
+      ...this.sql.exec<{ data: string }>(
+        'SELECT data FROM time_capsules ORDER BY created_at DESC LIMIT 12'
+      ),
+    ];
+    const promptHistory = this.getPromptHistory();
+    const seenPromptIds = this.getSeenPromptIds(promptHistory);
+    const festiveTheme = roomTheme(seasonFor(now).season, meta.festiveTheme);
+    const storedCat = this.getKV<CatCompanionState>('cat_companion');
+    const catCompanion: CatCompanionState = storedCat ?? {
+      name: '年糕',
+      accessory: festiveTheme === 'christmas' ? 'santa' : 'none',
+      treatCount: 0,
+    };
+    if (festiveTheme !== 'christmas' && catCompanion.accessory === 'santa') {
+      catCompanion.accessory = 'none';
+    }
+    const todayKey = getTodayKey(now);
+    const storedFortune = this.getKV<DailyFortuneState>('daily_fortune');
+    const dailyFortune: DailyFortuneState =
+      storedFortune && storedFortune.dateKey === todayKey
+        ? storedFortune
+        : { dateKey: todayKey, drawnByIds: [] };
+    const plainMembers = memberRows.map(({ member }) => member);
+
+    return {
+      meta,
+      now,
+      memberRows,
+      focus,
+      capsuleRows,
+      rawRound: this.getPromptRound(),
+      rawQuiz: this.getKV<QuizRoundState>('quiz_round'),
+      rawPic: this.getKV<PictionaryState>('pictionary'),
+      gomoku: this.getKV<GomokuState>('gomoku'),
+      festiveTheme,
+      catCompanion,
+      dailyFortune,
+      promptHistory,
+      seenPromptIds,
+      metDate: this.getKV<string>('met_date') ?? null,
+      rawGifts: this.getGiftWishlist(),
+      rawLove36: this.getLove36(),
+      allowSeatCorrection: this.getKV<boolean>('allow_seat_correction') === true,
+      soundscape: this.getSoundscape(now),
+      doodleStrokes: this.getDoodleStrokes(),
+      pictionaryStrokes: this.getPictionaryStrokes(),
+      doodleTemplate: this.getDoodleTemplate(),
+      wallNotes: this.getWallNotes(16),
+      wallNoteTotalCount: this.getWallNoteCount(),
+      wallVersion: this.getKV<number>('wall_version') ?? 0,
+      whispers: this.getWhispers(),
+      recentNudge: this.getRecentNudge(now),
+      recentCatPet: this.getRecentCatPet(),
+      recentSillPoke: this.getRecentSillPoke(),
+      christmasApple: festiveTheme === 'christmas' ? this.getKV<ChristmasAppleState>('christmas_apple') : null,
+      quizHistory: this.getQuizHistory(),
+      seenQuizQuestionIds: this.getSeenQuizQuestionIds(),
+      care: this.getKV<CareState>('care') ?? emptyCare(),
+      todayTogether: this.todayTogether(plainMembers, now),
+      bucketList: this.getBucketList(),
+      syncHold: this.getSyncHoldState(now),
+      workoutSession: this.getWorkoutSession(now),
+      workoutLogs: this.getWorkoutLogs(),
+      mealLogs: this.getMealLogs(),
+      anniversaries: this.getAnniversaries(),
+      giftExchange: this.getGiftExchange(),
+      sillVoices: this.getSillVoices(),
+      sillPhotos: this.getSillPhotos(),
+      rawDailyExchanges: this.getDailyExchanges(),
+    };
+  }
+
+  private buildSnapshotFor(
+    viewerId: string,
+    preloaded?: ReturnType<NookRoom['buildSharedSnapshotBase']>
+  ): RoomSnapshot | null {
+    const base = preloaded ?? this.buildSharedSnapshotBase(Date.now());
+    if (!base) return null;
+
+    const {
+      meta,
+      now,
+      memberRows,
+      focus,
+      capsuleRows,
+      rawRound,
+      rawQuiz,
+      rawPic,
+      gomoku,
+      festiveTheme,
+      catCompanion,
+      dailyFortune,
+      promptHistory,
+      seenPromptIds,
+      metDate,
+      rawGifts,
+      rawLove36,
+      allowSeatCorrection,
+      soundscape,
+      doodleStrokes,
+      pictionaryStrokes,
+      doodleTemplate,
+      wallNotes,
+      wallNoteTotalCount,
+      wallVersion,
+      whispers,
+      recentNudge,
+      recentCatPet,
+      recentSillPoke,
+      christmasApple,
+      quizHistory,
+      seenQuizQuestionIds,
+      care,
+      todayTogether,
+      bucketList,
+      syncHold,
+      workoutSession,
+      workoutLogs,
+      mealLogs,
+      anniversaries,
+      giftExchange,
+      sillVoices,
+      sillPhotos,
+      rawDailyExchanges,
+    } = base;
+
     const members: RoomMember[] = memberRows.map(({ member, seatCode }) =>
       member.id === viewerId ? { ...member, seatCode } : member
     );
-    const focus = this.getFocus();
-    const timeCapsules = this.getTimeCapsulesFor(viewerId, now);
+    const timeCapsules = this.getTimeCapsulesFor(viewerId, now, capsuleRows);
     const unlockedCount = countUnlockedCapsuleEntries(timeCapsules);
     const rev = this.computeRev(members, focus, unlockedCount);
 
-    const rawRound = this.getPromptRound();
     let promptRound: PromptRoundState | null = null;
     if (rawRound) {
       if (rawRound.revealed) {
@@ -1038,7 +1186,6 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
     }
 
     // Strictly mask 5-round quiz picks before both members finish!
-    const rawQuiz = this.getKV<QuizRoundState>('quiz_round');
     let quizRound: QuizRoundState | null = null;
     if (rawQuiz) {
       if (rawQuiz.revealed) {
@@ -1056,7 +1203,6 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
     }
 
     // Strictly mask Pictionary secret word from the guesser until solved!
-    const rawPic = this.getKV<PictionaryState>('pictionary');
     let pictionary: PictionaryState | null = null;
     if (rawPic) {
       const canSeeWord = rawPic.drawerId === viewerId || rawPic.solved || !rawPic.active;
@@ -1069,31 +1215,6 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       };
     }
 
-    const gomoku = this.getKV<GomokuState>('gomoku');
-
-    const storedCat = this.getKV<CatCompanionState>('cat_companion');
-    const festiveTheme = roomTheme(seasonFor(now).season, meta.festiveTheme);
-    const catCompanion: CatCompanionState = storedCat ?? {
-      name: '年糕',
-      accessory: festiveTheme === 'christmas' ? 'santa' : 'none',
-      treatCount: 0,
-    };
-    if (festiveTheme !== 'christmas' && catCompanion.accessory === 'santa') {
-      catCompanion.accessory = 'none';
-    }
-
-    const todayKey = getTodayKey(now);
-    const storedFortune = this.getKV<DailyFortuneState>('daily_fortune');
-    const dailyFortune: DailyFortuneState =
-      storedFortune && storedFortune.dateKey === todayKey
-        ? storedFortune
-        : { dateKey: todayKey, drawnByIds: [] };
-
-    const promptHistory = this.getPromptHistory();
-    const seenPromptIds = this.getSeenPromptIds(promptHistory);
-
-    const metDate = this.getKV<string>('met_date') ?? null;
-    const rawGifts = this.getGiftWishlist();
     // Strictly mask partner's hidden gifts before draw or mutual gift-exchange reveal!
     const giftWishlist: GiftWishItem[] = rawGifts.map((item) => {
       if (item.ownerId !== viewerId && item.status === 'hidden') {
@@ -1107,7 +1228,6 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       return { ...item, masked: false };
     });
 
-    const rawLove36 = this.getLove36();
     const revealed36Set = new Set(rawLove36.revealedIds);
     // Strictly mask partner's Love36 answer for each question until both members answer!
     const maskedLove36Answers: Record<string, Record<string, string>> = {};
@@ -1132,8 +1252,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       createdAt: meta.createdAt,
       rev,
       revision: this.revision,
-      canReleaseSeat: members.length === 2 && members[0].id === viewerId &&
-        this.getKV<boolean>('allow_seat_correction') === true,
+      canReleaseSeat: members.length === 2 && members[0].id === viewerId && allowSeatCorrection,
       serverNow: now,
       hasPasscode: Boolean(meta.passcodeHash),
       locked: meta.locked,
@@ -1142,49 +1261,48 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       isPublicHallway: Boolean(meta.isPublicHallway),
       warmthPoints: meta.warmthPoints,
       members,
-      soundscape: this.getSoundscape(now),
+      soundscape,
       focus,
       promptRound,
       promptHistory,
       seenPromptIds,
-      doodleStrokes: this.getDoodleStrokes(),
-      pictionaryStrokes: this.getPictionaryStrokes(),
-      doodleTemplate: this.getDoodleTemplate(),
-      wallNotes: this.getWallNotes(16),
-      wallNoteTotalCount: this.getWallNoteCount(),
-      wallVersion: this.getKV<number>('wall_version') ?? 0,
-      whispers: this.getWhispers(),
+      doodleStrokes,
+      pictionaryStrokes,
+      doodleTemplate,
+      wallNotes,
+      wallNoteTotalCount,
+      wallVersion,
+      whispers,
       timeCapsules,
       lampOn: meta.lampOn ?? true,
       windowScene: meta.windowScene && VALID_SCENES.has(meta.windowScene) ? meta.windowScene : 'hills',
       festiveTheme,
-      recentNudge: this.getRecentNudge(now),
-      recentCatPet: this.getRecentCatPet(),
-      recentSillPoke: this.getRecentSillPoke(),
-      christmasApple: festiveTheme === 'christmas' ? this.getKV<ChristmasAppleState>('christmas_apple') : null,
+      recentNudge,
+      recentCatPet,
+      recentSillPoke,
+      christmasApple,
       quizRound,
-      quizHistory: this.getQuizHistory(),
-      seenQuizQuestionIds: this.getSeenQuizQuestionIds(),
+      quizHistory,
+      seenQuizQuestionIds,
       pictionary,
       gomoku,
       catCompanion,
       dailyFortune,
-      care: this.getKV<CareState>('care') ?? emptyCare(),
-      todayTogether: this.todayTogether(members, now),
-      bucketList: this.getBucketList(),
-      syncHold: this.getSyncHoldState(now),
-      workoutSession: this.getWorkoutSession(now),
-      workoutLogs: this.getWorkoutLogs(),
-      mealLogs: this.getMealLogs(),
+      care,
+      todayTogether,
+      bucketList,
+      syncHold,
+      workoutSession,
+      workoutLogs,
+      mealLogs,
       metDate,
       giftWishlist,
-      anniversaries: this.getAnniversaries(),
-      giftExchange: this.getGiftExchange(),
+      anniversaries,
+      giftExchange,
       love36,
-      sillVoices: this.getSillVoices(),
-      sillPhotos: this.getSillPhotos(),
-      dailyExchanges: maskDailyExchangesForViewer(this.getDailyExchanges(), viewerId),
-
+      sillVoices,
+      sillPhotos,
+      dailyExchanges: maskDailyExchangesForViewer(rawDailyExchanges, viewerId),
     };
   }
 
@@ -1306,15 +1424,24 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
   }
 
   private broadcastSnapshots(): void {
-    const snapshots = new Map<string, RoomSnapshot>();
+    const targets: { ws: WebSocket; memberId: string }[] = [];
     for (const ws of this.ctx.getWebSockets()) {
       const att = ws.deserializeAttachment() as WsAttachment | null;
       if (!att?.verified || !att.memberId) continue;
-      const snapshot = snapshots.get(att.memberId) ?? this.buildSnapshotFor(att.memberId);
+      targets.push({ ws, memberId: att.memberId });
+    }
+    if (targets.length === 0) return;
+
+    const sharedBase = this.buildSharedSnapshotBase(Date.now());
+    if (!sharedBase) return;
+
+    const snapshots = new Map<string, RoomSnapshot>();
+    for (const { ws, memberId } of targets) {
+      const snapshot = snapshots.get(memberId) ?? this.buildSnapshotFor(memberId, sharedBase);
       if (snapshot) {
-        snapshots.set(att.memberId, snapshot);
+        snapshots.set(memberId, snapshot);
         this.lastBroadcastRev = snapshot.rev;
-        this.sendTo(ws, { type: 'snapshot', snapshot, selfId: att.memberId });
+        this.sendTo(ws, { type: 'snapshot', snapshot, selfId: memberId });
       }
     }
   }
@@ -1364,7 +1491,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         const record = this.getKV<{ updatedAt: number }>(key);
         if (!record) continue;
         const expiry = record.updatedAt + NINETY_DAYS_MS * 2;
-        if (expiry <= Date.now()) this.sql.exec('DELETE FROM kv WHERE key = ?', key);
+        if (expiry <= Date.now()) this.deleteKV(key);
         else await this.ctx.storage.setAlarm(expiry);
       }
       return;
@@ -1392,6 +1519,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
     this.syncHolders.clear();
     this.activeStrokes.clear();
     this.sql.exec('DELETE FROM kv');
+    this.kvRawCache?.clear();
     this.sql.exec('DELETE FROM members');
     this.sql.exec('DELETE FROM prompt_history');
     this.sql.exec('DELETE FROM doodle_strokes');
@@ -1426,7 +1554,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         : [access.devices[device]];
       if (op === 'remove') {
         this.setKV(`seat:${memberId}`, access.devices[device] ?? 'released');
-        this.sql.exec('DELETE FROM kv WHERE key = ?', key);
+        this.deleteKV(key);
       } else {
         delete access.devices[device];
         this.setKV(key, access);
@@ -1453,7 +1581,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         access = { grant, devices: { [device]: token } };
         // An old standalone seat could have been used by several browsers.
         this.prunePush(memberId);
-        this.sql.exec('DELETE FROM kv WHERE key = ?', `legacy_vault_claim:${memberId}`);
+        this.deleteKV(`legacy_vault_claim:${memberId}`);
         this.setKV(`seat:${memberId}`, 'linked');
         this.setKV(key, access);
       }
@@ -4296,7 +4424,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
 
       case 'set_met_date': {
         if (msg.date === null || msg.date === '') {
-          this.sql.exec("DELETE FROM kv WHERE key = 'met_date'");
+          this.deleteKV('met_date');
           this.broadcastSnapshots();
           break;
         }

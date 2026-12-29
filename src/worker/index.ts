@@ -8,7 +8,7 @@ import type {
   RoomMetaResponse,
   SoundTrackId,
 } from '../shared/protocol';
-import { APP_VERSION } from '../shared/changelog';
+import { APP_VERSION } from '../shared/version';
 import { checkHallwayTextSafety } from '../shared/safety';
 import { handleKeyRequest } from './personalKey';
 import { NookRoom } from './NookRoom';
@@ -30,11 +30,33 @@ export interface Env {
 const FEEDBACK_DO_NAME = '__feedback_inbox__';
 const HALLWAY_DO_NAME = '__hallway_registry__';
 
+const MAX_JSON_BODY_BYTES = 64 * 1024;
+const MAX_ACTION_BODY_BYTES = 128 * 1024;
+const MAX_MEDIA_BODY_BYTES = 320 * 1024;
+
+async function readTextLimited(request: Request, maxBytes: number): Promise<string | null> {
+  const declared = Number(request.headers.get('Content-Length') || '0');
+  if (Number.isFinite(declared) && declared > maxBytes) return null;
+  const text = await request.text();
+  if (text.length > maxBytes) return null;
+  return text;
+}
+
+function payloadTooLarge(): Response {
+  return Response.json(
+    { ok: false, code: 'PAYLOAD_TOO_LARGE', error: 'Request payload is too large' },
+    { status: 413, headers: { 'Cache-Control': 'no-store' } }
+  );
+}
+
 function withNoStoreIfHtml(res: Response): Response {
   const ct = (res.headers.get('content-type') || '').toLowerCase();
   if (!ct.includes('text/html')) return res;
   const headers = new Headers(res.headers);
   headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  headers.set('X-Frame-Options', 'DENY');
   return new Response(res.body, {
     status: res.status,
     statusText: res.statusText,
@@ -684,13 +706,15 @@ export default {
     // Reclaim an existing seat (personal seat code + optional room passcode)
     const reclaimMatch = url.pathname.match(/^\/api\/rooms\/([a-z0-9]{6,12})\/reclaim$/i);
     if (reclaimMatch && request.method === 'POST') {
+      const rawBody = await readTextLimited(request, MAX_JSON_BODY_BYTES);
+      if (rawBody === null) return payloadTooLarge();
       const roomId = reclaimMatch[1].toLowerCase();
       const id = env.NOOK_ROOMS.idFromName(roomId);
       const stub = env.NOOK_ROOMS.get(id);
       const res = await stub.fetch('https://nook.internal/internal/reclaim', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: await request.text(),
+        body: rawBody,
       });
       return new Response(res.body, {
         status: res.status,
@@ -701,13 +725,15 @@ export default {
     // HTTPS Fallback: Join room over HTTP/2 (works cleanly in WeChat even if wss:// stalls!)
     const joinMatch = url.pathname.match(/^\/api\/rooms\/([a-z0-9]{6,12})\/join$/i);
     if (joinMatch && request.method === 'POST') {
+      const rawBody = await readTextLimited(request, MAX_JSON_BODY_BYTES);
+      if (rawBody === null) return payloadTooLarge();
       const roomId = joinMatch[1].toLowerCase();
       const id = env.NOOK_ROOMS.idFromName(roomId);
       const stub = env.NOOK_ROOMS.get(id);
       const res = await stub.fetch('https://nook.internal/internal/join', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: await request.text(),
+        body: rawBody,
       });
       return new Response(res.body, {
         status: res.status,
@@ -736,6 +762,8 @@ export default {
     // Authenticated Web Push subscription management for a specific nook
     const pushMatch = url.pathname.match(/^\/api\/rooms\/([a-z0-9]{6,12})\/push\/(subscribe|unsubscribe|status)$/i);
     if (pushMatch && request.method === 'POST') {
+      const rawBody = await readTextLimited(request, MAX_JSON_BODY_BYTES);
+      if (rawBody === null) return payloadTooLarge();
       const roomId = pushMatch[1].toLowerCase();
       const op = pushMatch[2].toLowerCase();
       const id = env.NOOK_ROOMS.idFromName(roomId);
@@ -746,7 +774,7 @@ export default {
           'Content-Type': 'application/json',
           'X-Seat-Token': request.headers.get('X-Seat-Token') ?? '',
         },
-        body: await request.text(),
+        body: rawBody,
       });
       return new Response(res.body, {
         status: res.status,
@@ -757,6 +785,8 @@ export default {
     // Authenticated Sill Media: upload voice vinyl / live Polaroid photo, fetch binary, or delete own item
     const mediaUploadMatch = url.pathname.match(/^\/api\/rooms\/([a-z0-9]{6,12})\/media\/(voice|photo)$/i);
     if (mediaUploadMatch && request.method === 'POST') {
+      const rawBody = await readTextLimited(request, MAX_MEDIA_BODY_BYTES);
+      if (rawBody === null) return payloadTooLarge();
       const roomId = mediaUploadMatch[1].toLowerCase();
       const kind = mediaUploadMatch[2].toLowerCase();
       const id = env.NOOK_ROOMS.idFromName(roomId);
@@ -767,7 +797,7 @@ export default {
           'Content-Type': 'application/json',
           'X-Seat-Token': request.headers.get('X-Seat-Token') ?? '',
         },
-        body: await request.text(),
+        body: rawBody,
       });
       return new Response(res.body, {
         status: res.status,
@@ -790,6 +820,10 @@ export default {
       );
       const headers = new Headers();
       headers.set('Content-Type', res.headers.get('Content-Type') ?? 'application/octet-stream');
+      headers.set('X-Content-Type-Options', 'nosniff');
+      if (request.method === 'GET' && res.ok) {
+        headers.set('Content-Security-Policy', "default-src 'none'; sandbox");
+      }
       headers.set(
         'Cache-Control',
         request.method === 'GET' && res.ok ? 'private, max-age=3600' : 'no-store'
@@ -816,13 +850,15 @@ export default {
     // HTTPS Fallback: Send room action over HTTP/2 POST
     const actionMatch = url.pathname.match(/^\/api\/rooms\/([a-z0-9]{6,12})\/action$/i);
     if (actionMatch && request.method === 'POST') {
+      const rawBody = await readTextLimited(request, MAX_ACTION_BODY_BYTES);
+      if (rawBody === null) return payloadTooLarge();
       const roomId = actionMatch[1].toLowerCase();
       const id = env.NOOK_ROOMS.idFromName(roomId);
       const stub = env.NOOK_ROOMS.get(id);
       const res = await stub.fetch('https://nook.internal/internal/action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Seat-Token': request.headers.get('X-Seat-Token') ?? '' },
-        body: await request.text(),
+        body: rawBody,
       });
       return new Response(res.body, {
         status: res.status,

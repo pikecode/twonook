@@ -25,6 +25,8 @@ import {
   getMicPermissionGuide,
 } from '../src/web/lib/mediaPermissions.ts';
 import { getPwaInstallSteps } from '../src/web/lib/pwaInstall.ts';
+import { APP_VERSION as VERSION_ONLY } from '../src/shared/version.ts';
+import { APP_VERSION as CHANGELOG_VERSION, CHANGELOG_RELEASES } from '../src/shared/changelog.ts';
 import {
   base64UrlDecode,
   base64UrlEncode,
@@ -725,4 +727,27 @@ test('an expired seasonal track stops without interrupting an ordinary ambient l
   const rain = { ...track, track: 'rain', secondaryTrack: null };
   assert.deepEqual(seasonalSound({ ...track, secondaryTrack: 'rain' }, now), rain);
   assert.deepEqual(seasonalSound({ ...rain, secondaryTrack: 'christmas' }, now), rain);
+});
+
+test('webPush subscription validation blocks SSRF, own-origin, IP literals and non-443 ports', async () => {
+  const uaPair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const uaPubRaw = new Uint8Array(await crypto.subtle.exportKey('raw', uaPair.publicKey));
+  const authSecret = crypto.getRandomValues(new Uint8Array(16));
+  const keys = { p256dh: base64UrlEncode(uaPubRaw), auth: base64UrlEncode(authSecret) };
+
+  assert.equal(isValidPushSubscription({ endpoint: 'https://fcm.googleapis.com/fcm/send/abc', keys }), true);
+  assert.equal(isValidPushSubscription({ endpoint: 'https://web.push.apple.com/QAbc123', keys }), true);
+  assert.equal(isValidPushSubscription({ endpoint: 'https://twonook.com/api/health', keys }), false);
+  assert.equal(isValidPushSubscription({ endpoint: 'https://www.twonook.com/api/feedback', keys }), false);
+  assert.equal(isValidPushSubscription({ endpoint: 'https://localhost/push', keys }), false);
+  assert.equal(isValidPushSubscription({ endpoint: 'https://nook.internal/internal/meta', keys }), false);
+  assert.equal(isValidPushSubscription({ endpoint: 'https://127.0.0.1/push', keys }), false);
+  assert.equal(isValidPushSubscription({ endpoint: 'https://[::1]/push', keys }), false);
+  assert.equal(isValidPushSubscription({ endpoint: 'https://fcm.googleapis.com:8443/push', keys }), false);
+  assert.equal(isValidPushSubscription({ endpoint: 'https://user:pass@fcm.googleapis.com/push', keys }), false);
+});
+
+test('version constant stays aligned between lightweight version module and changelog', () => {
+  assert.equal(VERSION_ONLY, CHANGELOG_VERSION);
+  assert.equal(CHANGELOG_RELEASES[0].version, VERSION_ONLY);
 });

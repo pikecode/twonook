@@ -2,7 +2,7 @@ import { isSession } from '@shared/personalKey';
 import { dismissReport, reportRoom, useReport } from '@web/lib/report';
 import { randomAlias } from '@web/lib/aliases';
 import { lazy, Suspense, useCallback, useEffect, useId, useState } from 'react';
-import { APP_VERSION } from '@shared/changelog';
+import { APP_VERSION } from '@shared/version';
 import { AVATARS, t, VIBES } from '@shared/i18n';
 import type {
   AvatarId,

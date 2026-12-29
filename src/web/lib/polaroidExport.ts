@@ -8,7 +8,17 @@ import type {
   ReactionId,
   RelationshipVibe,
 } from '@shared/protocol';
-import { PROMPT_PACKS } from '@shared/prompts';
+const PROMPT_PACK_LABELS: Record<Exclude<PromptPackId, 'custom'>, { zh: string; en: string }> = {
+  newyear: { zh: '新年小纸条', en: 'New Year notes' },
+  christmas: { zh: '🎄 圣诞限定', en: '🎄 Christmas' },
+  quickpick: { zh: '默契二选一', en: 'Quick Pick' },
+  couple: { zh: '情侣心动', en: 'Couple' },
+  besties: { zh: '闺蜜死党', en: 'Besties' },
+  icebreaker: { zh: '轻熟破冰', en: 'Icebreaker' },
+  family: { zh: '🏡 亲子心里话', en: '🏡 Parent & Kid' },
+  daily: { zh: '日常搭子', en: 'Daily & Play' },
+  latenight: { zh: '深夜深聊', en: 'Late Night' },
+};
 
 /**
  * Pure client-side Canvas 2D exporters (1080 × 1440, 3:4 Polaroid PNG).
@@ -402,7 +412,7 @@ export function generatePromptPolaroid(input: PromptPolaroidInput): ExportedPola
   drawPaperBackdrop(ctx);
   drawMiniWindowsillArt(ctx, WIDTH / 2, 162);
 
-  const pack = PROMPT_PACKS.find((p) => p.id === input.packId);
+  const pack = input.packId === 'custom' ? null : PROMPT_PACK_LABELS[input.packId];
   const packLabel =
     input.packId === 'custom'
       ? input.lang === 'zh'
@@ -410,8 +420,8 @@ export function generatePromptPolaroid(input: PromptPolaroidInput): ExportedPola
         : 'Custom'
       : pack
       ? input.lang === 'zh'
-        ? pack.label.zh
-        : pack.label.en
+        ? pack.zh
+        : pack.en
       : 'TwoNook';
   const badgeColor = input.packId === 'besties' ? '#3D5B4D' : '#9D5536';
 

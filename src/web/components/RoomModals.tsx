@@ -1,6 +1,6 @@
 import { reportRoom } from '@web/lib/report';
 import { lazy, Suspense, useEffect, useId, useState } from 'react';
-import { APP_VERSION } from '@shared/changelog';
+import { APP_VERSION } from '@shared/version';
 import { AVATARS, buildInviteMessage, t, VIBES } from '@shared/i18n';
 import type { AvatarId, Lang, RelationshipVibe, RoomSnapshot } from '@shared/protocol';
 import { WINDOWSILL_MILESTONES } from '@shared/windowsill';
@@ -37,12 +37,14 @@ import {
   Unlock,
 } from 'lucide-react';
 import { AvatarIcon } from './AvatarIcon';
-import { ChangelogModal } from './ChangelogModal';
 import { FeedbackModal } from './FeedbackModal';
 import { ModalLoadingFallback } from './ModalLoadingFallback';
 import { ModalDialog } from './ModalDialog';
 import type { ExportedPolaroid } from '@web/lib/polaroidExport';
 
+const ChangelogModal = lazy(() =>
+  import('./ChangelogModal').then((m) => ({ default: m.ChangelogModal }))
+);
 const PolaroidPreviewModal = lazy(() =>
   import('./PolaroidPreviewModal').then(m => ({ default: m.PolaroidPreviewModal }))
 );
@@ -1409,7 +1411,9 @@ export function SettingsModal({
       )}
 
       {showChangelog && (
-        <ChangelogModal lang={lang} onClose={() => setShowChangelog(false)} />
+        <Suspense fallback={<ModalLoadingFallback />}>
+          <ChangelogModal lang={lang} onClose={() => setShowChangelog(false)} />
+        </Suspense>
       )}
     </ModalDialog>
   );
