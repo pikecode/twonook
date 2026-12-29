@@ -4,7 +4,7 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
-## [v2.27.3] - 2026-12-29
+## [v2.27.3] - 2026-12-29（已上线）
 
 - **首屏与进房极致瘦身**：将 `APP_VERSION` 独立至 `src/shared/version.ts`、懒加载 `ChangelogModal` 与 `NudgeStageOverlay`、进房按需动态加载 `polaroidExport` 并解除其对全量盲答题库的静态依赖；首屏入口 `index-*.js` 从 `99.28 kB`（`43.52 kB gzip`）降至 `42.37 kB`（`16.87 kB gzip`），进房关键路径净减约 `165 kB` 原始 JS。
 - **后端性能与安全加固**：`NookRoom` 新增实例级 KV 读缓存与双人广播共享快照基座；拆出 `roomMedia.ts`（零停机新增 `sill_media.data_blob BLOB` 二进制存储，兼容读取旧 `data_b64`）与 `roomVault.ts`；补齐全局安全响应头、接口请求体 `413` 上限、推送目标地址防护及 Web Push / Resend 外发超时；`SillPhotoModal` 增加弱网失败重试入口；前端抽出 `React.memo` 化的 `WindowsillBackdrop`、`RoomBottomDock` 与 `RoomClosedScreen`。

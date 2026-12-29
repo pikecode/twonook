@@ -1,6 +1,6 @@
 # TwoNook 本地开发、发布上线与运维手册
 
-> 当前线上版本为 `v2.27.2`｜发布记录更新于 2026-12-27
+> 当前线上版本为 `v2.27.3`｜发布记录更新于 2026-12-29
 > 本文档覆盖新机器环境搭建、本地联调、Cloudflare 部署与域名绑定、线上管理后台使用以及常见排障步骤。
 
 ---
@@ -84,6 +84,12 @@ npm run build && npx wrangler deploy
 ---
 
 ## 3. 日常迭代发布标准流水线（Checklist）
+
+### v2.27.3 生产发布记录
+
+2026-12-29 11:08（北京时间），业务提交 `387eedd`（含 `9e425c3` P0/P1 优化与 `96f0eae` P2 拆分及 BLOB 存储）已推送至 `main`。Worker `twonook` 从 `7933a363-a4ab-4e1f-b158-55450d8205e6` 切换至 `c3f93e8e-eb22-4f8f-bf41-cedd4614989d`，启动耗时 `17 ms`，部署列表确认新版本承接 100% 流量。Durable Object 类绑定及 `wrangler.jsonc` 迁移未改动（`sill_media.data_blob BLOB` 通过构造函数热迁移兼容增量生效）。
+
+双域名只读核验通过：`https://twonook.com/api/health` 与 `https://www.twonook.com/api/health` 均返回 `version: "v2.27.3"`、`emailOtp: true`、`webPush: true`；两端首页及 `/r/*` 均返回 `Cache-Control: no-cache, no-store, must-revalidate`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: strict-origin-when-cross-origin`、`X-Frame-Options: DENY`，入口脚本均与本地构建 `/assets/index-HcXss1a0.js` 一致。发布前本地已通过 `npm run build`、`npm run test:unit`（28/28）及完整 `node scripts/regression.mjs` 回归。
 
 ### v2.27.2 生产发布记录
 

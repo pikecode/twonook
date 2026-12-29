@@ -1,6 +1,10 @@
 # 新窗口无缝衔接说明（Handoff Context）
 
-## 当前线上版本 v2.27.2 · 2026-12-27 19:44 北京时间
+## 当前线上版本 v2.27.3 · 2026-12-29 11:08 北京时间
+
+业务提交 `387eedd`（含 `9e425c3` 首屏分包瘦身/DO KV 内存缓存/安全头与超时加固，及 `96f0eae` 后端 `roomMedia` BLOB 存储与 `roomVault` 拆分、前端 `WindowsillBackdrop`/`RoomBottomDock` `React.memo` 隔离与 `NudgeStageOverlay` 懒加载），Worker `c3f93e8e-eb22-4f8f-bf41-cedd4614989d` 承接 100% 流量。主域名和 www 版本、安全响应头与入口脚本（`/assets/index-HcXss1a0.js`）均核验通过；`index-*.js` 从 `99.28 kB`（`43.52 kB gzip`）降至 `42.37 kB`（`16.87 kB gzip`），进房关键路径净减约 `165 kB` 原始 JS。详见 [生产发布记录](04-deployment-and-ops.md#v2273-生产发布记录) 与 [架构补充](03-system-architecture.md#2026-12-29-性能与安全加固补充)。
+
+## 历史版本 v2.27.2 · 2026-12-27 19:44 北京时间
 
 业务提交 `ba5d02a`，Worker `7933a363-a4ab-4e1f-b158-55450d8205e6` 承接全部流量。主域名和 www 版本与资源核验通过。线上 Chrome 模拟入口延迟超过 8 秒，页面只导航一次，后台预取失败时保留输入。详见 [生产发布记录](04-deployment-and-ops.md#v2272-生产发布记录)。
 
