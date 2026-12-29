@@ -1,6 +1,6 @@
 # TwoNook 本地开发、发布上线与运维手册
 
-> 当前线上版本为 `v2.27.10`｜发布记录更新于 2026-12-29
+> 当前线上版本为 `v2.27.11`｜发布记录更新于 2026-12-30
 > 本文档覆盖新机器环境搭建、本地联调、Cloudflare 部署与域名绑定、线上管理后台使用以及常见排障步骤。
 
 ---
@@ -84,6 +84,12 @@ npm run build && npx wrangler deploy
 ---
 
 ## 3. 日常迭代发布标准流水线（Checklist）
+
+### v2.27.11 生产发布记录
+
+2026-12-30 05:34（北京时间），业务提交 `873a93c` 已推送至 `main`。Worker `twonook` 从 `44844e10-3f9b-4246-b6ce-6ec4a21ed1db` 切换至 `ede57db3-2263-4f2a-91e5-7bd489e8dcc6`，启动耗时 `17 ms`，承接 100% 流量。Durable Object 绑定及 `wrangler.jsonc` 迁移未改动，`resetProposal` 直接复用既有 `gomoku` KV JSON 零迁移存储。
+
+双域名只读核验通过：`https://twonook.com/api/health` 与 `https://www.twonook.com/api/health` 均返回 `version: "v2.27.11"`、`emailOtp: true`、`webPush: true`；双域名首页入口脚本均一致为 `/assets/index-BGWU8c-j.js`；缺失旧静态资源返回 `HTTP/2 404 + cache-control: no-store`。发布前本地通过 `npm run build`、`npm run test:unit`（31/31）及全套 `node scripts/regression.mjs`（含新增双人五子棋防单方面清盘与互相同意重开 E2E 用例 `verifyGomokuMutualResetFlow`）。
 
 ### v2.27.10 生产发布记录
 
