@@ -126,7 +126,7 @@ export function SelfCarrySeatCard({
           {t(
             lang,
             '想从微信切到 Safari、加到主屏幕或换电脑打开？点一下生成 5 分钟本人专属直达链接，粘贴打开即自动入座，原浏览器也不会掉线。',
-            'Switching between WeChat, Safari, Home Screen, or desktop? Create a 5-minute private link to sign in there too without logging out here.'
+            'Switching between Safari, Chrome, Home Screen, or desktop? Create a 5-minute private link to sign in there too without logging out here.'
           )}
         </p>
       </div>
@@ -153,7 +153,7 @@ export function SelfCarrySeatCard({
       {carryUrl && (manualCopy || copied) && (
         <div className="space-y-1">
           <p className="text-[11px]" style={{ color: 'var(--ink-soft)' }}>
-            {t(lang, '仅限本人使用（请勿发给别人），在目标浏览器粘贴打开即可：', 'Private to you — paste into Safari, WeChat, or desktop:')}
+            {t(lang, '仅限本人使用（请勿发给别人），在目标浏览器粘贴打开即可：', 'Private to you — paste into Safari, Chrome, or desktop:')}
           </p>
           <input
             type="text"

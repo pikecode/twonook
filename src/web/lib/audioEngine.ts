@@ -233,7 +233,7 @@ class TwoNookAudioEngine {
       const origin = window.location.origin;
       navigator.mediaSession.metadata = new MediaMetadata({
         title: label,
-        artist: 'TwoNook · 两个人的安静角落',
+        artist: 'TwoNook',
         album: 'Quiet Sanctuary',
         artwork: [
           { src: `${origin}/icon-192.png`, sizes: '192x192', type: 'image/png' },

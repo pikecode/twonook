@@ -46,11 +46,15 @@ export function CatCompanionModal({
   onInteract,
   onClose,
 }: CatCompanionModalProps) {
+  const displayCatName =
+    !cat.name || (lang === 'en' && cat.name === '年糕')
+      ? t(lang, '年糕', 'Mochi')
+      : cat.name;
   const [editingName, setEditingName] = useState(false);
-  const [nameDraft, setNameDraft] = useState(cat.name);
+  const [nameDraft, setNameDraft] = useState(displayCatName);
   const [pulseAction, setPulseAction] = useState<'feed' | 'pet' | null>(null);
   const [catSpeech, setCatSpeech] = useState<string>(() => {
-    const daySeed = new Date().getDate() + cat.name.length;
+    const daySeed = new Date().getDate() + displayCatName.length;
     const picked = CAT_DAILY_LINES[daySeed % CAT_DAILY_LINES.length];
     return t(lang, picked.zh, picked.en);
   });
@@ -111,7 +115,7 @@ export function CatCompanionModal({
     if (act.type === 'dress') {
       return t(lang, `${who} 给它换了身小装扮`, `${who} updated its outfit`);
     }
-    return t(lang, `${who} 给它取名叫「${cat.name}」`, `${who} named it “${cat.name}”`);
+    return t(lang, `${who} 给它取名叫「${displayCatName}」`, `${who} named it “${displayCatName}”`);
   })();
 
   return (
@@ -119,11 +123,11 @@ export function CatCompanionModal({
       lang={lang}
       title={
         <span className="inline-flex items-center gap-2">
-          <span>{cat.name}</span>
+          <span>{displayCatName}</span>
           <button
             type="button"
             onClick={() => {
-              setNameDraft(cat.name);
+              setNameDraft(displayCatName);
               setEditingName((v) => !v);
             }}
             aria-label={t(lang, '给窗台小猫改名', 'Rename sill cat')}
@@ -190,7 +194,7 @@ export function CatCompanionModal({
             viewBox="0 0 180 112"
             className="w-44 h-28 select-none"
             role="img"
-            aria-label={cat.name}
+            aria-label={displayCatName}
           >
             {/* Soft cushion shadow */}
             <ellipse cx="92" cy="96" rx="56" ry="8" fill="rgba(110,78,52,0.12)" />

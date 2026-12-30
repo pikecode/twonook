@@ -11,6 +11,20 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: 'v2.29.0',
+    date: '2026-12-30',
+    titleZh: '全球化门面与英文体验全面原生化（出海就绪）',
+    titleEn: 'Global-ready English storefront, dynamic link previews & native polish',
+    itemsZh: [
+      '升级全站 SEO、社交分享卡片（全新 1200×630 暖调手绘英文封面 `og-card.png`）、PWA 安装名与搜索引擎基础文件（`robots.txt` / `sitemap.xml`），让海外用户在 Reddit / Product Hunt / iMessage / Discord 看到原生英文卡片，中文浏览器首帧依然保持中文。',
+      '升级 `/r/:roomId` 房间分享动态预览，按房主昵称与浏览器语言智能输出地道英文或中文悬念标题；同步完善英文模式下的默认小猫名（Mochi）、五子棋奖杯墙双语文案、锁屏音频署名与跨浏览器文案。',
+    ],
+    itemsEn: [
+      'Upgraded global SEO, social share cards (new 1200×630 hand-drawn editorial og-card.png), PWA manifest, robots.txt, and sitemap.xml for crisp English previews across Reddit, Product Hunt, iMessage, and Discord.',
+      'Smart bilingual dynamic OG previews for /r/:roomId invite links, native English default cat name (Mochi), bilingual Gomoku trophy captions, clean lock-screen audio metadata, and localized cross-browser copy.',
+    ],
+  },
+  {
     version: 'v2.28.1',
     date: '2026-12-30',
     titleZh: '五子棋空盘自由开局，不再锁定必须由某一方先手',

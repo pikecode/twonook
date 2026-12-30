@@ -1349,7 +1349,13 @@ export function WindowsillStage({
 
           {/* Living Shared Sill Cat (Always present from Day 1 — tap to feed, pet, dress up & rename!) */}
           {(() => {
-            const catName = catCompanion?.name || (lang === 'zh' ? '年糕' : 'Mochi');
+            const rawCatName = catCompanion?.name;
+            const catName =
+              !rawCatName || (lang === 'en' && rawCatName === '年糕')
+                ? lang === 'zh'
+                  ? '年糕'
+                  : 'Mochi'
+                : rawCatName;
             const catAcc = catCompanion?.accessory ?? 'none';
             const handleTapCat = () => {
               if (onOpenCatModal) {

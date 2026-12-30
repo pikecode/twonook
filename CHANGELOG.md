@@ -4,6 +4,13 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.29.0] - 2026-12-30（已上线）
+
+- **全球化门面与英文体验原生化（出海首发就绪）**（`index.html`、`public/og-card.svg`、`public/og-card.png`、`public/manifest.webmanifest`、`public/sw.js`、`public/robots.txt`、`public/sitemap.xml`、`src/worker/index.ts`、`src/web/lib/audioEngine.ts`、`src/web/components/WindowsillStage.tsx`、`src/web/components/CatCompanionModal.tsx`、`src/web/components/RoomView.tsx`、`src/web/components/DoodleWallPanel.tsx`、`src/web/components/SelfCarrySeatCard.tsx`）：
+  - 全站默认 Meta/OG/Twitter Card、PWA `manifest.webmanifest`、SW 默认通知标题与 `1200×630` 分享封面图全面升级为地道英文编辑风（`"TwoNook — A quiet second room for two, beyond chat."`），并在首帧启动脚本中为中文浏览器保持零闪烁中文显示；新增 `robots.txt` 与 `sitemap.xml`；
+  - `/r/:roomId` 动态 OG 注入升级为智能中英双语（按房主昵称是否含中文、UA 与 `Accept-Language` 自动选择英文或中文预览卡片）；
+  - 修复英文模式下默认小猫名显示为中文「年糕」的问题（自动展示为 `Mochi`）、修复钉子板五子棋奖杯文案硬编码中文、锁屏音频署名统一为 `TwoNook`、清理英文跨浏览器提示中的 `WeChat` 字样。
+
 ## [v2.28.1] - 2026-12-30（已上线）
 
 - **五子棋空盘自由开局（取消第 2 局/重开后锁定特定先手）**（`src/worker/NookRoom.ts`、`src/web/lib/useNookSocket.ts`、`src/web/components/GomokuPanel.tsx`）：

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -8,29 +8,31 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="TwoNook" />
+    <link rel="canonical" href="https://twonook.com/" />
     <meta
       name="description"
-      content="TwoNook — 两个人的安静角落。免下载发链接 3 秒进入，同听一场雨、指尖微碰、盲盒默契翻牌、同屏涂鸦，一起养一扇永不枯萎的治愈窗台。"
+      content="TwoNook — A quiet second room for two, beyond chat. No app download, no signup, no streak anxiety. Share a link to listen to rain, play blind sync quizzes & async Gomoku, doodle live, and grow a cozy windowsill together."
     />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="TwoNook" />
-    <meta property="og:title" content="TwoNook · 两个人的安静角落" />
+    <meta property="og:title" content="TwoNook — A quiet second room for two, beyond chat" />
     <meta
       property="og:description"
-      content="不用下载，发链接 3 秒进入。一起听场雨、点个抱抱、翻两张盲盒默契卡、随手涂鸦，养一扇永不枯萎的治愈窗台。"
+      content="No download, no signup, no streak pressure. Share one link to listen to rain, play blind quizzes & async Gomoku, doodle live, and send slow letters."
     />
-    <meta property="og:url" content="https://twonook.com" />
+    <meta property="og:url" content="https://twonook.com/" />
     <meta property="og:image" content="https://twonook.com/og-card.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="TwoNook — A cozy hand-drawn windowsill for two" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://twonook.com/og-card.png" />
-    <meta name="twitter:title" content="TwoNook · 两个人的安静角落" />
+    <meta name="twitter:title" content="TwoNook — A quiet second room for two, beyond chat" />
     <meta
       name="twitter:description"
-      content="不用下载，3 秒推门进入。同听一场雨、手绘微碰动画、双人盲答翻牌与同屏涂鸦。"
+      content="No app, no signup, no streak anxiety. Share a link to listen to rain, flip blind sync cards, play async Gomoku, and grow a cozy windowsill."
     />
-    <title>TwoNook · 两个人的安静角落</title>
+    <title>TwoNook — A quiet nook for two</title>
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
@@ -141,11 +143,11 @@
             <path d="M16 5V25M7 15H25" stroke="#3D5B4D" stroke-width="1.6" opacity="0.5"/>
           </svg>
         </div>
-        <div class="tn-boot-txt">TwoNook · 正在点亮窗台…</div>
+        <div class="tn-boot-txt">TwoNook · Opening your nook…</div>
         <div id="tn-boot-rescue" class="tn-boot-rescue">
           <p role="status"></p>
-          <button type="button" class="tn-boot-btn">重试加载</button>
-          <a href="/">返回首页</a>
+          <button type="button" class="tn-boot-btn">Try again</button>
+          <a href="/">Back home</a>
         </div>
       </div>
     </div>
@@ -160,10 +162,11 @@
           var lang = localStorage.getItem('twonook:lang:v1');
           if (lang) zh = lang === 'zh';
         } catch (e) {}
-        if (!zh) {
-          document.querySelector('.tn-boot-txt').textContent = 'TwoNook · Opening your nook…';
-          retry.textContent = 'Try again';
-          home.textContent = 'Back home';
+        if (zh) {
+          document.documentElement.lang = 'zh-CN';
+          document.querySelector('.tn-boot-txt').textContent = 'TwoNook · 正在点亮窗台…';
+          retry.textContent = '重试加载';
+          home.textContent = '返回首页';
         }
         if (location.pathname === '/') home.hidden = true;
 

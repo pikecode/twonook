@@ -1,20 +1,78 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#CFE0D7"/>
+      <stop offset="100%" stop-color="#E8DFD0"/>
+    </linearGradient>
+    <linearGradient id="lampGlow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F7DC9E" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#F7DC9E" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
   <rect width="1200" height="630" fill="#F6F1E8"/>
-  <rect x="64" y="56" width="1072" height="518" rx="36" fill="#FDFBF7" stroke="#3D5B4D" stroke-opacity="0.18" stroke-width="3"/>
-  <g transform="translate(115 95)">
-    <path d="M90 320 V155 C90 70 190 24 310 24 C430 24 530 70 530 155 V320 Z" fill="#D4E2DA" stroke="#8C7E6D" stroke-width="10"/>
-    <line x1="310" y1="24" x2="310" y2="320" stroke="#CBBFAD" stroke-width="7"/>
-    <line x1="90" y1="184" x2="530" y2="184" stroke="#CBBFAD" stroke-width="7"/>
-    <circle cx="400" cy="100" r="34" fill="#F7DC9E"/>
-    <rect x="28" y="314" width="564" height="32" rx="14" fill="#C4916E"/>
-    <path d="M132 278 H184 L176 314 H140 Z" fill="#B56B49"/>
-    <path d="M158 278 Q156 248 158 234" stroke="#3D5B4D" stroke-width="5" stroke-linecap="round" fill="none"/>
-    <ellipse cx="420" cy="296" rx="44" ry="22" fill="#D8A272"/>
-    <circle cx="454" cy="290" r="20" fill="#E1AF82"/>
+  <rect x="44" y="42" width="1112" height="546" rx="34" fill="#FCF9F4" stroke="#3D5B4D" stroke-opacity="0.16" stroke-width="2.5"/>
+
+  <!-- Left: Cozy Arched Windowsill Illustration -->
+  <g transform="translate(88 92)">
+    <!-- Arched Window -->
+    <path d="M72 346 V164 C72 74 166 26 280 26 C394 26 488 74 488 164 V346 Z" fill="url(#sky)" stroke="#8B7B69" stroke-width="9"/>
+    <!-- Soft sun & clouds -->
+    <circle cx="364" cy="112" r="34" fill="#F7DC9E"/>
+    <ellipse cx="182" cy="136" rx="44" ry="15" fill="#FCF9F4" opacity="0.72"/>
+    <ellipse cx="212" cy="128" rx="30" ry="13" fill="#FCF9F4" opacity="0.82"/>
+    <!-- Gentle rain streaks -->
+    <g stroke="#4D6D5E" stroke-opacity="0.28" stroke-width="2.5" stroke-linecap="round">
+      <line x1="142" y1="184" x2="132" y2="218"/>
+      <line x1="214" y1="196" x2="204" y2="230"/>
+      <line x1="336" y1="190" x2="326" y2="224"/>
+      <line x1="418" y1="182" x2="408" y2="214"/>
+      <line x1="176" y1="252" x2="166" y2="286"/>
+      <line x1="378" y1="250" x2="368" y2="282"/>
+    </g>
+    <!-- Window mullions -->
+    <line x1="280" y1="26" x2="280" y2="346" stroke="#C4B6A2" stroke-width="6.5"/>
+    <line x1="72" y1="202" x2="488" y2="202" stroke="#C4B6A2" stroke-width="6.5"/>
+    <!-- Wooden Sill -->
+    <rect x="18" y="340" width="524" height="34" rx="14" fill="#C4916E"/>
+    <rect x="26" y="346" width="508" height="8" rx="4" fill="#D5A685" opacity="0.55"/>
+    <!-- Terracotta Plant -->
+    <path d="M98 302 H152 L144 340 H106 Z" fill="#B56B49"/>
+    <rect x="93" y="294" width="64" height="10" rx="4" fill="#C37855"/>
+    <path d="M125 294 Q122 260 112 246" stroke="#3D5B4D" stroke-width="5" stroke-linecap="round" fill="none"/>
+    <path d="M125 294 Q132 256 146 244" stroke="#3D5B4D" stroke-width="5" stroke-linecap="round" fill="none"/>
+    <ellipse cx="106" cy="244" rx="14" ry="8" transform="rotate(-24 106 244)" fill="#587C6A"/>
+    <ellipse cx="150" cy="242" rx="14" ry="8" transform="rotate(26 150 242)" fill="#4D6D5E"/>
+    <!-- Warm Lamp -->
+    <ellipse cx="238" cy="316" rx="44" ry="26" fill="url(#lampGlow)"/>
+    <path d="M214 294 L224 268 H252 L262 294 Z" fill="#F2C879" stroke="#A67438" stroke-width="2.5"/>
+    <line x1="238" y1="294" x2="238" y2="334" stroke="#8B7B69" stroke-width="5" stroke-linecap="round"/>
+    <rect x="220" y="332" width="36" height="8" rx="4" fill="#8B7B69"/>
+    <!-- Two Warm Tea Mugs -->
+    <rect x="292" y="314" width="24" height="26" rx="5" fill="#E9DFD1" stroke="#8B7B69" stroke-width="2.5"/>
+    <rect x="324" y="316" width="24" height="24" rx="5" fill="#D8E4DD" stroke="#4D6D5E" stroke-width="2.5"/>
+    <!-- Sleeping Sill Cat -->
+    <ellipse cx="426" cy="322" rx="46" ry="22" fill="#DCAA78"/>
+    <circle cx="460" cy="314" r="21" fill="#E4B788"/>
+    <polygon points="445,298 450,283 459,296" fill="#DCAA78"/>
+    <polygon points="463,296 472,283 477,298" fill="#DCAA78"/>
+    <path d="M451 314 Q455 318 459 314" stroke="#5A4636" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+    <path d="M464 314 Q468 318 472 314" stroke="#5A4636" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+    <path d="M382 326 Q364 316 372 302" stroke="#DCAA78" stroke-width="8" fill="none" stroke-linecap="round"/>
   </g>
-  <text x="720" y="255" font-family="Georgia, Songti SC, serif" font-size="68" font-weight="600" fill="#1F2220">TwoNook</text>
-  <text x="720" y="328" font-family="PingFang SC, sans-serif" font-size="34" font-weight="500" fill="#3D5B4D">两个人的安静角落</text>
-  <text x="720" y="388" font-family="PingFang SC, sans-serif" font-size="24" fill="#57534B">免下载发链接 3 秒进入 · 同听细雨</text>
-  <text x="720" y="428" font-family="PingFang SC, sans-serif" font-size="24" fill="#57534B">盲盒默契翻牌 · 同屏涂鸦 · 治愈窗台</text>
-  <text x="720" y="492" font-family="system-ui, sans-serif" font-size="22" fill="#9D5536">twonook.com</text>
+
+  <!-- Right: Editorial Typography -->
+  <g transform="translate(656 146)">
+    <rect x="0" y="0" width="222" height="34" rx="17" fill="#E6EEE9"/>
+    <text x="111" y="22" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', sans-serif" font-size="14" font-weight="700" fill="#3D5B4D" letter-spacing="0.04em">NO APP · NO SIGNUP</text>
+
+    <text x="0" y="106" font-family="Georgia, 'Times New Roman', serif" font-size="72" font-weight="700" fill="#1F2220" letter-spacing="-0.02em">TwoNook</text>
+    <text x="0" y="156" font-family="Georgia, 'Times New Roman', serif" font-size="29" font-weight="500" fill="#3D5B4D">A quiet second room for two,</text>
+    <text x="0" y="192" font-family="Georgia, 'Times New Roman', serif" font-size="29" font-weight="500" fill="#3D5B4D">beyond chat.</text>
+
+    <text x="0" y="250" font-family="-apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', sans-serif" font-size="20" fill="#57534B">Listen to rain together · Async Gomoku</text>
+    <text x="0" y="284" font-family="-apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', sans-serif" font-size="20" fill="#57534B">Blind sync quizzes · Doodle &amp; slow letters</text>
+    <text x="0" y="318" font-family="-apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', sans-serif" font-size="18" font-weight="600" fill="#9D5536">Zero streak anxiety — just a cozy sill that never wilts.</text>
+
+    <text x="0" y="380" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22" font-weight="700" fill="#3D5B4D">twonook.com</text>
+  </g>
 </svg>

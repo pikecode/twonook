@@ -133,7 +133,7 @@ self.addEventListener('fetch', (event) => {
 // Gentle opt-in Web Push notification delivery (zero KPI, partner-only events)
 self.addEventListener('push', (event) => {
   let payload = {
-    title: 'TwoNook · 两个人的安静角落',
+    title: 'TwoNook',
     body: '对方在窗台留了新的温柔回应',
     url: '/',
     tag: 'twonook-gentle',

@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /ws/
+Disallow: /admin/
+Disallow: /r/
+
+Sitemap: https://twonook.com/sitemap.xml

@@ -1237,7 +1237,10 @@ export function RoomView({
       setPartnerLocalActiveAt(Date.now() + serverClockOffsetRef.current);
       setCatWiggling(true);
       audioEngine.playGentleChime('purr');
-      const catName = cat.name || t(lang, '年糕', 'Mochi');
+      const catName =
+        !cat.name || (lang === 'en' && cat.name === '年糕')
+          ? t(lang, '年糕', 'Mochi')
+          : cat.name;
       const bubble =
         act.type === 'feed'
           ? t(lang, `${act.byName} 给「${catName}」喂了条小鱼干 🐟`, `${act.byName} fed ${catName} a treat 🐟`)

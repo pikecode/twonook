@@ -1334,8 +1334,16 @@ export function DoodleWallPanel({
                       lang={lang}
                     />
                   )}
-                  {note.caption && (
-                    <p className="text-xs leading-relaxed font-medium px-0.5">{note.caption}</p>
+                  {(note.caption || note.trophy) && (
+                    <p className="text-xs leading-relaxed font-medium px-0.5">
+                      {note.trophy?.kind === 'gomoku'
+                        ? t(
+                            lang,
+                            note.caption || `${note.trophy.medalEmoji} ${note.trophy.winnerName} 赢下第 ${note.trophy.winNumber} 局五子棋 · 获得「${note.trophy.prizeZh}」`,
+                            `${note.trophy.medalEmoji} ${note.trophy.winnerName} won Gomoku #${note.trophy.winNumber} · “${note.trophy.prizeEn}”`
+                          )
+                        : note.caption}
+                    </p>
                   )}
                   <div className="flex items-center justify-between gap-2 pt-0.5">
                     <div className="flex items-center gap-1.5 min-w-0">

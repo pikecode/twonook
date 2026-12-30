@@ -1015,31 +1015,61 @@ export default {
         const meta = (await metaRes.json()) as RoomMetaResponse;
         if (meta.exists && meta.memberNames && meta.memberNames.length > 0) {
           const host = meta.memberNames[0];
+          const ua = request.headers.get('User-Agent') ?? '';
+          const acceptLang = request.headers.get('Accept-Language') ?? '';
+          const preferZh =
+            /[\u4e00-\u9fff]/.test(host) ||
+            /MicroMessenger|QQ\/|Weibo|Lark|Feishu|DingTalk/i.test(ua) ||
+            /^zh/i.test(acceptLang);
           const isIcebreaker = meta.vibe === 'icebreaker';
           const isPendingQuiz = meta.activeChallenge === 'quiz';
           const isPendingPic = meta.activeChallenge === 'pictionary';
-          const ogTitle = isPendingQuiz
+          const ogTitle = preferZh
+            ? isPendingQuiz
+              ? isIcebreaker
+                ? `✨ ${host} 已答好 5 道破冰题，30 秒测咱俩合拍度 · TwoNook`
+                : `✨ ${host} 已答好 5 道默契题，等你 30 秒揭晓合拍度 · TwoNook`
+              : isPendingPic
+              ? `🎨 ${host} 刚画好一幅画等你来猜 · TwoNook`
+              : meta.hasPendingPrompt
+              ? `${host} 偷偷锁好了一道盲答题，等你翻牌 · TwoNook`
+              : isIcebreaker
+              ? `👋 ${host} 邀你 30 秒破冰不尬聊 · TwoNook`
+              : meta.soundscapeActive
+              ? `${host} 点开了窗外雨声，进来一起听会儿吧 · TwoNook`
+              : `${host} 在安静角落里等你 · TwoNook`
+            : isPendingQuiz
             ? isIcebreaker
-              ? `✨ ${host} 已答好 5 道破冰题，30 秒测咱俩合拍度 · TwoNook`
-              : `✨ ${host} 已答好 5 道默契题，等你 30 秒揭晓合拍度 · TwoNook`
+              ? `✨ ${host} sealed 5 icebreaker picks — see how well you match · TwoNook`
+              : `✨ ${host} sealed a 5-Q sync quiz — unlock your match in 30s · TwoNook`
             : isPendingPic
-            ? `🎨 ${host} 刚画好一幅画等你来猜 · TwoNook`
+            ? `🎨 ${host} sketched something for you to guess · TwoNook`
             : meta.hasPendingPrompt
-            ? `${host} 偷偷锁好了一道盲答题，等你翻牌 · TwoNook`
+            ? `${host} locked in a blind prompt — answer to flip both · TwoNook`
             : isIcebreaker
-            ? `👋 ${host} 邀你 30 秒破冰不尬聊 · TwoNook`
+            ? `👋 ${host} invited you to a 30s no-awkwardness icebreaker · TwoNook`
             : meta.soundscapeActive
-            ? `${host} 点开了窗外雨声，进来一起听会儿吧 · TwoNook`
-            : `${host} 在安静角落里等你 · TwoNook`;
-          const ogDesc = isPendingQuiz
-            ? '纯网页小测试 · 免下载免注册，点开 30 秒选完就能当场揭晓彼此答案与合拍度 →'
+            ? `${host} turned on rain by the window — come listen · TwoNook`
+            : `${host} is waiting in a quiet nook for two · TwoNook`;
+          const ogDesc = preferZh
+            ? isPendingQuiz
+              ? '纯网页小测试 · 免下载免注册，点开 30 秒选完就能当场揭晓彼此答案与合拍度 →'
+              : isPendingPic
+              ? '免下载免注册，点开猜猜对方画的是什么，顺便开启轻松破冰 →'
+              : meta.hasPendingPrompt
+              ? '不用下载，点进来写完你的答案就能同时翻开彼此的心思 →'
+              : isIcebreaker
+              ? '告别「在干嘛/吃了吗」尬聊，免下载免注册，30 秒合拍 5 连测 + 3 阶破冰话题 →'
+              : '不用下载、不用注册，3 秒推门进来同听细雨、轻碰抱抱、翻两张默契卡。'
+            : isPendingQuiz
+            ? 'No app, no signup — answer 5 quick picks to reveal both answers & your match score →'
             : isPendingPic
-            ? '免下载免注册，点开猜猜对方画的是什么，顺便开启轻松破冰 →'
+            ? 'No download or account — tap to guess what they drew and jump right in →'
             : meta.hasPendingPrompt
-            ? '不用下载，点进来写完你的答案就能同时翻开彼此的心思 →'
+            ? 'No download needed — write your answer to flip both cards at once →'
             : isIcebreaker
-            ? '告别「在干嘛/吃了吗」尬聊，免下载免注册，30 秒合拍 5 连测 + 3 阶破冰话题 →'
-            : '不用下载、不用注册，3 秒推门进来同听细雨、轻碰抱抱、翻两张默契卡。';
+            ? 'Skip awkward small talk — no app or signup, just a 30-second 5-Q sync quiz & cozy prompts →'
+            : 'No download, no signup, no streak anxiety — step in to listen to rain, doodle live, and play async Gomoku.';
           const ogOrigin = url.hostname === 'www.twonook.com' ? 'https://twonook.com' : url.origin;
           const ogUrl = `${ogOrigin}/r/${roomId}`;
 
