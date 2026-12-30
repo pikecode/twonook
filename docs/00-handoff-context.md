@@ -2,7 +2,7 @@
 
 ## 当前线上版本 v2.29.0 · 2026-12-30 16:08 北京时间
 
-业务提交 `9bdc16a`，Worker `6445b9c3-b67e-470a-8920-1142b3c0bd6a` 承接 100% 流量。出海首发门面与英文原生化升级：`index.html`、`manifest.webmanifest`、`sw.js` 与全新重绘的 `1200×630` 暖调手绘英文分享封面 `public/og-card.png` 全面切换为地道英文（`"TwoNook — A quiet second room for two, beyond chat."`，中文浏览器首帧启动脚本仍零闪烁保持中文）；补齐 `robots.txt` 与 `sitemap.xml`；`/r/:roomId` 动态 OG 按房主昵称/UA/`Accept-Language` 智能双语输出；英文模式下默认小猫名自动展示为 `Mochi`、五子棋奖杯墙双语渲染、锁屏音频署名统一为 `TwoNook`、清理英文文案里的 `WeChat` 字样。双域名版本、入口脚本（`/assets/index-ETPrRftA.js`）、`robots.txt` 与缺失资产 `404 no-store` 均核验通过。详见 [生产发布记录](04-deployment-and-ops.md#v2290-生产发布记录)。
+业务提交 `9bdc16a`，Worker `6445b9c3-b67e-470a-8920-1142b3c0bd6a` 承接 100% 流量。出海首发门面与英文原生化升级：`index.html`、`manifest.webmanifest`、`sw.js` 与全新重绘的 `1200×630` 暖调手绘英文分享封面 `public/og-card.png` 全面切换为地道英文（`"TwoNook — A quiet second room for two, beyond chat."`，中文浏览器首帧启动脚本仍零闪烁保持中文）；补齐 `robots.txt` 与 `sitemap.xml`；`/r/:roomId` 动态 OG 按房主昵称/UA/`Accept-Language` 智能双语输出；英文模式下默认小猫名自动展示为 `Mochi`、五子棋奖杯墙双语渲染、锁屏音频署名统一为 `TwoNook`、清理英文文案里的 `WeChat` 字样。双域名版本、入口脚本（`/assets/index-ETPrRftA.js`）、`robots.txt` 与缺失资产 `404 no-store` 均核验通过。详见 [生产发布记录](04-deployment-and-ops.md#v2290-生产发布记录) 与 **[出海战略与海外首发执行手册](19-overseas-launch-kit.md)**（含定位校准、Reddit 养号实操、Show HN / Reddit / PH 全套文案、4 张 `1270×760` 展图及换机无缝衔接提示词）。
 
 ## 历史版本 v2.28.1 · 2026-12-30 15:08 北京时间
 

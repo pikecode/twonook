@@ -1,22 +1,93 @@
-# TwoNook (`twonook.com`) — Overseas Launch Kit (Reddit · Show HN · Product Hunt · X)
+# TwoNook (`twonook.com`) — 出海战略定位、海外首发文案与换机无缝衔接手册
 
-> **Core Global Positioning**
-> - **One-line pitch**: *A quiet second room for two — beyond chat.*
-> - **Tagline (≤ 60 chars for PH)**: `A quiet second room for two — no app, no signup, no streaks` (59 chars)
-> - **Who it’s for**: Long-distance couples (LDR), close friends in different cities/time zones, and anyone tired of noisy streak-anxiety apps (Widgetable / Buni / SumOne) or awkward video calls.
-> - **Core moat**: 3-second link-only entry, zero app download, zero mandatory registration, anti-KPI windowsill that never wilts, works live OR async across time zones.
+> **最后更新**：2026-12-30（对应线上生产版本 **`v2.29.0`**，Worker `6445b9c3-b67e-470a-8920-1142b3c0bd6a`）
+> **同步备份**：本手册已同时提交至 Git 仓库（`docs/19-overseas-launch-kit.md` + 4 张 `1270×760` 展图 `docs/assets/overseas-launch/`）与本地 Obsidian（`projects/TwoNook-出海战略定位与海外首发执行手册.md`）。
 
 ---
 
-## Recommended Launch Sequence (7-Day Playbook)
+## 0. 换电脑 / 开新对话窗口 · 一键无缝衔接提示词
+
+当你换到另一台电脑或开启新 AI 对话窗口时，先执行 `git pull origin main`，然后直接复制下面这段话发给新窗口的 AI 即可 10 秒恢复全部上下文：
+
+```text
+请先按顺序阅读项目根目录的 AGENTS.md、docs/00-handoff-context.md 和 docs/19-overseas-launch-kit.md。
+当前 TwoNook 已上线至 v2.29.0（出海门面与英文原生化已完成，核心策略已选定 B：以 twonook.com 出海验证海外异地恋与亲密好友 Web 市场）。
+接下来请基于 docs/19-overseas-launch-kit.md 的进度继续协助我推进（例如：回复海外用户评论、按真实反馈做产品瘦身/精修、或准备 Product Hunt 正式发布）。
+```
+
+---
+
+## 1. 产品定位重新评估与校准结论（2026-12-30 拍板）
+
+### 1.1 为什么重新校准定位
+- **现状痛点复盘**：截至 `v2.28.1`，TwoNook 已沉淀 20+ 功能模块，出现 4 个明显张力：①「3 秒免注册轻量入口」与「长期关系资产」在身份上拉扯；② 功能密度过高，略微稀释了「安静角落」的情绪感；③「全关系都能用」在传播上缺少靶心；④ 国内小红书等公域平台对 `.com` 网页外链严防死守，纯 Web 难以在公域直接导流。
+- **战略拍板（选定方向 B：出海验证 `twonook.com`）**：
+  - 坐拥 7 字母原生英文 `.com` 域名 + Cloudflare 全球边缘零固定成本架构 + 完整中英双语；
+  - 海外 Reddit / Hacker News / Product Hunt / X / TikTok **零外链封杀**，且海外异地恋（LDR）与跨时区密友对「无下载、强隐私、反打卡焦虑」网页产品接受度极高；
+  - **产品瘦身原则**：短期停止盲目横向加新玩法，先通过海外真实用户反馈与 `/admin/metrics` 留存数据，把高频前 3 根柱子打磨到极致、再精简冗余模块。
+
+### 1.2 校准后的核心定位（Global Positioning）
+- **一句话主定位**：**「微信聊天之外，你们俩的第二个安静小房间」** / ***A quiet second room for two — beyond chat.***
+- **Product Hunt Tagline（59 字符）**：`A quiet second room for two — no app, no signup, no streaks`
+- **两段式漏斗**：
+  - **前 3 分钟（拉新钩子）**：极轻免下载互动页（5 连测盲答 / 你画我猜 / 慢下五子棋）——3 秒把第 2 个人零阻力拉进门；
+  - **第 2 天起（留存护城河）**：反 KPI 错峰慢陪伴角落（治愈窗台 + 纸条留言 / 慢递信 / 语音黑胶 / 记忆墙）——无打卡焦虑、不催回复。
+- **v2.27.5 → v2.29.0 已完成的出海前关键地基**：
+  - `v2.27.8`：长期陪伴防重复出题 + 3 套老熟人 5 连测题库；
+  - `v2.27.9`：窗外声音改为「默认静音、自愿加入共听（Opt-in）」；
+  - `v2.27.10`：「一起玩」3 列全露出桌面托盘整理；
+  - `v2.27.11` & `v2.28.1`：五子棋对局中双人同意重开 + 空盘自由开局不锁先手；
+  - `v2.28.0`：四层彻底解决「找回座位」（单座位最多 6 端共存不互踢 + 满员页一键敲门放行 + 5 分钟本人跨端直达 + 个人钥匙静默 0 点击进房）；
+  - `v2.29.0`：全站英文门面原生化（`index.html`、`manifest.webmanifest`、全新英文 `1200×630` `og-card.png`、中英智能动态 `/r/:roomId` OG、英文默认小猫名 `Mochi`、双语五子棋奖杯墙、`robots.txt` + `sitemap.xml`）。
+
+---
+
+## 2. 海外首发 4 张英文展图（`1270×760`，已入库）
+
+换电脑后执行 `git pull` 即可直接在 `docs/assets/overseas-launch/` 目录拿到，直接上传 Product Hunt / Reddit / X：
+1. `docs/assets/overseas-launch/01-hero-windowsill.png` — 主定位：*A quiet second room for two, beyond chat.*
+2. `docs/assets/overseas-launch/02-play-together.png` — 玩法：5 连测盲答 / 错峰五子棋 / 你画我猜
+3. `docs/assets/overseas-launch/03-slow-presence.png` — 陪伴：默认静音雨声 / 慢递信 / 语音黑胶
+4. `docs/assets/overseas-launch/04-privacy-architecture.png` — 架构与隐私：单房隔离 DO / 多端共存与敲门回座 / 纯前端 PCM 锁屏音频
+
+---
+
+## 3. Reddit 新手 0→1 注册、养号防封与发帖清单
+
+> **Reddit 是什么**：全球英文版的「贴吧 + 豆瓣小组 + 知乎」，按垂直兴趣分版块（`r/` 开头）。允许光明正大放 `.com` 链接，零粉丝也能凭内容赞（Upvote）冲上首页，但极其反感硬广和刚注册就贴链接。
+
+### 3.1 注册与防封 checklist
+- [ ] 打开 `https://www.reddit.com`，用常用 Gmail / Google 账号或正规邮箱注册（勿用临时邮箱）；
+- [ ] 用户名起得像真实开发者/个人（如 `peak_builds`），**不要**叫 `TwoNookOfficial` 这种广告名；
+- [ ] 固定使用同一个稳定海外网络节点，不要短时间频繁切换多国 IP（防触发 Shadowban 隐形限流）。
+
+### 3.2 3～5 天轻养号（每天 3 分钟，攒够 Comment Karma ≥ 15～20）
+- [ ] 加入 4 个目标版块：`r/SideProject`、`r/webdev`（或 `r/Cloudflare`）、`r/LongDistance`、`r/InternetIsBeautiful`；
+- [ ] 每天把排序切到 `New` 或 `Rising`，挑 3～4 条新帖发**真诚、具体、不带任何链接**的英文短评：
+  - 示例（`r/SideProject`）：`Clean UI! Love that you didn't put a login wall right on the landing page — tried it on mobile and it loaded super fast.`
+  - 示例（`r/LongDistance`）：`This is so sweet. Little low-pressure routines honestly make the distance feel way lighter.`
+- [ ] 养号期**绝不在评论里夹带 `twonook.com`**；等右上角个人主页 **Comment Karma ≥ 15** 且注册满 3～5 天后再发带链接的首帖。
+
+### 3.3 发帖与防删规则
+- **最快今晚就能做的第一站（无需养号）**：注册 **Hacker News**（`https://news.ycombinator.com`），北京时间 **21:30** 直接提交下方 **Show HN** + 立刻贴首评，马上能拿到第一波海外真实反馈！
+- **Reddit 首帖（养号满 3～5 天后）**：先发 `r/SideProject`（选 `Text` 类型 + Flair `Feedback` / `I Made This` + 插入 `01-hero-windowsill.png`），最佳时间北京时间 **21:30～23:30**；发完后黄金 2 小时盯评论区真诚回复。
+- **`r/LongDistance` 必做动作**：发帖前先点版块右侧栏底部 **Message the mods** 礼貌报备，拿到同意再发（100% 防删）：
+  > `Hi mods! I built a completely free, no-signup web app (twonook.com) for two people to listen to rain, play async Gomoku, and send slow letters across time zones — zero ads or paywalls. Would it be okay to share it with r/LongDistance for feedback?`
+- **`r/InternetIsBeautiful`**：最后冲（选 `Link` 类型直接填 `https://twonook.com`），前两站改完老外挑出的小毛病后再上。
+- **红线**：绝不用小号给自己点赞（同 IP/设备互赞会被秒封）。
+
+---
+
+## 4. 7 天海外发布节奏表
 
 | Day | Channel | Goal | Best Time (UTC / US ET / Beijing) |
 | :--- | :--- | :--- | :--- |
-| **Day 1 (Tue)** | **Reddit `r/SideProject`** | Soft launch, gather first 10 honest critiques & catch edge cases | 14:00 UTC · 10:00 ET · 22:00 CST |
-| **Day 2 (Wed)** | **Hacker News (`Show HN`)** | High-signal tech audience (loves Cloudflare DO + zero-signup + PCM audio) | 13:30 UTC · 09:30 ET · 21:30 CST |
-| **Day 4 (Fri)** | **Reddit `r/LongDistance`** | Core target users (LDR couples) — authentic story, zero hard sell | 15:00 UTC · 11:00 ET · 23:00 CST |
-| **Day 6 (Sun)** | **Reddit `r/InternetIsBeautiful`** | High-virality consumer web discovery (must be free, no login wall!) | 14:00 UTC · 10:00 ET · 22:00 CST |
-| **Day 8 (Tue)** | **Product Hunt** | Official launch day with 4 gallery slides (`1270×760`) + Maker Comment | 07:01 UTC · 00:01 PT · 15:01 CST |
+| **Day 0 (今晚)** | **Hacker News (`Show HN`)** | 无需养号！拿首波极客真实流量与架构/体验反馈 | 13:30 UTC · 09:30 ET · 21:30 CST |
+| **Day 1–4** | **Reddit 轻养号** | 每天 3 分钟真诚评论，攒 Comment Karma ≥ 15 | 任意时间 |
+| **Day 5** | **Reddit `r/SideProject`** | 独立开发者社区首帖，收集 UX 与瘦身建议 | 14:00 UTC · 10:00 ET · 22:00 CST |
+| **Day 7** | **Reddit `r/LongDistance`** | 礼貌私信版主后发布，直击核心异地恋人群 | 15:00 UTC · 11:00 ET · 23:00 CST |
+| **Day 9** | **Reddit `r/InternetIsBeautiful`** | 冲大众爆款流量（免费免登录小众神站） | 14:00 UTC · 10:00 ET · 22:00 CST |
+| **Day 11 (Tue)** | **Product Hunt** | 正式大发布（上传 4 张 `1270×760` 展图 + Maker 首评） | 07:01 UTC · 00:01 PT · 15:01 CST |
 
 ---
 
@@ -123,7 +194,7 @@ Roast my landing page, onboarding, or feature density — I'd rather hear what t
   ```text
   TwoNook is a private, no-download web room for two. Share one link to grow a cozy windowsill that never wilts, listen to opt-in rain together, play blind sync quizzes & async Gomoku, doodle live, and send slow letters — with zero streak anxiety.
   ```
-- **Gallery Slides (`1270×760`)**: Generated in your conversation artifacts folder (`launch-slides/01..04.png`) — ready to upload directly to Product Hunt!
+- **Gallery Slides (`1270×760`)**: 已存入仓库 `docs/assets/overseas-launch/01-hero-windowsill.png` ～ `04-privacy-architecture.png` — 换任何电脑 `git pull` 即可直接上传 Product Hunt / X / Reddit！
 - **First Maker Comment**:
   ```text
   Hey Product Hunt! 👋
