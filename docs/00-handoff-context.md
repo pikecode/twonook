@@ -1,6 +1,10 @@
 # 新窗口无缝衔接说明（Handoff Context）
 
-## 当前线上版本 v2.28.1 · 2026-12-30 15:08 北京时间
+## 当前线上版本 v2.29.0 · 2026-12-30 16:08 北京时间
+
+业务提交 `9bdc16a`，Worker `6445b9c3-b67e-470a-8920-1142b3c0bd6a` 承接 100% 流量。出海首发门面与英文原生化升级：`index.html`、`manifest.webmanifest`、`sw.js` 与全新重绘的 `1200×630` 暖调手绘英文分享封面 `public/og-card.png` 全面切换为地道英文（`"TwoNook — A quiet second room for two, beyond chat."`，中文浏览器首帧启动脚本仍零闪烁保持中文）；补齐 `robots.txt` 与 `sitemap.xml`；`/r/:roomId` 动态 OG 按房主昵称/UA/`Accept-Language` 智能双语输出；英文模式下默认小猫名自动展示为 `Mochi`、五子棋奖杯墙双语渲染、锁屏音频署名统一为 `TwoNook`、清理英文文案里的 `WeChat` 字样。双域名版本、入口脚本（`/assets/index-ETPrRftA.js`）、`robots.txt` 与缺失资产 `404 no-store` 均核验通过。详见 [生产发布记录](04-deployment-and-ops.md#v2290-生产发布记录)。
+
+## 历史版本 v2.28.1 · 2026-12-30 15:08 北京时间
 
 业务提交 `a5bdfba`，Worker `9f64335f-494c-4c8e-aa14-546bcd5912b6` 承接 100% 流量。五子棋空盘自由开局体验优化：取消第 2 局及重开后空盘（`moveCount === 0`）必须等待指定某一方先落子的硬锁，改为只要棋盘为空双方谁先点棋盘谁就自然执青玉先手、第 1 子落定后再一人一步交替；空盘玩家卡片改为温和中性提示「随时可先落子」，胜负横幅按钮简化为「再来一局」。双域名版本、入口脚本（`/assets/index-ChxOVi21.js`）与缺失资产 `404 no-store` 均核验通过。详见 [生产发布记录](04-deployment-and-ops.md#v2281-生产发布记录)。
 
