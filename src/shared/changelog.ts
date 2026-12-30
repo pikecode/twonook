@@ -11,6 +11,22 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: 'v2.28.0',
+    date: '2026-12-30',
+    titleZh: '彻底解决「回不到原座位」：微信/浏览器多端共存 + 一键敲门放行 + 跨端直达',
+    titleEn: 'Seamless seat return: multi-browser coexistence, 1-tap knock & seat transfer',
+    itemsZh: [
+      '彻底消灭「微信 ↔ Safari 互踢死循环」：每个座位现在支持多环境同时在线（微信、Safari、桌面主屏幕、电脑等最多 6 个环境共存），在新浏览器认主后原浏览器绝不掉线；随时可在「设置 → 我的与外观」一键退出其他所有设备。',
+      '新增满员页最省心入口「敲门请房内 TA 放我回座」：换微信或新浏览器进不去时，不用记座位码、不用绑邮箱，直接点一下敲门（可附一句话），房内的 TA 顶部实时收到提醒并点一下「同意放行」，1 秒自动滑回原座位。',
+      '新增本人「把我的座位带去别的浏览器」5 分钟专属直达链接（位于「分享」与「设置 → 我的与外观」），粘贴到 Safari / 微信 / 电脑即可 0 点击无缝入座；同时升级「个人钥匙」为打开房号链接时自动静默 0 点击回座。',
+    ],
+    itemsEn: [
+      'Eliminated the WeChat <-> Safari kick-out loop: each seat now remembers up to 6 coexisting browsers/devices without signing out older ones, with an instant “Sign out others” switch in Settings.',
+      'Added 1-tap “Knock to return to my seat” on full nooks: no seat code or email needed—knock once with an optional note, your partner inside taps Approve, and your browser enters automatically.',
+      'Added a 5-minute private “Carry my seat to another browser” link (0-click transfer without kicking out your current browser), plus silent 0-click seat recovery when signed in with a Personal Key.',
+    ],
+  },
+  {
     version: 'v2.27.11',
     date: '2026-12-30',
     titleZh: '修复五子棋中途可随意重开，改为双方同意制',

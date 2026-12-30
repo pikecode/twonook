@@ -13,6 +13,7 @@ import { triggerHaptic } from '@web/lib/storage';
 import { Check, Copy, Download, Image as ImageIcon, KeyRound, Link2, MessageSquareText, Share2 } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
 import { PartnerRejoinInviteCard } from './PartnerRejoinInviteCard';
+import { SelfCarrySeatCard } from './SelfCarrySeatCard';
 
 interface InviteShareModalProps {
   lang: Lang;
@@ -279,6 +280,12 @@ export function InviteShareModal({
           onSnapshotUpdated={onSnapshotUpdated}
         />
       )}
+      <SelfCarrySeatCard
+        lang={lang}
+        snapshot={snapshot}
+        selfId={selfId}
+        onSnapshotUpdated={onSnapshotUpdated}
+      />
       {onShareSite && (
         <button
           type="button"

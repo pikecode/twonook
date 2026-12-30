@@ -210,8 +210,8 @@ export function PartnerRejoinInviteCard({
           <p className="text-[11px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
             {t(
               lang,
-              '对方换手机、清缓存或忘了 4 位座位码时，由你发一条 7 天内有效、仅限用一次的回座链接（可随时撤销或重发），所有画作与窗台成长完整保留。',
-              'Send a 7-day one-time return link (revocable anytime) so they can return to their exact seat with all memories intact.'
+              '对方换微信、换浏览器或忘了 4 位座位码时，除了直接敲门外，你也可以发一条 7 天内有效、仅限用一次的回座链接（新旧环境共存不互踢，随时可撤销）。',
+              'Send a 7-day one-time return link (coexists with their existing browsers without kicking them out, revocable anytime).'
             )}
           </p>
         </div>

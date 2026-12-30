@@ -4,6 +4,14 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.28.0] - 2026-12-30（已上线）
+
+- **四层「彻底解决回不到原座位」全链路升级**（`src/shared/seatDevices.ts`、`src/shared/protocol.ts`、`src/worker/index.ts`、`src/worker/NookRoom.ts`、`src/web/components/SelfCarrySeatCard.tsx`、`src/web/components/JoinRoomView.tsx`、`src/web/components/RoomView.tsx`、`src/web/components/RoomModals.tsx`、`src/web/components/InviteShareModal.tsx`、`index.html`）：
+  - **多设备 / 多环境共存（根除微信 ↔ Safari 互踢死循环）**：新增 `seat_devices:${memberId}` 零迁移多端信任列表（单座位支持最多 6 个环境共存，超限按最旧淘汰并关闭对应 WS），通过回座链接、敲门放行或跨端直达认主时不再踢掉原浏览器；「设置 → 我的与外观」新增当前已记住环境计数与一键「退出其他设备」（`POST /api/rooms/:id/seat-devices/revoke-others`），4 位应急座位码找回仍保留强制踢旧设备安全策略；
+  - **反向一键「敲门请房内 TA 放我回座」**：满员页顶部新增免记密码/免记座位码的敲门卡片（`POST /api/rooms/:id/knock-request|poll|decide`，含防骚扰频控、不泄露任何房内隐私），房内成员顶部实时响铃收到含设备提示与附言的放行条，点一下「同意放行」外面即 1 秒自动滑回原座位；
+  - **本人跨浏览器 5 分钟专属直达接力**：房内「分享」与「设置 → 我的与外观」新增「把我的座位带去别的浏览器」（`POST /api/rooms/:id/carry-create|accept` + `#carry=...` 地址栏即刻抹除），粘贴到 Safari / 微信 / 电脑 0 点击自动入座且原浏览器保持登录；
+  - **个人钥匙静默 0 点击回座**：本浏览器已登录个人钥匙时，打开任意 `/r/:roomId` 自动后台静默核验并直接进房，不再被满员页拦截；补齐单元与双端 E2E 回归验证。
+
 ## [v2.27.11] - 2026-12-30（已上线）
 
 - **修复五子棋中途可单方面随意清盘重开 Bug，升级为服务端强校验的双方同意制**（`src/shared/gomoku.ts`、`src/shared/protocol.ts`、`src/worker/NookRoom.ts`、`src/web/lib/useNookSocket.ts`、`src/web/components/GomokuPanel.tsx`、`src/web/components/DoodleWallPanel.tsx`、`src/web/components/RoomView.tsx`、`src/web/components/NextActionBanner.tsx`）：

@@ -751,6 +751,82 @@ export default {
       });
     }
 
+    // Reverse Knock-to-Rejoin (partner outside knocks -> member inside approves in 1 tap)
+    const knockMatch = url.pathname.match(
+      /^\/api\/rooms\/([a-z0-9]{6,12})\/knock-(request|poll|decide)$/i
+    );
+    if (knockMatch && request.method === 'POST') {
+      const rawBody = await readTextLimited(request, MAX_JSON_BODY_BYTES);
+      if (rawBody === null) return payloadTooLarge();
+      const roomId = knockMatch[1].toLowerCase();
+      const op = knockMatch[2].toLowerCase();
+      const id = env.NOOK_ROOMS.idFromName(roomId);
+      const stub = env.NOOK_ROOMS.get(id);
+      const res = await stub.fetch(`https://nook.internal/internal/knock-${op}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Seat-Token': request.headers.get('X-Seat-Token') ?? '',
+          'X-Device-Hint': detectDeviceHint(request.headers.get('User-Agent') ?? ''),
+        },
+        body: rawBody,
+      });
+      return new Response(res.body, {
+        status: res.status,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      });
+    }
+
+    // Self Cross-Browser Seat Carry (5-min single-use link to bring own seat to WeChat/Safari/PC without kicking old device)
+    const carryMatch = url.pathname.match(
+      /^\/api\/rooms\/([a-z0-9]{6,12})\/carry-(create|accept)$/i
+    );
+    if (carryMatch && request.method === 'POST') {
+      const rawBody = await readTextLimited(request, MAX_JSON_BODY_BYTES);
+      if (rawBody === null) return payloadTooLarge();
+      const roomId = carryMatch[1].toLowerCase();
+      const op = carryMatch[2].toLowerCase();
+      const id = env.NOOK_ROOMS.idFromName(roomId);
+      const stub = env.NOOK_ROOMS.get(id);
+      const res = await stub.fetch(`https://nook.internal/internal/carry-${op}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Seat-Token': request.headers.get('X-Seat-Token') ?? '',
+          'X-Device-Hint': detectDeviceHint(request.headers.get('User-Agent') ?? ''),
+        },
+        body: rawBody,
+      });
+      return new Response(res.body, {
+        status: res.status,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      });
+    }
+
+    // Explicitly revoke all other coexisting environments for the caller's own seat
+    const revokeOthersMatch = url.pathname.match(
+      /^\/api\/rooms\/([a-z0-9]{6,12})\/seat-devices\/revoke-others$/i
+    );
+    if (revokeOthersMatch && request.method === 'POST') {
+      const rawBody = await readTextLimited(request, MAX_JSON_BODY_BYTES);
+      if (rawBody === null) return payloadTooLarge();
+      const roomId = revokeOthersMatch[1].toLowerCase();
+      const id = env.NOOK_ROOMS.idFromName(roomId);
+      const stub = env.NOOK_ROOMS.get(id);
+      const res = await stub.fetch('https://nook.internal/internal/seat-devices/revoke-others', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Seat-Token': request.headers.get('X-Seat-Token') ?? '',
+        },
+        body: rawBody,
+      });
+      return new Response(res.body, {
+        status: res.status,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      });
+    }
+
     // HTTPS Fallback: Join room over HTTP/2 (works cleanly in WeChat even if wss:// stalls!)
     const joinMatch = url.pathname.match(/^\/api\/rooms\/([a-z0-9]{6,12})\/join$/i);
     if (joinMatch && request.method === 'POST') {

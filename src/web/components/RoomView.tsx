@@ -196,6 +196,14 @@ function extractRejoinToken(): string | null {
   return /^[a-f0-9]{24,64}$/i.test(raw) ? raw : null;
 }
 
+function extractCarryToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  const fromHash = new URLSearchParams(window.location.hash.slice(1)).get('carry');
+  const fromSearch = new URLSearchParams(window.location.search).get('carry');
+  const raw = (fromHash || fromSearch || '').trim();
+  return /^[a-f0-9]{24,64}$/i.test(raw) ? raw : null;
+}
+
 function resolveInitialIdentity(roomId: string) {
   if (new URLSearchParams(location.search).has('reclaim') || location.hash.startsWith('#reclaim=')) return null;
   return loadRoomProfile(roomId);
@@ -239,6 +247,7 @@ export function RoomView({
 }: RoomViewProps) {
   const [identity, setIdentity] = useState<JoinIdentity | null>(() => resolveInitialIdentity(roomId));
   const [pendingRejoinToken, setPendingRejoinToken] = useState<string | null>(() => extractRejoinToken());
+  const [pendingCarryToken, setPendingCarryToken] = useState<string | null>(() => extractCarryToken());
 
   const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
     initialGoMode === 'quiz' || initialGoMode === 'pictionary' ? 'play' : 'home'
@@ -340,6 +349,8 @@ export function RoomView({
   const prevLastRejoinIdRef = useRef<string | null | undefined>(undefined);
   const prevPendingRejoinAtRef = useRef<number | null>(null);
   const [rejoinDeciding, setRejoinDeciding] = useState<'approve' | 'reject' | null>(null);
+  const prevPendingKnockIdRef = useRef<string | null>(null);
+  const [knockDeciding, setKnockDeciding] = useState<'approve' | 'reject' | null>(null);
   const seenWhisperBaselineRef = useRef<number>(loadRoomSeenState(roomId).lastWhisperAt ?? 0);
   const seenWallNoteBaselineRef = useRef<number>(loadRoomSeenState(roomId).lastWallNoteAt ?? 0);
   const [seenPhotoBaseline, setSeenPhotoBaseline] = useState<number>(
@@ -374,8 +385,10 @@ export function RoomView({
     if (
       params.has('reclaim') ||
       params.has('rejoin') ||
+      params.has('carry') ||
       location.hash.startsWith('#reclaim=') ||
-      location.hash.startsWith('#rejoin=')
+      location.hash.startsWith('#rejoin=') ||
+      location.hash.startsWith('#carry=')
     ) {
       window.history.replaceState({}, '', window.location.pathname);
     }
@@ -383,6 +396,11 @@ export function RoomView({
       const nextToken = extractRejoinToken();
       if (nextToken) {
         setPendingRejoinToken(nextToken);
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+      const nextCarry = extractCarryToken();
+      if (nextCarry) {
+        setPendingCarryToken(nextCarry);
         window.history.replaceState({}, '', window.location.pathname);
       }
     };
@@ -1128,6 +1146,21 @@ export function RoomView({
     }
   }, [snapshot?.partnerRejoinInvite, selfId]);
 
+  // Chime gently when a partner on another browser knocks at the door to reclaim their seat
+  useEffect(() => {
+    const knockId =
+      snapshot?.pendingKnockRequest && snapshot.pendingKnockRequest.expiresAt > Date.now()
+        ? snapshot.pendingKnockRequest.id
+        : null;
+    if (knockId && knockId !== prevPendingKnockIdRef.current) {
+      prevPendingKnockIdRef.current = knockId;
+      audioEngine.playGentleChime('nudge');
+      triggerHaptic([16, 28, 16]);
+    } else if (!knockId) {
+      prevPendingKnockIdRef.current = null;
+    }
+  }, [snapshot?.pendingKnockRequest]);
+
   useEffect(() => {
     if (!snapshot) return;
     const stage = getUnlockedStageIndex(snapshot.warmthPoints);
@@ -1515,7 +1548,7 @@ export function RoomView({
     );
   }
 
-  if (pendingRejoinToken || !identity || (status === 'error' && error)) {
+  if (pendingCarryToken || pendingRejoinToken || !identity || (status === 'error' && error)) {
     const errorMsg =
       error?.code === 'SEAT_REQUIRED'
         ? identity?.recovery?.via === 'book'
@@ -1552,6 +1585,8 @@ export function RoomView({
           initialError={errorMsg}
           rejoinToken={pendingRejoinToken}
           onDismissRejoin={() => setPendingRejoinToken(null)}
+          carryToken={pendingCarryToken}
+          onDismissCarry={() => setPendingCarryToken(null)}
           manualSeatCode={autoOpenReclaim && manualSeatCode}
           skipAutomaticCheck={identity?.recovery?.via === 'book'}
           initialShowReclaim={autoOpenReclaim || error?.code === 'SEAT_REQUIRED'}
@@ -1559,6 +1594,7 @@ export function RoomView({
           onToggleTheme={onToggleTheme}
           onBackHome={onBackHome}
           onConfirmJoin={(nextId) => {
+            setPendingCarryToken(null);
             setPendingRejoinToken(null);
             setAutoOpenReclaim(false);
             // Store a new seat only after the server confirms the join.
@@ -1756,6 +1792,41 @@ export function RoomView({
       }
     } finally {
       setRejoinDeciding(null);
+    }
+  };
+
+  const pendingKnockRequest =
+    snapshot.pendingKnockRequest && snapshot.pendingKnockRequest.expiresAt > Date.now() && partnerMember
+      ? snapshot.pendingKnockRequest
+      : null;
+
+  const handleDecideKnock = async (decision: 'approve' | 'reject') => {
+    if (knockDeciding || !pendingKnockRequest) return;
+    const seatToken = loadRoomProfile(roomId)?.seatToken;
+    if (!seatToken) return;
+    setKnockDeciding(decision);
+    try {
+      const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/knock-decide`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Seat-Token': seatToken },
+        body: JSON.stringify({ memberId: selfId, knockId: pendingKnockRequest.id, decision }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; snapshot?: RoomSnapshot };
+      if (res.ok && data.ok) {
+        if (data.snapshot) applyExternalSnapshot(data.snapshot, selfId);
+        const msg =
+          decision === 'approve'
+            ? t(
+                lang,
+                `已放行，${partnerMember?.nickname ?? '对方'} 正在回到原来的座位 ✓`,
+                `Approved — ${partnerMember?.nickname ?? 'your partner'} is returning to their seat ✓`
+              )
+            : t(lang, '已忽略本次敲门申请', 'Ignored knock request');
+        setArrivalToast(msg);
+        window.setTimeout(() => setArrivalToast((cur) => (cur === msg ? null : cur)), 4200);
+      }
+    } finally {
+      setKnockDeciding(null);
     }
   };
 
@@ -2112,6 +2183,73 @@ export function RoomView({
                   style={{ color: 'var(--ink-soft)' }}
                 >
                   {t(lang, '知道了', 'Dismiss')}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Live Reverse Knock-to-Rejoin Approval Banner (Partner knocked from another browser/app) */}
+        {pendingKnockRequest && partnerMember && (
+          <div
+            data-testid="knock-approval-banner"
+            role="alert"
+            className="max-w-2xl lg:max-w-5xl mx-auto px-3.5 sm:px-4 pt-2"
+          >
+            <div
+              className="rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs"
+              style={{
+                backgroundColor: 'var(--terracotta-soft)',
+                color: 'var(--ink)',
+                border: '1.5px solid var(--terracotta)',
+              }}
+            >
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <p className="font-semibold" style={{ color: 'var(--terracotta)' }}>
+                  {t(
+                    lang,
+                    `🚪 有人敲门请求回到「${partnerMember.nickname}」的座位${pendingKnockRequest.deviceHint ? `（${pendingKnockRequest.deviceHint}）` : ''}`,
+                    `🚪 Someone knocked to return as “${partnerMember.nickname}”${pendingKnockRequest.deviceHint ? ` (${pendingKnockRequest.deviceHint})` : ''}`
+                  )}
+                </p>
+                <p className="text-[11px]" style={{ color: 'var(--ink-soft)' }}>
+                  {pendingKnockRequest.note
+                    ? t(
+                        lang,
+                        `对方附言：「${pendingKnockRequest.note}」· 放行后对方原设备不会掉线。`,
+                        `Note: “${pendingKnockRequest.note}” · Their existing browsers stay signed in.`
+                      )
+                    : t(
+                        lang,
+                        '确认是 TA 换了微信或浏览器回来再点放行，原有设备不会掉线。',
+                        'Approve only if this is your partner switching browsers; their older devices stay signed in.'
+                      )}
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={knockDeciding !== null}
+                  onClick={() => void handleDecideKnock('approve')}
+                  className="min-h-[34px] px-3 rounded-xl font-semibold cursor-pointer disabled:opacity-55"
+                  style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                >
+                  {knockDeciding === 'approve'
+                    ? t(lang, '放行中…', 'Approving…')
+                    : t(lang, `同意放行回「${partnerMember.nickname}」`, `Let ${partnerMember.nickname} in`)}
+                </button>
+                <button
+                  type="button"
+                  disabled={knockDeciding !== null}
+                  onClick={() => void handleDecideKnock('reject')}
+                  className="min-h-[34px] px-3 rounded-xl font-semibold cursor-pointer disabled:opacity-55"
+                  style={{
+                    backgroundColor: 'var(--bg-card)',
+                    color: 'var(--terracotta)',
+                    border: '1px solid var(--border-warm)',
+                  }}
+                >
+                  {knockDeciding === 'reject' ? t(lang, '处理中…', 'Ignoring…') : t(lang, '不是 TA，忽略', 'Ignore')}
                 </button>
               </div>
             </div>

@@ -707,6 +707,14 @@ export interface PartnerRejoinEvent {
   at: number;
 }
 
+export interface KnockRejoinRequestInfo {
+  id: string;
+  note?: string;
+  deviceHint?: string;
+  requestedAt: number;
+  expiresAt: number;
+}
+
 export interface PartnerRejoinPreviewResponse {
   ok: boolean;
   code?: string;
@@ -786,10 +794,14 @@ export interface RoomSnapshot {
   dailyExchanges?: DailyExchangeDay[];
   /** Recent relationship vibe transitions (e.g. graduating from Icebreaker -> Couple/Besties) */
   vibeHistory?: VibeChangeEvent[];
-  /** Active 15-minute one-time partner seat-return invite (non-secret metadata only) */
+  /** Active 7-day one-time partner seat-return invite (non-secret metadata only) */
   partnerRejoinInvite?: PartnerRejoinInviteInfo | null;
+  /** Active incoming knock request from a partner on another browser/app awaiting approval */
+  pendingKnockRequest?: KnockRejoinRequestInfo | null;
   /** Most recent partner seat-return completion event for live arrival feedback */
   lastRejoinEvent?: PartnerRejoinEvent | null;
+  /** Total coexisting trusted browsers/environments currently signed in for the viewer's own seat */
+  coexistingDeviceCount?: number;
   /** Only in a push mutation response, for the requesting browser */
   pushSubscribed?: boolean;
 }

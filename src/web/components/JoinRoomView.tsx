@@ -48,6 +48,8 @@ interface JoinRoomViewProps {
   initialError?: string | null;
   rejoinToken?: string | null;
   onDismissRejoin?: () => void;
+  carryToken?: string | null;
+  onDismissCarry?: () => void;
   manualSeatCode?: boolean;
   skipAutomaticCheck?: boolean;
   initialShowReclaim?: boolean;
@@ -64,6 +66,8 @@ export function JoinRoomView({
   initialError,
   rejoinToken = null,
   onDismissRejoin,
+  carryToken = null,
+  onDismissCarry,
   manualSeatCode = false,
   skipAutomaticCheck = false,
   initialShowReclaim = false,
@@ -104,6 +108,184 @@ export function JoinRoomView({
   const [rejoinAcceptError, setRejoinAcceptError] = useState<string | null>(null);
   const [rejoinPendingRequestId, setRejoinPendingRequestId] = useState<string | null>(null);
   const [rejoinRejected, setRejoinRejected] = useState(false);
+
+  // Self cross-browser carry-link auto-exchange state
+  const [carryLoading, setCarryLoading] = useState<boolean>(Boolean(carryToken));
+  const [carryError, setCarryError] = useState<string | null>(null);
+
+  // Reverse knock-to-rejoin state (partner outside knocks -> member inside approves in 1 tap)
+  const [knockNote, setKnockNote] = useState('');
+  const [knockSending, setKnockSending] = useState(false);
+  const [knockError, setKnockError] = useState<string | null>(null);
+  const [knockRejected, setKnockRejected] = useState(false);
+  const [knockPending, setKnockPending] = useState<{
+    knockId: string;
+    secret: string;
+    expiresAt: number;
+  } | null>(null);
+
+  // Layer 3: Auto-exchange self-carry token (#carry=...) on arrival with 0 extra clicks
+  useEffect(() => {
+    if (!carryToken) {
+      setCarryLoading(false);
+      setCarryError(null);
+      return;
+    }
+    let active = true;
+    setCarryLoading(true);
+    setCarryError(null);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 12_000);
+    fetch(`/api/rooms/${encodeURIComponent(roomId)}/carry-accept`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({ token: carryToken }),
+    })
+      .then(async (res) => {
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          code?: string;
+          memberId?: string;
+          seatToken?: string;
+          nickname?: string;
+          avatar?: AvatarId;
+        };
+        if (!active) return;
+        if (res.ok && data.ok && data.memberId && data.seatToken && data.nickname) {
+          onConfirmJoin({
+            memberId: data.memberId,
+            seatToken: data.seatToken,
+            nickname: data.nickname,
+            avatar: data.avatar ?? 'cat',
+            reclaim: true,
+          });
+          return;
+        }
+        setCarryError(
+          data.code === 'RATE_LIMITED'
+            ? t(lang, '验证尝试次数过多，请 15 分钟后再试。', 'Too many attempts — please wait 15 minutes.')
+            : t(
+                lang,
+                '这条跨端直达链接已过期或已被使用（5 分钟有效、仅限用一次）。请回到原浏览器重新生成，或直接敲门请房内 TA 放行。',
+                'This 5-minute transfer link expired or was already used. Generate a fresh one on your original browser, or knock below.'
+              )
+        );
+        setCarryLoading(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        setCarryError(t(lang, '网络有点慢，请稍后再试', 'Network error — please try again'));
+        setCarryLoading(false);
+      })
+      .finally(() => window.clearTimeout(timer));
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [roomId, carryToken, lang, onConfirmJoin]);
+
+  // Layer 2: Poll every 2s while waiting for the partner inside to approve our knock
+  useEffect(() => {
+    if (!knockPending) return;
+    let active = true;
+    let inFlight = false;
+    const poll = async () => {
+      if (!active || inFlight) return;
+      inFlight = true;
+      try {
+        const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/knock-poll`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ knockId: knockPending.knockId, secret: knockPending.secret }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          status?: 'pending' | 'approved';
+          code?: string;
+          memberId?: string;
+          seatToken?: string;
+          nickname?: string;
+          avatar?: AvatarId;
+        };
+        if (!active) return;
+        if (res.ok && data.ok && data.status === 'approved' && data.memberId && data.seatToken && data.nickname) {
+          setKnockPending(null);
+          onConfirmJoin({
+            memberId: data.memberId,
+            seatToken: data.seatToken,
+            nickname: data.nickname,
+            avatar: data.avatar ?? 'rabbit',
+            reclaim: true,
+          });
+          return;
+        }
+        if (data.code === 'KNOCK_REJECTED') {
+          setKnockPending(null);
+          setKnockRejected(true);
+          return;
+        }
+        if (data.code === 'KNOCK_EXPIRED' || data.code === 'ROOM_LOCKED') {
+          setKnockPending(null);
+          setKnockError(
+            t(lang, '本次敲门已超时，如果对方刚看到消息，可以再点一次重新敲门。', 'Knock timed out — tap again whenever your partner is ready.')
+          );
+        }
+      } catch {
+        // Keep waiting quietly on transient network hiccup
+      } finally {
+        inFlight = false;
+      }
+    };
+    const timer = window.setInterval(() => void poll(), 2000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [roomId, knockPending, lang, onConfirmJoin]);
+
+  const handleSendKnock = async () => {
+    if (knockSending) return;
+    setKnockSending(true);
+    setKnockError(null);
+    setKnockRejected(false);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 12_000);
+    try {
+      const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/knock-request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({ note: knockNote.trim() || undefined }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        code?: string;
+        knockId?: string;
+        secret?: string;
+        expiresAt?: number;
+      };
+      if (!res.ok || !data.ok || !data.knockId || !data.secret) {
+        setKnockError(
+          data.code === 'RATE_LIMITED'
+            ? t(lang, '敲门太频繁啦，请过几分钟再试，或用其他方式找回。', 'Too many knocks — wait a few minutes or use another option below.')
+            : t(lang, '暂时无法敲门，请检查网络或换用下方找回方式。', 'Could not knock right now — try again or verify below.')
+        );
+        return;
+      }
+      setKnockPending({
+        knockId: data.knockId,
+        secret: data.secret,
+        expiresAt: data.expiresAt ?? Date.now() + 5 * 60 * 1000,
+      });
+    } catch {
+      setKnockError(t(lang, '网络有点慢，请稍后再试', 'Network error — please try again'));
+    } finally {
+      window.clearTimeout(timer);
+      setKnockSending(false);
+    }
+  };
 
   useEffect(() => {
     if (!rejoinToken) {
@@ -515,6 +697,72 @@ export function JoinRoomView({
     return () => { checkId.current++; };
   }, [showReclaim, loading, meta?.exists, roomId, manualSeatCode, skipAutomaticCheck]);
 
+  // Layer 4: If this browser already signed in with a Personal Key, silently check if it owns a seat
+  // in this room and enter with 0 clicks — never disrupts new-invite joins if the room isn't in the key!
+  const silentCheckDoneRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      rejoinToken ||
+      carryToken ||
+      showReclaim ||
+      loading ||
+      !meta?.exists ||
+      meta.closed ||
+      manualSeatCode ||
+      skipAutomaticCheck ||
+      initialError
+    ) {
+      return;
+    }
+    const code = loadVaultCode();
+    if (!isSession(code)) return;
+    if (silentCheckDoneRef.current === `${roomId}:${code}`) return;
+    silentCheckDoneRef.current = `${roomId}:${code}`;
+    let active = true;
+    void (async () => {
+      try {
+        const { syncPersonal } = await import('@web/lib/personalSync');
+        const data = await syncPersonal(code, { restore: true, check: roomId });
+        if (!active || loadVaultCode() !== code) return;
+        const status = personalSeatStatus(data, roomId);
+        if (status !== 'verified') return;
+        const target = data.rooms?.find((entry) => entry.roomId === roomId);
+        const restored = loadRoomProfile(roomId);
+        if (
+          target?.seatToken &&
+          restored?.seatToken === target.seatToken &&
+          restored.memberId === target.memberId
+        ) {
+          onConfirmJoin({
+            memberId: restored.memberId,
+            seatToken: restored.seatToken,
+            nickname: restored.nickname,
+            avatar: restored.avatar,
+            reclaim: true,
+            recovery: { via: 'book', count: data.count ?? data.rooms?.length ?? 0 },
+          });
+        }
+      } catch {
+        // Stay silent — never block manual join or knock flows
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [
+    rejoinToken,
+    carryToken,
+    showReclaim,
+    loading,
+    meta?.exists,
+    meta?.closed,
+    manualSeatCode,
+    skipAutomaticCheck,
+    initialError,
+    roomId,
+    onConfirmJoin,
+  ]);
+
   const vibeMeta = meta?.vibe ? VIBES.find((v) => v.id === meta.vibe) : null;
   const currentAvatarLabel = AVATARS.find((a) => a.id === avatar);
   const hostWaiting = Boolean(meta?.exists && (meta.onlineCount ?? 0) >= 1 && hostName);
@@ -740,7 +988,51 @@ export function JoinRoomView({
         </div>
 
         <div className="nook-stage rounded-[24px] p-5 sm:p-7 space-y-5">
-          {rejoinToken ? (
+          {carryToken ? (
+            carryLoading ? (
+              <div data-testid="carry-seat-loading" className="py-10 text-center space-y-2">
+                <p className="text-sm font-semibold" style={{ color: 'var(--ink)' }}>
+                  {t(lang, '正在把你的座位带到这个浏览器…', 'Bringing your seat into this browser…')}
+                </p>
+                <p className="text-xs" style={{ color: 'var(--ink-soft)' }}>
+                  {t(lang, '原浏览器也会保持登录，以后两边都能直接进房', 'Your original browser stays signed in too')}
+                </p>
+              </div>
+            ) : (
+              <div className="py-5 text-center space-y-4">
+                <div
+                  className="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center"
+                  style={{ backgroundColor: 'var(--terracotta-soft)', color: 'var(--terracotta)' }}
+                >
+                  <KeyRound className="w-5 h-5" />
+                </div>
+                <h2 className="font-serif-editorial text-xl font-semibold">
+                  {t(lang, '这条跨端直达链接已失效', 'This transfer link is no longer active')}
+                </h2>
+                <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                  {carryError}
+                </p>
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => onDismissCarry?.()}
+                    className="w-full min-h-[46px] px-4 rounded-2xl text-sm font-semibold cursor-pointer"
+                    style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                  >
+                    {t(lang, '去敲门或换其他方式回座', 'Knock or use another recovery option')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onBackHome}
+                    className="w-full min-h-[40px] text-xs font-medium cursor-pointer"
+                    style={{ color: 'var(--ink-soft)' }}
+                  >
+                    {t(lang, '返回首页', 'Back to Home')}
+                  </button>
+                </div>
+              </div>
+            )
+          ) : rejoinToken ? (
             rejoinLoading ? (
               <div className="py-10 text-center text-sm" style={{ color: 'var(--ink-soft)' }}>
                 {t(lang, '正在核验专属回座链接…', 'Verifying your one-time return link...')}
@@ -815,8 +1107,8 @@ export function JoinRoomView({
                             )
                           : t(
                               lang,
-                              `房号 ${roomId.toUpperCase()} · 角落里的画作、留言、慢递信和窗台小猫都在原地等你。确认后，旧设备的登录会自动退出。`,
-                              `Room ${roomId.toUpperCase()} · All drawings, notes, letters, and windowsill growth are waiting for you. Confirming signs out older devices.`
+                              `房号 ${roomId.toUpperCase()} · 角落里的画作、留言、慢递信和窗台小猫都在原地等你。确认后本浏览器会永久记住你的座位，原浏览器也不会掉线。`,
+                              `Room ${roomId.toUpperCase()} · All drawings, notes, letters, and windowsill growth are waiting for you. This browser will remember your seat without signing out your other browser.`
                             )}
                       </p>
                     </div>
@@ -1029,20 +1321,112 @@ export function JoinRoomView({
               <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
                 {t(
                   lang,
-                  '仅限里面的两位成员进入。如果你本来就在里面（换了手机或清了缓存），可以让还在角落里的 TA 点右上角「分享」发你一条 7 天有效的一次性回座链接，或点下方自主验证回座。',
-                  'Private to its two members. If you switched phones or cleared cache, ask your partner inside the nook to tap Share for a 7-day return link, or verify below.'
+                  '仅限里面的两位成员进入。换了微信或新浏览器回不去了？直接点下方「敲门」，让房里的 TA 点一下同意即可 1 秒回到原座位（以后两边都能直接进）。',
+                  'Private to its two members. Switched browsers or apps? Knock below so your partner inside can let you right back into your seat.'
                 )}
               </p>
 
-              <div className="pt-1">
+              {/* Layer 2: One-Tap Reverse Knock-to-Rejoin (Zero memory cost!) */}
+              {(meta.memberCount ?? 0) >= 2 && (
+                <div
+                  data-testid="knock-rejoin-card"
+                  className="rounded-2xl p-3.5 text-left space-y-2.5"
+                  style={{
+                    backgroundColor: 'var(--sage-soft)',
+                    border: '1.5px solid var(--sage)',
+                  }}
+                >
+                  <div className="text-xs font-semibold flex items-center gap-1.5" style={{ color: 'var(--sage)' }}>
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t(lang, '最省心：敲门请房内的 TA 放我回座', 'Fastest: Knock to ask your partner to let you in')}</span>
+                  </div>
+
+                  {knockPending ? (
+                    <div data-testid="knock-rejoin-waiting" className="space-y-2.5">
+                      <div
+                        role="status"
+                        className="rounded-xl px-3 py-2.5 text-xs leading-relaxed space-y-1"
+                        style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-warm)' }}
+                      >
+                        <p className="font-semibold" style={{ color: 'var(--sage)' }}>
+                          {t(lang, '已向角落里敲门！等待里面的 TA 点「同意放行」…', 'Knocked! Waiting for your partner inside to tap Approve…')}
+                        </p>
+                        <p style={{ color: 'var(--ink-soft)' }}>
+                          {t(
+                            lang,
+                            '保持此页面打开（或在微信里提醒 TA 打开角落点一下），放行后会自动带你回到原座位。',
+                            'Keep this page open — you will enter your seat automatically as soon as they approve.'
+                          )}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setKnockPending(null)}
+                        className="w-full min-h-[38px] rounded-xl text-xs font-medium cursor-pointer"
+                        style={{ color: 'var(--ink-soft)' }}
+                      >
+                        {t(lang, '先不等了，换其他方式', 'Stop waiting')}
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <input
+                        type="text"
+                        maxLength={40}
+                        value={knockNote}
+                        onChange={(e) => {
+                          setKnockNote(e.target.value);
+                          if (knockError) setKnockError(null);
+                          if (knockRejected) setKnockRejected(false);
+                        }}
+                        placeholder={t(lang, '可附一句给 TA（如：是我，刚切到 Safari）', 'Optional note (e.g. It’s me on Safari)')}
+                        className="w-full min-h-[42px] px-3 rounded-xl text-base sm:text-xs"
+                        style={{
+                          backgroundColor: 'var(--bg-card)',
+                          color: 'var(--ink)',
+                          border: '1px solid var(--border-warm)',
+                        }}
+                      />
+                      {knockRejected && (
+                        <p role="alert" className="text-xs leading-relaxed" style={{ color: 'var(--terracotta)' }}>
+                          {t(lang, '对方没有放行本次敲门，请确认房号无误或先和 TA 说一声再敲。', 'Your partner declined this knock. Double-check the room code or let them know first.')}
+                        </p>
+                      )}
+                      {knockError && (
+                        <p role="alert" className="text-xs leading-relaxed" style={{ color: 'var(--terracotta)' }}>
+                          {knockError}
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        disabled={knockSending}
+                        onClick={() => void handleSendKnock()}
+                        className="w-full min-h-[44px] px-4 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-55"
+                        style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                      >
+                        <UserCheck className="w-4 h-4" />
+                        {knockSending
+                          ? t(lang, '正在敲门…', 'Knocking…')
+                          : t(lang, '敲门请房内 TA 放我回座', 'Knock to return to my seat')}
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+
+              <div className="pt-0.5">
                 <button
                   type="button"
                   onClick={() => setShowReclaim(true)}
-                  className="w-full min-h-[46px] px-4 rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                  style={{ backgroundColor: 'var(--sage-fill)', color: 'var(--on-sage)' }}
+                  className="w-full min-h-[44px] px-4 rounded-2xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--bg-card)',
+                    color: 'var(--sage)',
+                    border: '1px solid var(--border-warm)',
+                  }}
                 >
-                  <UserCheck className="w-4 h-4" />
-                  {t(lang, '我是房间里的成员，验证找回座位', 'I’m a member — verify & reclaim seat')}
+                  <KeyRound className="w-3.5 h-3.5" />
+                  {t(lang, '用个人钥匙（邮箱/暗号）或 4 位座位码自主找回', 'Recover with Personal Key or 4-digit seat code')}
                 </button>
               </div>
 

@@ -41,6 +41,7 @@ import { FeedbackModal } from './FeedbackModal';
 import { ModalLoadingFallback } from './ModalLoadingFallback';
 import { ModalDialog } from './ModalDialog';
 import { PartnerRejoinInviteCard } from './PartnerRejoinInviteCard';
+import { SelfCarrySeatCard } from './SelfCarrySeatCard';
 import type { ExportedPolaroid } from '@web/lib/polaroidExport';
 
 const ChangelogModal = lazy(() =>
@@ -565,6 +566,14 @@ export function SettingsModal({
           </div>
 
           </details>
+
+          {/* Layer 1 & 3: Carry Own Seat to WeChat / Safari / PC + Multi-Device Management */}
+          <SelfCarrySeatCard
+            lang={lang}
+            snapshot={snapshot}
+            selfId={selfId}
+            onSnapshotUpdated={onSnapshotUpdated}
+          />
           {/* Display Preferences */}
           <div className="grid grid-cols-2 gap-2">
             <button

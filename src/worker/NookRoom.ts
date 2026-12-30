@@ -29,6 +29,11 @@ import {
 import { validToken } from './seat';
 import { GOMOKU_PRIZES, GOMOKU_SIZE, clampWallNoteStrokes, detectGomokuWin } from './roomGames';
 import { resolveGomokuReset } from '../shared/gomoku';
+import {
+  appendCoexistingDevice,
+  countTrustedEnvironments,
+  type CoexistingSeatDevice,
+} from '../shared/seatDevices';
 import { handleHallwayOrFeedbackRequest, type FunnelField } from './hallwayFeedback';
 import { handleRoomMediaRequest } from './roomMedia';
 import { handleRoomVaultRequest } from './roomVault';
@@ -59,6 +64,7 @@ import type {
   GiftExchangeState,
   GiftWishItem,
   GomokuState,
+  KnockRejoinRequestInfo,
   Love36State,
   MealCheerId,
   MealLogItem,
@@ -277,6 +283,31 @@ interface StoredPartnerRejoinRejected {
 
 const PARTNER_REJOIN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const PARTNER_REJOIN_APPROVAL_PICKUP_MS = 3 * 60 * 1000;
+const KNOCK_REQUEST_TTL_MS = 5 * 60 * 1000;
+const KNOCK_PICKUP_TTL_MS = 2 * 60 * 1000;
+const KNOCK_RATE_WINDOW_MS = 10 * 60 * 1000;
+const KNOCK_RATE_MAX = 5;
+const CARRY_SEAT_TTL_MS = 5 * 60 * 1000;
+
+interface StoredKnockRequest {
+  id: string;
+  secretHash: string;
+  note?: string;
+  deviceHint?: string;
+  requestedAt: number;
+  expiresAt: number;
+  status: 'pending' | 'approved' | 'rejected';
+  approvedMemberId?: string;
+  approvedSeatToken?: string;
+  approvedNickname?: string;
+  approvedAvatar?: AvatarId;
+}
+
+interface StoredCarrySeatToken {
+  tokenHash: string;
+  createdAt: number;
+  expiresAt: number;
+}
 
 interface NookRoomEnv {
   NOOK_ROOMS?: DurableObjectNamespace<NookRoom>;
@@ -310,8 +341,95 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
   private verifies(id: string, token: unknown): boolean {
     if (!validToken(token)) return false;
     const primary = this.getKV<string>(`seat:${id}`);
-    return primary === token || (primary === 'linked' &&
-      Object.values(this.getKV<SeatAccess>(`access:${id}`)?.devices ?? {}).includes(token));
+    if (primary === token) return true;
+    if (
+      primary === 'linked' &&
+      Object.values(this.getKV<SeatAccess>(`access:${id}`)?.devices ?? {}).includes(token)
+    ) {
+      return true;
+    }
+    if (primary && primary !== 'released') {
+      const extras = this.getKV<CoexistingSeatDevice[]>(`seat_devices:${id}`);
+      if (Array.isArray(extras) && extras.some((d) => d.token === token)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private getCoexistingDeviceCount(id: string): number {
+    const primary = this.getKV<string>(`seat:${id}`);
+    const access = primary === 'linked' ? this.getKV<SeatAccess>(`access:${id}`) : null;
+    const extras = this.getKV<CoexistingSeatDevice[]>(`seat_devices:${id}`);
+    return countTrustedEnvironments({
+      primary,
+      linkedDeviceCount: access ? Object.keys(access.devices).length : 0,
+      extraDeviceCount: Array.isArray(extras) ? extras.length : 0,
+    });
+  }
+
+  /**
+   * Registers a new authenticated browser/app environment for an existing seat
+   * WITHOUT invalidating previous devices (eliminates the WeChat <-> Safari kick loop).
+   */
+  private addDeviceToken(id: string, token: string, hint?: string): void {
+    const primary = this.getKV<string>(`seat:${id}`);
+    if (!primary || primary === 'released') {
+      this.deleteKV(`seat_devices:${id}`);
+      this.setKV(`seat:${id}`, token);
+      return;
+    }
+    const existing = this.getKV<CoexistingSeatDevice[]>(`seat_devices:${id}`);
+    const { next, evictedTokens } = appendCoexistingDevice(existing, {
+      id: crypto.randomUUID().slice(0, 8),
+      token,
+      hint,
+      addedAt: Date.now(),
+    });
+    this.setKV(`seat_devices:${id}`, next);
+    if (evictedTokens.length > 0) {
+      const evictedSet = new Set(evictedTokens);
+      for (const ws of this.ctx.getWebSockets()) {
+        const att = ws.deserializeAttachment() as WsAttachment | null;
+        if (att?.memberId === id && att.seatToken && evictedSet.has(att.seatToken)) {
+          ws.serializeAttachment({ memberId: null });
+          ws.close(4001, 'Device limit reached');
+        }
+      }
+    }
+  }
+
+  /**
+   * Explicit user security action: sign out every other browser/device for this seat
+   * while keeping the caller's current token active.
+   */
+  private revokeOtherDeviceTokens(id: string, keepToken: string): void {
+    this.deleteKV(`seat_devices:${id}`);
+    const primary = this.getKV<string>(`seat:${id}`);
+    if (primary === 'linked') {
+      const access = this.getKV<SeatAccess>(`access:${id}`);
+      const matchedEntry = access
+        ? Object.entries(access.devices).find(([, tok]) => tok === keepToken)
+        : null;
+      if (access && matchedEntry) {
+        access.devices = { [matchedEntry[0]]: matchedEntry[1] };
+        this.setKV(`access:${id}`, access);
+        this.prunePush(id, access.devices);
+      } else {
+        this.deleteKV(`access:${id}`);
+        this.setKV(`seat:${id}`, keepToken);
+        this.prunePush(id);
+      }
+    } else {
+      this.setKV(`seat:${id}`, keepToken);
+    }
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment() as WsAttachment | null;
+      if (att?.memberId === id && att.seatToken !== keepToken) {
+        ws.serializeAttachment({ memberId: null });
+        ws.close(4001, 'Other devices signed out');
+      }
+    }
   }
 
   private prunePush(id: string, devices?: Record<string, string>): void {
@@ -326,6 +444,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
   private issueToken(id: string, token: string): void {
     this.prunePush(id);
     this.deleteKV(`access:${id}`);
+    this.deleteKV(`seat_devices:${id}`);
     this.deleteKV(`legacy_vault_claim:${id}`);
     this.setKV(`seat:${id}`, token);
     for (const ws of this.ctx.getWebSockets()) {
@@ -1120,6 +1239,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       rawDailyExchanges: this.getDailyExchanges(),
       vibeHistory: this.getVibeHistory(),
       partnerRejoinInvite: this.getPartnerRejoinInvite(now),
+      pendingKnockRequest: this.getPendingKnockRequest(now),
       lastRejoinEvent: this.getLastRejoinEvent(),
     };
   }
@@ -1178,6 +1298,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       rawDailyExchanges,
       vibeHistory,
       partnerRejoinInvite,
+      pendingKnockRequest,
       lastRejoinEvent,
     } = base;
 
@@ -1325,7 +1446,9 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       dailyExchanges: maskDailyExchangesForViewer(rawDailyExchanges, viewerId),
       vibeHistory,
       partnerRejoinInvite,
+      pendingKnockRequest,
       lastRejoinEvent,
+      coexistingDeviceCount: this.getCoexistingDeviceCount(viewerId),
     };
   }
 
@@ -1435,6 +1558,18 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
             deviceHint: raw.pendingRequest.deviceHint,
           }
         : null,
+    };
+  }
+
+  private getPendingKnockRequest(now: number): KnockRejoinRequestInfo | null {
+    const raw = this.getKV<StoredKnockRequest>('knock_rejoin_request');
+    if (!raw || raw.status !== 'pending' || raw.expiresAt <= now) return null;
+    return {
+      id: raw.id,
+      note: raw.note,
+      deviceHint: raw.deviceHint,
+      requestedAt: raw.requestedAt,
+      expiresAt: raw.expiresAt,
     };
   }
 
@@ -2291,7 +2426,7 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
       this.deleteKV('partner_rejoin_invite');
       this.deleteKV('partner_rejoin_rejected');
       const seatToken = crypto.randomUUID();
-      this.issueToken(target.id, seatToken);
+      this.addDeviceToken(target.id, seatToken, stored.pendingRequest.deviceHint);
       this.setKV('reclaim_guard', { failCount: 0, lockedUntil: 0 });
       this.setKV('partner_rejoin_approved', {
         tokenHash: stored.tokenHash,
@@ -2452,10 +2587,11 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         );
       }
 
-      // Direct mode: atomic single-use consumption + issue fresh seatToken (automatically revoking old/stale devices)
+      // Direct mode: atomic single-use consumption + add coexisting seatToken (keeps old environments signed in!)
       this.deleteKV('partner_rejoin_invite');
       const seatToken = crypto.randomUUID();
-      this.issueToken(target.id, seatToken);
+      const deviceHint = clampText(request.headers.get('X-Device-Hint') ?? '', 40) || undefined;
+      this.addDeviceToken(target.id, seatToken, deviceHint);
       this.setKV('reclaim_guard', { failCount: 0, lockedUntil: 0 });
       const ev: PartnerRejoinEvent = {
         id: crypto.randomUUID().slice(0, 10),
@@ -2475,6 +2611,310 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         memberId: target.id,
         nickname: target.nickname,
         avatar: target.avatar,
+      });
+    }
+
+    // Reverse Knock-to-Rejoin: partner on a new browser knocks; member inside approves in 1 tap
+    if (url.pathname === '/internal/knock-request' && request.method === 'POST') {
+      const meta = this.getMeta();
+      if (!meta) {
+        return Response.json({ ok: false, code: 'ROOM_NOT_FOUND' }, { status: 404 });
+      }
+      if (meta.closed) {
+        return Response.json({ ok: false, code: 'ROOM_LOCKED' }, { status: 403 });
+      }
+      const members = this.getMembers();
+      if (members.length < 2) {
+        return Response.json({ ok: false, code: 'NOT_FULL_ROOM' }, { status: 400 });
+      }
+      let body: { note?: string };
+      try {
+        body = (await request.json()) as { note?: string };
+      } catch {
+        body = {};
+      }
+      const now = Date.now();
+      const guard = this.getKV<{ windowStart: number; count: number }>('knock_guard') ?? {
+        windowStart: now,
+        count: 0,
+      };
+      const withinWindow = now - guard.windowStart < KNOCK_RATE_WINDOW_MS;
+      const nextCount = withinWindow ? guard.count + 1 : 1;
+      if (withinWindow && guard.count >= KNOCK_RATE_MAX) {
+        return Response.json({ ok: false, code: 'RATE_LIMITED' }, { status: 429 });
+      }
+      this.setKV('knock_guard', {
+        windowStart: withinWindow ? guard.windowStart : now,
+        count: nextCount,
+      });
+
+      const knockId = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+      const secret = crypto.randomUUID().replace(/-/g, '');
+      const secretHash = await hashPasscode(`knock:${knockId}:${secret}`);
+      const note = clampText(body.note, 40) || undefined;
+      const deviceHint = clampText(request.headers.get('X-Device-Hint') ?? '', 40) || undefined;
+      const stored: StoredKnockRequest = {
+        id: knockId,
+        secretHash,
+        note,
+        deviceHint,
+        requestedAt: now,
+        expiresAt: now + KNOCK_REQUEST_TTL_MS,
+        status: 'pending',
+      };
+      this.setKV('knock_rejoin_request', stored);
+      this.stateSeq++;
+      this.broadcastSnapshots();
+      this.notifyPartnerPush(meta, '', 'knock');
+      return Response.json({
+        ok: true,
+        knockId,
+        secret,
+        expiresAt: stored.expiresAt,
+      });
+    }
+
+    if (url.pathname === '/internal/knock-poll' && request.method === 'POST') {
+      const meta = this.getMeta();
+      if (!meta || meta.closed) {
+        return Response.json({ ok: false, code: 'ROOM_LOCKED' }, { status: 403 });
+      }
+      let body: { knockId?: string; secret?: string };
+      try {
+        body = (await request.json()) as { knockId?: string; secret?: string };
+      } catch {
+        return Response.json({ ok: false, code: 'BAD_REQUEST' }, { status: 400 });
+      }
+      const knockId = typeof body.knockId === 'string' ? body.knockId.trim() : '';
+      const secret = typeof body.secret === 'string' ? body.secret.trim() : '';
+      if (!/^[a-f0-9]{12,32}$/i.test(knockId) || !/^[a-f0-9]{24,64}$/i.test(secret)) {
+        return Response.json({ ok: false, code: 'KNOCK_INVALID' }, { status: 400 });
+      }
+      const candidateHash = await hashPasscode(`knock:${knockId}:${secret}`);
+      const now = Date.now();
+      const stored = this.getKV<StoredKnockRequest>('knock_rejoin_request');
+      if (!stored || stored.id !== knockId || stored.expiresAt <= now) {
+        if (stored && stored.expiresAt <= now) this.deleteKV('knock_rejoin_request');
+        return Response.json({ ok: false, code: 'KNOCK_EXPIRED' }, { status: 410 });
+      }
+      if (stored.secretHash !== candidateHash) {
+        return Response.json({ ok: false, code: 'KNOCK_INVALID' }, { status: 403 });
+      }
+      if (stored.status === 'rejected') {
+        this.deleteKV('knock_rejoin_request');
+        return Response.json({ ok: false, code: 'KNOCK_REJECTED' }, { status: 403 });
+      }
+      if (stored.status === 'approved' && stored.approvedMemberId && stored.approvedSeatToken && stored.approvedNickname) {
+        this.deleteKV('knock_rejoin_request');
+        return Response.json({
+          ok: true,
+          status: 'approved',
+          memberId: stored.approvedMemberId,
+          seatToken: stored.approvedSeatToken,
+          nickname: stored.approvedNickname,
+          avatar: stored.approvedAvatar ?? 'rabbit',
+        });
+      }
+      return Response.json({ ok: true, status: 'pending', expiresAt: stored.expiresAt }, { status: 202 });
+    }
+
+    if (url.pathname === '/internal/knock-decide' && request.method === 'POST') {
+      const meta = this.getMeta();
+      if (!meta || meta.closed) {
+        return Response.json({ ok: false, code: 'ROOM_LOCKED' }, { status: 404 });
+      }
+      let body: { memberId?: string; knockId?: string; decision?: 'approve' | 'reject' };
+      try {
+        body = (await request.json()) as { memberId?: string; knockId?: string; decision?: 'approve' | 'reject' };
+      } catch {
+        return Response.json({ ok: false, code: 'BAD_REQUEST' }, { status: 400 });
+      }
+      const memberId = clampText(body.memberId, 48);
+      if (!memberId || !this.verifies(memberId, request.headers.get('X-Seat-Token'))) {
+        return Response.json({ ok: false, code: 'SEAT_REQUIRED' }, { status: 403 });
+      }
+      const now = Date.now();
+      const stored = this.getKV<StoredKnockRequest>('knock_rejoin_request');
+      if (
+        !stored ||
+        stored.status !== 'pending' ||
+        stored.expiresAt <= now ||
+        (body.knockId && stored.id !== body.knockId)
+      ) {
+        return Response.json({ ok: false, code: 'NO_PENDING_KNOCK' }, { status: 404 });
+      }
+      if (body.decision === 'reject') {
+        stored.status = 'rejected';
+        stored.expiresAt = now + KNOCK_PICKUP_TTL_MS;
+        this.setKV('knock_rejoin_request', stored);
+        this.stateSeq++;
+        this.broadcastSnapshots();
+        return Response.json({ ok: true, decision: 'reject', snapshot: this.buildSnapshotFor(memberId) });
+      }
+      if (body.decision !== 'approve') {
+        return Response.json({ ok: false, code: 'BAD_REQUEST' }, { status: 400 });
+      }
+      const members = this.getMembers();
+      const approver = members.find((m) => m.id === memberId);
+      const target = members.find((m) => m.id !== memberId);
+      if (!approver || !target) {
+        this.deleteKV('knock_rejoin_request');
+        return Response.json({ ok: false, code: 'NO_PARTNER' }, { status: 400 });
+      }
+      const seatToken = crypto.randomUUID();
+      this.addDeviceToken(target.id, seatToken, stored.deviceHint);
+      stored.status = 'approved';
+      stored.expiresAt = now + KNOCK_PICKUP_TTL_MS;
+      stored.approvedMemberId = target.id;
+      stored.approvedSeatToken = seatToken;
+      stored.approvedNickname = target.nickname;
+      stored.approvedAvatar = target.avatar;
+      this.setKV('knock_rejoin_request', stored);
+      const ev: PartnerRejoinEvent = {
+        id: crypto.randomUUID().slice(0, 10),
+        memberId: target.id,
+        nickname: target.nickname,
+        byId: approver.id,
+        byName: approver.nickname,
+        at: now,
+      };
+      this.setKV('last_rejoin_event', ev);
+      this.stateSeq++;
+      this.broadcastSnapshots();
+      return Response.json({ ok: true, decision: 'approve', snapshot: this.buildSnapshotFor(memberId) });
+    }
+
+    // Self Cross-Browser Seat Carry: authenticated member brings their OWN seat to another browser/app
+    if (url.pathname === '/internal/carry-create' && request.method === 'POST') {
+      const meta = this.getMeta();
+      if (!meta || meta.closed) {
+        return Response.json({ ok: false, code: 'ROOM_LOCKED' }, { status: 404 });
+      }
+      let body: { memberId?: string };
+      try {
+        body = (await request.json()) as { memberId?: string };
+      } catch {
+        return Response.json({ ok: false, code: 'BAD_REQUEST' }, { status: 400 });
+      }
+      const memberId = clampText(body.memberId, 48);
+      if (!memberId || !this.verifies(memberId, request.headers.get('X-Seat-Token'))) {
+        return Response.json({ ok: false, code: 'SEAT_REQUIRED' }, { status: 403 });
+      }
+      const self = this.getMembers().find((m) => m.id === memberId);
+      if (!self) {
+        return Response.json({ ok: false, code: 'SEAT_REQUIRED' }, { status: 403 });
+      }
+      const token = crypto.randomUUID().replace(/-/g, '');
+      const tokenHash = await hashPasscode(`carry:${token}`);
+      const now = Date.now();
+      const expiresAt = now + CARRY_SEAT_TTL_MS;
+      this.setKV(`carry_seat:${memberId}`, {
+        tokenHash,
+        createdAt: now,
+        expiresAt,
+      } satisfies StoredCarrySeatToken);
+      return Response.json({
+        ok: true,
+        token,
+        expiresAt,
+        memberId: self.id,
+        nickname: self.nickname,
+      });
+    }
+
+    if (url.pathname === '/internal/carry-accept' && request.method === 'POST') {
+      const meta = this.getMeta();
+      if (!meta) {
+        return Response.json({ ok: false, code: 'ROOM_NOT_FOUND' }, { status: 404 });
+      }
+      if (meta.closed) {
+        return Response.json({ ok: false, code: 'ROOM_LOCKED' }, { status: 403 });
+      }
+      let body: { token?: string };
+      try {
+        body = (await request.json()) as { token?: string };
+      } catch {
+        return Response.json({ ok: false, code: 'BAD_REQUEST' }, { status: 400 });
+      }
+      const token = typeof body.token === 'string' ? body.token.trim() : '';
+      if (!/^[a-f0-9]{24,64}$/i.test(token)) {
+        return Response.json({ ok: false, code: 'CARRY_INVALID' }, { status: 400 });
+      }
+      const now = Date.now();
+      const guard = this.getKV<{ failCount: number; lockedUntil: number }>('reclaim_guard') ?? {
+        failCount: 0,
+        lockedUntil: 0,
+      };
+      if (guard.lockedUntil > now) {
+        return Response.json({ ok: false, code: 'RATE_LIMITED' }, { status: 429 });
+      }
+      const candidateHash = await hashPasscode(`carry:${token}`);
+      const members = this.getMembers();
+      let matched: RoomMember | null = null;
+      for (const m of members) {
+        const stored = this.getKV<StoredCarrySeatToken>(`carry_seat:${m.id}`);
+        if (!stored) continue;
+        if (stored.expiresAt <= now) {
+          this.deleteKV(`carry_seat:${m.id}`);
+          continue;
+        }
+        if (stored.tokenHash === candidateHash) {
+          matched = m;
+          this.deleteKV(`carry_seat:${m.id}`);
+          break;
+        }
+      }
+      if (!matched) {
+        const nextFail = (guard.failCount ?? 0) + 1;
+        const locked = nextFail >= 5;
+        this.setKV('reclaim_guard', {
+          failCount: locked ? 0 : nextFail,
+          lockedUntil: locked ? now + 15 * 60 * 1000 : 0,
+        });
+        return Response.json(
+          { ok: false, code: locked ? 'RATE_LIMITED' : 'CARRY_EXPIRED' },
+          { status: locked ? 429 : 410 }
+        );
+      }
+      const seatToken = crypto.randomUUID();
+      const deviceHint = clampText(request.headers.get('X-Device-Hint') ?? '', 40) || undefined;
+      this.addDeviceToken(matched.id, seatToken, deviceHint);
+      this.setKV('reclaim_guard', { failCount: 0, lockedUntil: 0 });
+      this.stateSeq++;
+      this.broadcastSnapshots();
+      return Response.json({
+        ok: true,
+        memberId: matched.id,
+        seatToken,
+        nickname: matched.nickname,
+        avatar: matched.avatar,
+      });
+    }
+
+    // Explicitly revoke all other coexisting environments for the caller's own seat
+    if (url.pathname === '/internal/seat-devices/revoke-others' && request.method === 'POST') {
+      const meta = this.getMeta();
+      if (!meta || meta.closed) {
+        return Response.json({ ok: false, code: 'ROOM_LOCKED' }, { status: 404 });
+      }
+      let body: { memberId?: string };
+      try {
+        body = (await request.json()) as { memberId?: string };
+      } catch {
+        return Response.json({ ok: false, code: 'BAD_REQUEST' }, { status: 400 });
+      }
+      const memberId = clampText(body.memberId, 48);
+      const callerToken = request.headers.get('X-Seat-Token') ?? '';
+      if (!memberId || !this.verifies(memberId, callerToken)) {
+        return Response.json({ ok: false, code: 'SEAT_REQUIRED' }, { status: 403 });
+      }
+      this.revokeOtherDeviceTokens(memberId, callerToken);
+      this.stateSeq++;
+      this.broadcastSnapshots();
+      return Response.json({
+        ok: true,
+        coexistingDeviceCount: this.getCoexistingDeviceCount(memberId),
+        snapshot: this.buildSnapshotFor(memberId),
       });
     }
 

@@ -2807,11 +2807,17 @@ async function verifyPartnerRejoinInviteFlow() {
   assert.equal(savedGuest?.memberId, guest.memberId);
   assert.ok(savedGuest?.seatToken && savedGuest.seatToken !== guest.seatToken);
 
-  // Old guest seatToken must now be revoked (403)
+  // Old guest seatToken MUST STILL WORK (multi-device coexistence eliminates WeChat <-> Safari kick loop!)
   const oldSnapRes = await fetch(`${root}/api/rooms/${host.roomId}/snapshot?memberId=${guest.memberId}`, {
     headers: { 'X-Seat-Token': guest.seatToken },
   });
-  assert.equal(oldSnapRes.status, 403);
+  assert.equal(oldSnapRes.status, 200);
+  const newSnapRes = await fetch(`${root}/api/rooms/${host.roomId}/snapshot?memberId=${guest.memberId}`, {
+    headers: { 'X-Seat-Token': savedGuest.seatToken },
+  });
+  assert.equal(newSnapRes.status, 200);
+  const newSnapBody = await newSnapRes.json();
+  assert.equal(newSnapBody.snapshot.coexistingDeviceCount, 2);
 
   // Replaying the same single-use token must fail with 410 REJOIN_EXPIRED
   const replayRes = await post(`rooms/${host.roomId}/rejoin-accept`, { token: created.token });
@@ -2819,6 +2825,79 @@ async function verifyPartnerRejoinInviteFlow() {
 
   // Host receives live arrival toast
   await pHost.getByText(/小橘 已通过回座链接回到角落啦/).waitFor();
+
+  // Layer 2: Reverse Knock-to-Rejoin (brand-new browser knocks -> host approves in 1 tap -> enters without kicking older browsers!)
+  const pGuestKnock = await page();
+  await pGuestKnock.setViewportSize({ width: 390, height: 844 });
+  await pGuestKnock.goto(`${root}/r/${host.roomId}`);
+  const knockCard = pGuestKnock.getByTestId('knock-rejoin-card');
+  await knockCard.waitFor();
+  await knockCard.locator('input').fill('是我，刚切到 Safari');
+  await knockCard.getByRole('button', { name: '敲门请房内 TA 放我回座' }).click();
+  await pGuestKnock.getByTestId('knock-rejoin-waiting').waitFor();
+
+  const knockBanner = pHost.getByTestId('knock-approval-banner');
+  await knockBanner.waitFor();
+  await knockBanner.getByText(/是我，刚切到 Safari/).waitFor();
+  await knockBanner.getByRole('button', { name: /同意放行回「小橘」/ }).click();
+  await knockBanner.waitFor({ state: 'hidden' });
+  await pGuestKnock.getByTestId('knock-rejoin-waiting').waitFor({ state: 'hidden' });
+  await pGuestKnock.getByRole('button', { name: /分享/ }).waitFor();
+  const savedGuestKnock = await pGuestKnock.evaluate(
+    (rid) => JSON.parse(localStorage.getItem('twonook:room-profile:v1:' + rid) || 'null'),
+    host.roomId
+  );
+  assert.equal(savedGuestKnock?.memberId, guest.memberId);
+  assert.ok(savedGuestKnock?.seatToken && savedGuestKnock.seatToken !== savedGuest.seatToken);
+
+  // Explicit "Sign out other devices" from the newest device revokes older coexisting tokens (403) while keeping self (200)
+  const revokeOthersRes = await fetch(`${root}/api/rooms/${host.roomId}/seat-devices/revoke-others`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Seat-Token': savedGuestKnock.seatToken },
+    body: JSON.stringify({ memberId: guest.memberId }),
+  });
+  assert.equal(revokeOthersRes.status, 200);
+  const oldAfterRevoke = await fetch(`${root}/api/rooms/${host.roomId}/snapshot?memberId=${guest.memberId}`, {
+    headers: { 'X-Seat-Token': guest.seatToken },
+  });
+  assert.equal(oldAfterRevoke.status, 403);
+  const keepAfterRevoke = await fetch(`${root}/api/rooms/${host.roomId}/snapshot?memberId=${guest.memberId}`, {
+    headers: { 'X-Seat-Token': savedGuestKnock.seatToken },
+  });
+  assert.equal(keepAfterRevoke.status, 200);
+  await pGuestKnock.context().close();
+
+  // Layer 3: Self Cross-Browser Seat Carry (#carry=...) -> 0-click auto-entry, original browser stays valid, single-use
+  const carryCreated = await (
+    await fetch(`${root}/api/rooms/${host.roomId}/carry-create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Seat-Token': host.seatToken },
+      body: JSON.stringify({ memberId: host.memberId }),
+    })
+  ).json();
+  assert.equal(carryCreated.ok, true);
+  assert.ok(carryCreated.token);
+
+  const pHostCarry = await page();
+  await pHostCarry.setViewportSize({ width: 390, height: 844 });
+  await pHostCarry.goto(`${root}/r/${host.roomId}#carry=${carryCreated.token}`);
+  await pHostCarry.getByRole('button', { name: /分享/ }).waitFor();
+  assert.equal(await pHostCarry.evaluate(() => location.hash), '');
+  const savedHostCarry = await pHostCarry.evaluate(
+    (rid) => JSON.parse(localStorage.getItem('twonook:room-profile:v1:' + rid) || 'null'),
+    host.roomId
+  );
+  assert.equal(savedHostCarry?.memberId, host.memberId);
+  assert.ok(savedHostCarry?.seatToken && savedHostCarry.seatToken !== host.seatToken);
+
+  // Original host browser token MUST still work (coexistence) and replaying #carry token fails with 410
+  const origHostStillOk = await fetch(`${root}/api/rooms/${host.roomId}/snapshot?memberId=${host.memberId}`, {
+    headers: { 'X-Seat-Token': host.seatToken },
+  });
+  assert.equal(origHostStillOk.status, 200);
+  const carryReplay = await post(`rooms/${host.roomId}/carry-accept`, { token: carryCreated.token });
+  assert.equal(carryReplay.status, 410);
+  await pHostCarry.context().close();
 
   // Revoke flow: create a fresh link, then revoke it -> preview returns 410
   const created2 = await (await fetch(`${root}/api/rooms/${host.roomId}/rejoin-create`, {

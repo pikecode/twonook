@@ -69,6 +69,7 @@ import { getLove36ByStage, LOVE36_QUESTIONS } from '../src/shared/love36.ts';
 import { checkHallwayTextSafety } from '../src/shared/safety.ts';
 import { clampWallNoteStrokes, detectGomokuWin, GOMOKU_SIZE } from '../src/worker/roomGames.ts';
 import { canDirectResetGomoku, resolveGomokuReset } from '../src/shared/gomoku.ts';
+import { appendCoexistingDevice, countTrustedEnvironments } from '../src/shared/seatDevices.ts';
 import { evaluateThrottle } from '../src/worker/hallwayFeedback.ts';
 import { hasSeatCredential, mergeVault, reconcileVault } from '../src/worker/vault.ts';
 
@@ -950,4 +951,24 @@ test('gomoku mutual-consent reset prevents unilateral mid-game board wipes', () 
   const opening = { ...ongoing, moveCount: 1, board: baseBoard.map((v, i) => (i === 60 ? 1 : 0)) };
   assert.equal(canDirectResetGomoku(opening, 'p1', 2), true);
   assert.equal(canDirectResetGomoku(opening, 'p2', 2), false);
+});
+
+test('seatDevices: coexisting browser tokens preserve older devices up to cap and evict oldest cleanly', () => {
+  let list = [];
+  for (let i = 1; i <= 5; i++) {
+    const res = appendCoexistingDevice(list, { id: `d${i}`, token: `tok-${i}`, hint: `env-${i}`, addedAt: i * 100 });
+    assert.deepEqual(res.evictedTokens, []);
+    list = res.next;
+  }
+  assert.equal(list.length, 5);
+  assert.equal(countTrustedEnvironments({ primary: 'primary-tok', linkedDeviceCount: 0, extraDeviceCount: list.length }), 6);
+  assert.equal(countTrustedEnvironments({ primary: 'linked', linkedDeviceCount: 2, extraDeviceCount: 3 }), 5);
+  assert.equal(countTrustedEnvironments({ primary: 'released', linkedDeviceCount: 0, extraDeviceCount: 2 }), 0);
+
+  // Adding a 6th extra device evicts only the oldest extra token (tok-1)
+  const overflow = appendCoexistingDevice(list, { id: 'd6', token: 'tok-6', hint: 'env-6', addedAt: 600 });
+  assert.deepEqual(overflow.evictedTokens, ['tok-1']);
+  assert.equal(overflow.next.length, 5);
+  assert.equal(overflow.next[0].token, 'tok-2');
+  assert.equal(overflow.next[4].token, 'tok-6');
 });
