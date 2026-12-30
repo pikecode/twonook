@@ -1,7 +1,25 @@
 # TwoNook (`twonook.com`) — 出海战略定位、海外首发文案与换机无缝衔接手册
 
-> **最后更新**：2026-12-30（对应线上生产版本 **`v2.29.0`**，Worker `6445b9c3-b67e-470a-8920-1142b3c0bd6a`）
-> **同步备份**：本手册已同时提交至 Git 仓库（`docs/19-overseas-launch-kit.md` + 4 张 `1270×760` 展图 `docs/assets/overseas-launch/`）与本地 Obsidian（`projects/TwoNook-出海战略定位与海外首发执行手册.md`）。
+> **最后更新**：2026-12-30 20:12（对应线上生产版本 **`v2.29.0`**，Worker `6445b9c3-b67e-470a-8920-1142b3c0bd6a`）
+> **同步备份**：本手册已同时提交至 Git 仓库（`docs/19-overseas-launch-kit.md`、`docs/20-devto-and-ih-launch-posts.md` + 4 张 `1270×760` 展图 `docs/assets/overseas-launch/`）。
+
+---
+
+## 0.1 实时发布进度追踪（2026-12-30 实测更新）
+
+| 渠道 | 账号 | 当前状态 | 实测规则与下一步 |
+| :--- | :--- | :--- | :--- |
+| **Dev.to** | `@pikecode` | ✅ **已发布上线** | [已发技术长文](https://dev.to/pikecode/how-i-built-a-zero-signup-cozy-room-for-two-on-cloudflare-durable-objects-with-zero-mp3-hosting-1kjj)（选 `Some AI (AI-assisted)` 过审零门槛）；盯评论区回复即可 |
+| **Hacker News** | 已注册 | ⏳ **养号中（Day 1）** | 2026 新规对 0 天/低 Karma 新号临时限制 `Show HN`；**必须纯手动**在普通浏览器每天回 2 条高质量纯文本评论（HN 不支持 Markdown `**` 粗体），约 3～5 天解锁 |
+| **Indie Hackers** | `pikecode` | ⏳ **养号中（Day 1）** | 新号发帖页受限（`You can't post just yet`），需先在社区发几条真诚评论解锁免费发帖；文案已存 `docs/20-devto-and-ih-launch-posts.md` |
+| **Reddit** | `u/pikecode` | ⏳ **申诉等待中** | Day 1 因 0 天新号 + 代理 IP + 浏览器远程调试触发自动封禁，已提交 `reddit.com/appeal`（1～3 天出结果）；**红线：严禁再对 Reddit/HN 使用任何自动化或远程调试！** |
+| **Product Hunt** | 准备中 | 🚀 **排期建页中** | 4 张 `1270×760` 展图与文案已齐，零养号门槛，可立即建页排期下周二上线 |
+| **X / 目录站** | 准备中 | 🚀 **随时可发** | 零门槛可立即发布：X 图文首发 + AlternativeTo / Uneed / Peerlist 收录 |
+
+> ⚠️ **核心实测避坑红线（2026-12-30 踩坑固化）**：
+> 1. **Reddit & Hacker News 严禁使用 `/browser` / Chrome 远程调试 / 自动化工具操作账号**：只让 AI 挑帖与拟稿，登录、点赞、发帖、评论必须由本人在关闭远程调试的普通浏览器或官方 App 内手动完成；
+> 2. **Hacker News 评论与标题硬规则**：Title 严格 ≤ 80 字符；正文/首评不支持 Markdown `**bold**` 或反引号，发 Show HN 首评前务必转成纯文本段落；
+> 3. **新号冷启动策略升级**：Dev.to、Product Hunt、X、免费产品目录站（Uneed / Peerlist / AlternativeTo）零养号门槛先行上线拿流量与外链，同步给 HN / Indie Hackers / Reddit 留足 3～5 天纯手动自然互动期。
 
 ---
 
@@ -78,16 +96,16 @@
 
 ---
 
-## 4. 7 天海外发布节奏表
+## 4. 调整后的海外发布节奏表（结合 2026 实测新号规则）
 
 | Day | Channel | Goal | Best Time (UTC / US ET / Beijing) |
 | :--- | :--- | :--- | :--- |
-| **Day 0 (今晚)** | **Hacker News (`Show HN`)** | 无需养号！拿首波极客真实流量与架构/体验反馈 | 13:30 UTC · 09:30 ET · 21:30 CST |
-| **Day 1–4** | **Reddit 轻养号** | 每天 3 分钟真诚评论，攒 Comment Karma ≥ 15 | 任意时间 |
-| **Day 5** | **Reddit `r/SideProject`** | 独立开发者社区首帖，收集 UX 与瘦身建议 | 14:00 UTC · 10:00 ET · 22:00 CST |
-| **Day 7** | **Reddit `r/LongDistance`** | 礼貌私信版主后发布，直击核心异地恋人群 | 15:00 UTC · 11:00 ET · 23:00 CST |
+| **Day 0 (12-30 已完成/进行中)** | **Dev.to（已发布）+ Product Hunt 建页排期 + X / 目录站** | 零养号门槛立刻拿首波海外流量与高权重外链 | 随时上线 |
+| **Day 1–4** | **HN + Indie Hackers + Reddit 纯手动轻养号** | 关闭远程调试，每天纯手动 2 条真诚评论攒 Karma 解锁发帖权限 | 任意时间 |
+| **Day 5** | **Hacker News (`Show HN`) + Indie Hackers (`Show IH`)** | 解锁后主攻极客与独立开发者社区（纯文本首评） | 13:30 UTC · 09:30 ET · 21:30 CST |
+| **Day 6–7** | **Reddit `r/SideProject` → `r/LongDistance`** | 账号解封/养稳满 5 天后发布；`r/LongDistance` 必先私信版主报备 | 14:00 UTC · 10:00 ET · 22:00 CST |
 | **Day 9** | **Reddit `r/InternetIsBeautiful`** | 冲大众爆款流量（免费免登录小众神站） | 14:00 UTC · 10:00 ET · 22:00 CST |
-| **Day 11 (Tue)** | **Product Hunt** | 正式大发布（上传 4 张 `1270×760` 展图 + Maker 首评） | 07:01 UTC · 00:01 PT · 15:01 CST |
+| **Day 11 (Tue)** | **Product Hunt 正式大发布** | 4 张 `1270×760` 展图 + Maker 首评冲榜 | 07:01 UTC · 00:01 PT · 15:01 CST |
 
 ---
 
