@@ -1,20 +1,31 @@
 # TwoNook (`twonook.com`) — 出海战略定位、海外首发文案与换机无缝衔接手册
 
-> **最后更新**：2026-12-30 20:12（对应线上生产版本 **`v2.29.0`**，Worker `6445b9c3-b67e-470a-8920-1142b3c0bd6a`）
-> **同步备份**：本手册已同时提交至 Git 仓库（`docs/19-overseas-launch-kit.md`、`docs/20-devto-and-ih-launch-posts.md` + 4 张 `1270×760` 展图 `docs/assets/overseas-launch/`）。
+> **最后更新**：2026-12-30 20:45（对应线上生产版本 **`v2.29.0`**，Worker `6445b9c3-b67e-470a-8920-1142b3c0bd6a`）
+> **同步备份**：本手册已同时提交至 Git 仓库（`docs/19-overseas-launch-kit.md`、`docs/20-devto-and-ih-launch-posts.md` + 4 张 `1270×760` 展图 `docs/assets/overseas-launch/`）与本地 Obsidian（`projects/TwoNook-出海战略定位与海外首发执行手册.md`）。
 
 ---
 
-## 0.1 实时发布进度追踪（2026-12-30 实测更新）
+## 0.1 实时发布进度追踪（2026-12-30 Day 0 收官）
 
-| 渠道 | 账号 | 当前状态 | 实测规则与下一步 |
+| 渠道 | 账号 | 当前状态 | 实测规则、链接与下一步 |
 | :--- | :--- | :--- | :--- |
-| **Dev.to** | `@pikecode` | ✅ **已发布上线** | [已发技术长文](https://dev.to/pikecode/how-i-built-a-zero-signup-cozy-room-for-two-on-cloudflare-durable-objects-with-zero-mp3-hosting-1kjj)（选 `Some AI (AI-assisted)` 过审零门槛）；盯评论区回复即可 |
-| **Hacker News** | 已注册 | ⏳ **养号中（Day 1）** | 2026 新规对 0 天/低 Karma 新号临时限制 `Show HN`；**必须纯手动**在普通浏览器每天回 2 条高质量纯文本评论（HN 不支持 Markdown `**` 粗体），约 3～5 天解锁 |
-| **Indie Hackers** | `pikecode` | ⏳ **养号中（Day 1）** | 新号发帖页受限（`You can't post just yet`），需先在社区发几条真诚评论解锁免费发帖；文案已存 `docs/20-devto-and-ih-launch-posts.md` |
-| **Reddit** | `u/pikecode` | ⏳ **申诉等待中** | Day 1 因 0 天新号 + 代理 IP + 浏览器远程调试触发自动封禁，已提交 `reddit.com/appeal`（1～3 天出结果）；**红线：严禁再对 Reddit/HN 使用任何自动化或远程调试！** |
+| **线上体检** | `twonook.com` | ✅ **v2.29.0 全绿 PASS** | 英文首页/3 秒开房/4 Tab/OG/SEO 均通过，0 中文残留、0 报错 |
+| **Dev.to** | `@pikecode` | ✅ **已发布上线** | [已发技术长文](https://dev.to/pikecode/how-i-built-a-zero-signup-cozy-room-for-two-on-cloudflare-durable-objects-with-zero-mp3-hosting-1kjj)（选 `Some AI (AI-assisted)` 过审零门槛）；后续盯评论回复 |
+| **X (Twitter)** | 已发布 | ✅ **已发布上线** | 已发首发图文帖（配 `01-hero-windowsill.png`）+ 挂 Product Hunt 预热链接自评 |
 | **Product Hunt** | `@pikecode` | ✅ **已排期上线** | **周二 2027-01-05 12:01 AM PT（北京时间 16:01）** 正式发布，0 警告；公开预热页 `https://www.producthunt.com/products/twonook?launch=twonook` |
-| **X / 目录站** | 准备中 | 🚀 **随时可发** | 零门槛可立即发布：X 图文首发 + AlternativeTo / Uneed / Peerlist 收录 |
+| **Hacker News** | 已注册 | ⏳ **养号中（Day 1 ✅）** | 2026 新规对 0 天/低 Karma 新号临时限制 `Show HN`；今日已纯手动发 2 条首页热帖评论（`51117176`、`51073518`），继续每天纯手动 2 条约 3～5 天解锁 |
+| **Indie Hackers** | `pikecode` | ⏳ **养号中（待互动）** | 新号发帖页受限（`You can't post just yet`），需先在社区发几条真诚评论解锁免费发帖；文案已存 `docs/20-devto-and-ih-launch-posts.md` |
+| **Reddit** | `u/pikecode` | ⏳ **申诉等待中** | Day 1 因 0 天新号 + 代理 IP + 浏览器远程调试触发自动封禁，已提交 `reddit.com/appeal`（1～3 天出结果）；**红线：严禁再对 Reddit/HN 使用任何自动化或远程调试！** |
+
+### 0.2 接下来怎么做（2026-12-31 ～ 2027-01-06 行动清单）
+- **每天固定 3 分钟（Day 1–Day 4，12-31 ～ 01-03）**：
+  1. 巡检 **Dev.to / X / `/admin/feedback` / `/admin/metrics`**，有海外用户留言或反馈立刻真诚回复并记录高频槽点；
+  2. **Hacker News（纯手动，关闭远程调试）**：每天挑 2 条首页/新帖发简短有干货的纯文本英文评论（不带链接、不用 Markdown `**`），直到解锁 `Show HN`；
+  3. **Indie Hackers（纯手动）**：在 `indiehackers.com/newest` 回 2～3 条真诚评论，解锁后直接发 `docs/20-devto-and-ih-launch-posts.md` 第 2 节；
+  4. **Reddit（等申诉结果）**：1～3 天看邮箱/站内信。若 `u/pikecode` 申诉恢复，前 2 天先纯手动浏览点赞、隔天发 1 条纯文字短评，满 5 天且 Comment Karma ≥ 15 后按顺序发 `r/SideProject` → `r/LongDistance`（先私信版主）→ `r/InternetIsBeautiful`；若申诉被拒，则换干净稳定节点在手机官方 App 重建新号并前 48h 只浏览不评论。
+- **可选加分项（零门槛外链，随时可顺手做）**：提交免费新品目录站（**AlternativeTo**、`uneed.best`、`peerlist.io`），以及为 Product Hunt 录一条 15～30 秒无声/轻雨声操作演示视频补进 Gallery。
+- **大日子 1 · 解锁即发（预计 01-03 ～ 01-04，21:30 CST）**：手动发布 **Show HN**（标题严格 ≤ 80 字符、首评纯文本无 `**`）+ **Indie Hackers (`Show IH`)**，根据极客真实反馈做一次小版本精修/瘦身。
+- **大日子 2 · Product Hunt 正式发布（周二 2027-01-05 16:01 CST）**：提前 10 分钟检查预热页，上线后前 4 小时盯住评论区真诚回复每一条留言，并同步在 X 发上线提醒帖冲榜。
 
 > ⚠️ **核心实测避坑红线（2026-12-30 踩坑固化）**：
 > 1. **Reddit & Hacker News 严禁使用 `/browser` / Chrome 远程调试 / 自动化工具操作账号**：只让 AI 挑帖与拟稿，登录、点赞、发帖、评论必须由本人在关闭远程调试的普通浏览器或官方 App 内手动完成；
