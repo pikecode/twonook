@@ -13,7 +13,7 @@
 | **Hacker News** | 已注册 | ⏳ **养号中（Day 1）** | 2026 新规对 0 天/低 Karma 新号临时限制 `Show HN`；**必须纯手动**在普通浏览器每天回 2 条高质量纯文本评论（HN 不支持 Markdown `**` 粗体），约 3～5 天解锁 |
 | **Indie Hackers** | `pikecode` | ⏳ **养号中（Day 1）** | 新号发帖页受限（`You can't post just yet`），需先在社区发几条真诚评论解锁免费发帖；文案已存 `docs/20-devto-and-ih-launch-posts.md` |
 | **Reddit** | `u/pikecode` | ⏳ **申诉等待中** | Day 1 因 0 天新号 + 代理 IP + 浏览器远程调试触发自动封禁，已提交 `reddit.com/appeal`（1～3 天出结果）；**红线：严禁再对 Reddit/HN 使用任何自动化或远程调试！** |
-| **Product Hunt** | 准备中 | 🚀 **排期建页中** | 4 张 `1270×760` 展图与文案已齐，零养号门槛，可立即建页排期下周二上线 |
+| **Product Hunt** | `@pikecode` | ✅ **已排期上线** | **周二 2027-01-05 12:01 AM PT（北京时间 16:01）** 正式发布，0 警告；公开预热页 `https://www.producthunt.com/products/twonook?launch=twonook` |
 | **X / 目录站** | 准备中 | 🚀 **随时可发** | 零门槛可立即发布：X 图文首发 + AlternativeTo / Uneed / Peerlist 收录 |
 
 > ⚠️ **核心实测避坑红线（2026-12-30 踩坑固化）**：
