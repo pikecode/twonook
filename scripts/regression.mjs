@@ -3040,15 +3040,26 @@ async function verifyGomokuMutualResetFlow() {
   await pA.getByRole('button', { name: '发送重开申请' }).click();
   await pA.getByTestId('gomoku-reset-waiting-banner').waitFor();
 
-  // B agrees ("同意重开") -> board resets cleanly to 0 moves
+  // B agrees ("同意重开") -> board resets cleanly to 0 moves (empty board allows EITHER player to open!)
   await consentBanner.waitFor();
   await consentBanner.getByRole('button', { name: '同意重开' }).click();
-  await pA.getByText('点任意交叉点直接开局（先手青玉）').waitFor();
-  await pB.getByText('点任意交叉点直接开局（先手青玉）').waitFor();
+  await pA.getByText(/空盘随时开局/).waitFor();
+  await pB.getByText(/空盘随时开局/).waitFor();
+
+  // Even though swapFirst rotated player1Id to B on reset, A can still freely open move 1 on an empty board!
+  assert.equal((await act(seatA, { type: 'gomoku_move', index: 60 })).status, 200);
+  const snapFreeOpen = await (
+    await fetch(`${root}/api/rooms/${roomId}/snapshot?memberId=${seatA.memberId}`, {
+      headers: { 'X-Seat-Token': seatA.seatToken },
+    })
+  ).json();
+  assert.equal(snapFreeOpen.snapshot.gomoku.moveCount, 1);
+  assert.equal(snapFreeOpen.snapshot.gomoku.player1Id, seatA.memberId);
+  assert.equal(snapFreeOpen.snapshot.gomoku.turn, 2);
 
   await pA.context().close();
   await pB.context().close();
-  console.log('✓ gomoku mid-game mutual-consent reset flow verified');
+  console.log('✓ gomoku mid-game mutual-consent reset & free empty-board opening verified');
 }
 
 try {

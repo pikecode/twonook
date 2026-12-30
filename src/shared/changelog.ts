@@ -11,6 +11,20 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: 'v2.28.1',
+    date: '2026-12-30',
+    titleZh: '五子棋空盘自由开局，不再锁定必须由某一方先手',
+    titleEn: 'Gomoku empty board now lets either player make the first move',
+    itemsZh: [
+      '取消了五子棋空盘（尤其是第 2 局及重开后）必须等指定某一方先落子的限制：只要棋盘为空，双方谁先点棋盘谁就自然执青玉开局，落定第 1 子后再一人一步交替对弈，更契合错峰慢下。',
+      '同步柔和了空盘时的玩家卡片与按钮文案（「再来一局」），不再把空盘标成「等待对方落子」。',
+    ],
+    itemsEn: [
+      'Removed forced first-mover locking on empty Gomoku boards (including rematches and resets): either player can tap any intersection to open freely, and alternating turns begin right after move 1.',
+      'Softened empty-board player cards and button copy (“Play again”) so neither player feels blocked on a blank board.',
+    ],
+  },
+  {
     version: 'v2.28.0',
     date: '2026-12-30',
     titleZh: '彻底解决「回不到原座位」：微信/浏览器多端共存 + 一键敲门放行 + 跨端直达',

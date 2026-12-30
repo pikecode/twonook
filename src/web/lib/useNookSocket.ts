@@ -373,13 +373,16 @@ export function useNookSocket({
           const idx = msg.index;
           if (!Number.isInteger(idx) || idx < 0 || idx >= 121) return prev;
           const existing = prev.gomoku;
-          const p1Id = existing?.player1Id ?? me;
-          const p2Id =
-            existing?.player2Id ??
-            (p1Id === me ? prev.members.find((m) => m.id !== me)?.id ?? null : me);
+          if (existing && existing.winner !== 0) return prev;
+          const isOpening = !existing || existing.moveCount === 0;
+          const p1Id = isOpening ? me : existing.player1Id;
+          const p2Id = isOpening
+            ? prev.members.find((m) => m.id !== me)?.id ?? null
+            : existing.player2Id ??
+              (p1Id === me ? prev.members.find((m) => m.id !== me)?.id ?? null : me);
           const myStone: 1 | 2 = p1Id === me ? 1 : 2;
           const curBoard = existing?.board ? [...existing.board] : Array<number>(121).fill(0);
-          if (existing && (existing.winner !== 0 || existing.turn !== myStone)) return prev;
+          if (!isOpening && existing.turn !== myStone) return prev;
           if (curBoard[idx] !== 0) return prev;
           curBoard[idx] = myStone;
           return {

@@ -4462,8 +4462,13 @@ export class NookRoom extends DurableObject<NookRoomEnv> {
         if (game.winner !== 0) break;
         if (game.board[idx] !== 0) break;
 
-        // Auto-seat 2nd member if player2Id was empty when host made move 1
-        if (!game.player2Id && memberId !== game.player1Id) {
+        // Empty board (move 0): either member can open freely without being locked out!
+        if (game.moveCount === 0) {
+          game.player1Id = memberId;
+          game.player2Id = members.find((m) => m.id !== memberId)?.id ?? null;
+          game.turn = 1;
+        } else if (!game.player2Id && memberId !== game.player1Id) {
+          // Auto-seat 2nd member if player2Id was empty when host made move 1
           game.player2Id = memberId;
         }
         const myStone: 1 | 2 | null =

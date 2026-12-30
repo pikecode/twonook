@@ -4,6 +4,12 @@ All notable changes to **TwoNook (`twonook.com`)** are documented in this file.
 
 ---
 
+## [v2.28.1] - 2026-12-30（已上线）
+
+- **五子棋空盘自由开局（取消第 2 局/重开后锁定特定先手）**（`src/worker/NookRoom.ts`、`src/web/lib/useNookSocket.ts`、`src/web/components/GomokuPanel.tsx`）：
+  - 空棋盘（`moveCount === 0`）无论第几局均不锁死先手，两位成员随时谁先点棋盘谁就自动执青玉先手、另一方接暖陶后手，落完第 1 子再严格一人一步交替；
+  - 空盘时两张玩家卡片改为温和中性提示「随时可先落子」，不再提前标成「等待对方落子」，胜负横幅按钮文案简化为「再来一局」。
+
 ## [v2.28.0] - 2026-12-30（已上线）
 
 - **四层「彻底解决回不到原座位」全链路升级**（`src/shared/seatDevices.ts`、`src/shared/protocol.ts`、`src/worker/index.ts`、`src/worker/NookRoom.ts`、`src/web/components/SelfCarrySeatCard.tsx`、`src/web/components/JoinRoomView.tsx`、`src/web/components/RoomView.tsx`、`src/web/components/RoomModals.tsx`、`src/web/components/InviteShareModal.tsx`、`index.html`）：

@@ -77,7 +77,8 @@ export function GomokuPanel({
       ? 2
       : 1;
 
-  const isMyTurn = !gomoku ? true : gomoku.winner === 0 && gomoku.turn === myStone;
+  const isEmptyBoard = !gomoku || (gomoku.winner === 0 && gomoku.moveCount === 0);
+  const isMyTurn = isEmptyBoard ? true : gomoku.winner === 0 && gomoku.turn === myStone;
   const winSet = new Set(gomoku?.winningLine ?? []);
 
   const score1 = (p1 && gomoku?.scores?.[p1.id]) || 0;
@@ -133,15 +134,15 @@ export function GomokuPanel({
             stone: 1 as const,
             member: p1,
             color: '#3D5B4D',
-            label: t(lang, '青玉先手', 'Sage · 1st'),
-            active: !gomoku ? true : gomoku.winner === 0 && gomoku.turn === 1,
+            label: isEmptyBoard ? t(lang, '随时可先落子', 'Can open anytime') : t(lang, '青玉先手', 'Sage · 1st'),
+            active: !isEmptyBoard && Boolean(gomoku && gomoku.winner === 0 && gomoku.turn === 1),
           },
           {
             stone: 2 as const,
             member: p2,
             color: '#B85C3B',
-            label: t(lang, '暖陶后手', 'Clay · 2nd'),
-            active: Boolean(gomoku && gomoku.winner === 0 && gomoku.turn === 2),
+            label: isEmptyBoard ? t(lang, '随时可先落子', 'Can open anytime') : t(lang, '暖陶后手', 'Clay · 2nd'),
+            active: !isEmptyBoard && Boolean(gomoku && gomoku.winner === 0 && gomoku.turn === 2),
           },
         ].map(({ stone, member, color, label, active }) => (
           <div
@@ -216,7 +217,7 @@ export function GomokuPanel({
               className="min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 cursor-pointer"
               style={{ backgroundColor: 'var(--terracotta-fill)', color: 'var(--on-terracotta)' }}
             >
-              {t(lang, '换手再来', 'Rematch')}
+              {t(lang, '再来一局', 'Play again')}
             </button>
           </div>
           {gomoku.winner !== 3 && gomoku.lastPrize && (
@@ -430,7 +431,13 @@ export function GomokuPanel({
         <span className="text-[11px]" style={{ color: 'var(--ink-soft)' }}>
           {gomoku && gomoku.moveCount > 0
             ? t(lang, `已落子 ${gomoku.moveCount} 手`, `${gomoku.moveCount} moves played`)
-            : t(lang, '点任意交叉点直接开局（先手青玉）', 'Tap any intersection to start')}
+            : score1 > 0 || score2 > 0
+            ? t(
+                lang,
+                `空盘随时开局 · 双方谁先点都可以${p1 ? `（也可以让 ${p1.nickname} 先走）` : ''}`,
+                `Empty board — either player can open anytime${p1 ? ` (or let ${p1.nickname} go first)` : ''}`
+              )
+            : t(lang, '空盘随时开局 · 双方谁先落子都可以', 'Empty board — either player can tap any spot to start')}
         </span>
 
         <div className="flex items-center gap-1.5">
