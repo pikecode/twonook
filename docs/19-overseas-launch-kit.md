@@ -40,12 +40,13 @@
 
 ## 0. 换电脑 / 开新对话窗口 · 一键无缝衔接提示词
 
-当你换到另一台电脑或开启新 AI 对话窗口时，先执行 `git pull origin main`，然后直接复制下面这段话发给新窗口的 AI 即可 10 秒恢复全部上下文：
+当你换到另一台电脑或开启新 AI 对话窗口时，先执行 `git pull origin main`，然后**只需对新窗口 AI 说一句话**（或直接复制下面任意一段）：
 
+- **极简版（推荐，直接记这一句）**：`读一下 docs 文件夹里的最新文档，接着推进 TwoNook 今天的出海任务。`
+- **完整版**：
 ```text
-请先按顺序阅读项目根目录的 AGENTS.md、docs/00-handoff-context.md 和 docs/19-overseas-launch-kit.md。
-当前 TwoNook 已上线至 v2.29.0（出海门面与英文原生化已完成，核心策略已选定 B：以 twonook.com 出海验证海外异地恋与亲密好友 Web 市场）。
-接下来请基于 docs/19-overseas-launch-kit.md 的进度继续协助我推进（例如：回复海外用户评论、按真实反馈做产品瘦身/精修、或准备 Product Hunt 正式发布）。
+请先按顺序阅读 AGENTS.md、docs/00-handoff-context.md 和 docs/19-overseas-launch-kit.md。
+现在是 TwoNook 出海推进下一天，请基于 docs/19-overseas-launch-kit.md 的最新进度，帮我继续推进今天的海外例行任务（HN/IH 养号、查看反馈与 Reddit 申诉进展，以及备战 01-05 Product Hunt 上线）。
 ```
 
 ---
